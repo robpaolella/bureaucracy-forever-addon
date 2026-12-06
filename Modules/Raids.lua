@@ -22,7 +22,7 @@ function Raids.OnLoad(hook)
 end
 
 local function afterLoad(raidId)
-  if Raids.HasAwards(raidId) then Raids.Keep(raidId) end
+  if #ns.Records.Ops(raidId) > 0 then Raids.Keep(raidId) end
   if Raids.afterLoad then Raids.afterLoad(raidId) end
   for _, hook in ipairs(loadHooks) do hook(raidId) end
 end
@@ -128,7 +128,7 @@ end
 
 -- Keeps a loaded raid's details (BureaucracyForeverDB.raidInfo[raidId]: code, env, name,
 -- startsAt) so its awards can still be copied out once it leaves the list (#187). Run when an
--- award is recorded for a loaded raid and when a raid with awards loads; nothing for a raid
+-- operation is recorded for a loaded raid and when a raid holding operations loads; nothing for a raid
 -- not loaded.
 function Raids.Keep(raidId)
   local snapshot = Raids.Get(raidId)
@@ -147,12 +147,12 @@ function Raids.Info(raidId)
   return raidId and (ns.db.raidInfo or {})[raidId] or nil
 end
 
--- The raids not loaded whose details are kept and that hold awards, for Awards out only (nothing
+-- The raids not loaded whose details are kept and that hold operations, for Awards out only (nothing
 -- else treats them as loaded): { id, code, env, name, startsAt }, soonest start first.
 function Raids.Unloaded()
   local list = {}
   for id, info in pairs(ns.db.raidInfo or {}) do
-    if not loaded(id) and Raids.HasAwards(id) then
+    if not loaded(id) and #ns.Records.Ops(id) > 0 then
       list[#list + 1] = { id = id, code = info.code, env = info.env, name = info.name,
         startsAt = info.startsAt }
     end

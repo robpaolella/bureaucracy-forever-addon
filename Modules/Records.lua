@@ -41,6 +41,7 @@ local function lists(raidId, create)
   local db = ns.db
   if create then
     if raidId then
+      ns.Raids.Keep(raidId)
       db.awards, db.ops = db.awards or {}, db.ops or {}
       db.awards[raidId], db.ops[raidId] = db.awards[raidId] or {}, db.ops[raidId] or {}
     else
@@ -129,7 +130,6 @@ end
 -- Adds an award record, then what was waiting for its key (a void always wins, 4.2).
 local function settle(awards, ops, award)
   awards[#awards + 1] = award
-  if award.raid then ns.Raids.Keep(award.raid) end
   for _, waiting in ipairs(ops) do
     if waiting.key == award.key then effect(awards, ops, waiting) end
   end
@@ -365,7 +365,6 @@ function Records.Attach(raidId)
     award.raid, award.env = raidId, env
     awards[#awards + 1] = award
   end
-  ns.Raids.Keep(raidId)
   for _, op in ipairs(movedOps) do
     op.raid, op.env = raidId, env
     if op.award then op.award.raid, op.award.env = raidId, env end
