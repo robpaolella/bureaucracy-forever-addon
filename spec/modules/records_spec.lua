@@ -671,6 +671,13 @@ describe("Records", function()
       assert.are.same(before, ns.db)
     end)
 
+    it("records a catch-up award whose item is on no boss's list, like any other", function()
+      assert.are.same({}, merge({ site("site-key-0009", { item = 99999 }) }))
+      local held = Records.Get("site-key-0009")
+      assert.are.same({ 99999, "Ana Vale", "confirmed" }, { held.item, held.char, held.state })
+      assert.are.equal(1, #ns.Raids.Awards(RAID))
+    end)
+
     it("counts a manual award for spending like any other", function()
       merge({ site("site-key-0001", { state = "manual" }) })
       local resolved = ns.Rules.Resolve({ item = 16805, awards = ns.Raids.Awards(RAID),

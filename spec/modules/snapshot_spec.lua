@@ -195,6 +195,14 @@ describe("Sync.ReadPasted", function()
       assert.are.same(assert(loadstring("return " .. EXAMPLE))(), snapshot)
     end)
 
+    it("keeps a baseline award whose item is on no boss's list, intact", function()
+      local snapshot = Sync.ReadPasted(paste(edit("item = 18861,", "item = 99999,")))
+      assert.is_table(snapshot)
+      assert.are.equal(1, #snapshot.awards)
+      assert.are.same({ key = "site-0001abcd", boss = "lb_trash", item = 99999, char = "Dee Holt",
+        user = "u_dee", method = "OPEN_ROLL", roll = 64, voided = false }, snapshot.awards[1])
+    end)
+
     it("accepts an award with no user or roll, and a disenchant with no character", function()
       local snapshot = Sync.ReadPasted(paste(edit(
         'char = "Dee Holt", user = "u_dee", method = "OPEN_ROLL", roll = 64,',
