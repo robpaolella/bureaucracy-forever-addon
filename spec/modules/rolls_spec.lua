@@ -294,11 +294,63 @@ describe("Rolls", function()
       assert.is_truthy(call(2))
     end)
 
-    it("clears with the loot window", function()
-      setup()
-      call(1)
-      wow.fire("LOOT_CLOSED")
-      assert.is_nil(ns.Rolls.Result(1, 1))
+    describe("the loot window closing (#177)", function()
+      local function reopen(slots)
+        local items = {}
+        for i, id in ipairs(slots) do
+          items[i] = { id = id, link = link(id), quality = 4, sourceGuid = "corpse1", candidates = GROUP }
+        end
+        wow.openLoot(items)
+      end
+
+      it("keeps counting rolls while it is shut, and shows them on reopening", function()
+        setup()
+        call(1)
+        roll("Ashla Brightwater", 40)
+        wow.closeLoot()
+        roll("Doran Vale", 80)
+        assert.are.equal(2, ns.Rolls.Result(1, 1).rolled)
+        reopen({ 1, 2, 3 })
+        local r = ns.Rolls.Result(1, 1)
+        assert.are.same({ 2, "Doran Vale" }, { r.rolled, r.winner })
+      end)
+
+      it("follows its item to the slot it sits in when the corpse lists them in another order", function()
+        setup()
+        call(1)
+        roll("Ashla Brightwater", 40)
+        wow.closeLoot()
+        reopen({ 3, 2, 1 })
+        assert.is_nil(ns.Rolls.Result(1, 1))
+        assert.are.equal(1, ns.Rolls.Result(3, 1).rolled)
+        roll("Doran Vale", 80)
+        assert.are.equal(2, ns.Rolls.Result(3, 1).rolled)
+        assert.are.same({ nil, "another roll" }, { call(1) }) -- the one roll-off still reads
+      end)
+
+      it("ends when its item is gone from the reopened window or the loot is another corpse's", function()
+        setup()
+        call(1)
+        wow.closeLoot()
+        reopen({ 2, 3 })
+        assert.is_nil(ns.Rolls.Result(1, 1))
+        roll("Doran Vale", 80) -- no roll-off reads: kept as an early roll
+        wow.click(function() assert(ns.Rolls.Start(1, 2)) end)
+        wow.closeLoot()
+        wow.openLoot({ { id = 2, link = link(2), quality = 4, sourceGuid = "corpse2", candidates = GROUP } })
+        assert.is_nil(ns.Rolls.Result(1, 2))
+      end)
+
+      it("ends with a Test drop's window", function()
+        setup()
+        wow.slash("/bf practice")
+        wow.closeLoot()
+        assert(ns.TestDrop.Open())
+        local slot = 1
+        wow.click(function() assert(ns.Rolls.Start(slot, ns.TestDrop.ITEM)) end)
+        ns.TestDrop.Close()
+        assert.is_nil(ns.Rolls.Result(slot, ns.TestDrop.ITEM))
+      end)
     end)
   end)
 

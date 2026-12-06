@@ -279,7 +279,7 @@ describe("Popup", function()
       assert.is_true(m.rows[2].buttons[1].enabled) -- calling a roll needs no boss
     end)
 
-    it("enables them once a boss is picked, Trash too, and forgets it with the loot window", function()
+    it("enables them once a boss is picked, Trash too, and forgets it when another corpse opens", function()
       setup({ reserves = { [3] = { holder("Ashla Brightwater", "HR") } },
         bosses = { { id = "luc", name = "Lucifron", trash = false, items = { 3 } },
           { id = "mag", name = "Magmadar", trash = false, items = { 3 } },
@@ -295,7 +295,7 @@ describe("Popup", function()
       assert.are.equal("Loot · Magmadar", ns.Popup.Build().title)
       assert.are.same({ nil, "not a boss of this raid" }, { ns.Popup.PickBoss("nobody") })
       wow.closeLoot()
-      drop({ { id = 3, sourceGuid = "x" } })
+      drop({ { id = 3, sourceGuid = "y" } })
       assert.is_false(ns.Popup.Build().boss.resolved)
     end)
 
@@ -688,14 +688,14 @@ describe("Popup", function()
         assert.are.same({ nil, "not a candidate" }, { giveDB(1) })
         assert.are.equal("Doran Vale isn't in the raid. Right-click D/B to choose someone else.",
           ns.Popup.Build().rows[1].dbNote)
-        -- A new pick clears the note, and so does the loot window closing.
+        -- A new pick clears the note, and so does another corpse's loot opening.
         ns.Popup.SetDBPick("Ashla Brightwater")
         assert.is_nil(ns.Popup.Build().rows[1].dbNote)
         ns.Popup.SetDBPick("Masterlooter")
         wow.state.loot[1].candidates = { "Ashla Brightwater" }
         giveDB(1)
         wow.closeLoot()
-        drop({ { id = 1 } })
+        drop({ { id = 1, sourceGuid = "other" } })
         assert.is_nil(ns.Popup.Build().rows[1].dbNote)
       end)
 
@@ -1554,13 +1554,14 @@ describe("Popup", function()
           assert.are.equal("0 rolled", row1().rolls.count)
         end)
 
-        it("keeps the roll when another choice is refused, and ends it with the loot window", function()
+        it("keeps the roll when another choice is refused, and ends it when another corpse opens", function()
           local key = unconfirmed({ reserves = RESERVES }, GROUP)
           callRoll(key)
           wow.state.loot[1].candidates = { "Masterlooter", "Bram Ironvein" }
           assert.are.same({ nil, "not a candidate" }, { click(ns.Popup.Choose, key, "tryagain") })
           assert.is_table(row1().rolls)
           wow.closeLoot()
+          drop({ { id = 1, sourceGuid = "other" } })
           assert.is_nil(ns.Rolls.Result(1, 1))
           waiting(key)
         end)
@@ -2340,7 +2341,7 @@ describe("Popup", function()
       local first = rows(ns.Popup.Build())
       assert.are.same(first, rows(ns.Popup.Build()))
       wow.closeLoot()
-      drop({ { id = 1 } })
+      drop({ { id = 1, sourceGuid = "other" } })
       -- Item 1 was drop 0 in the first window; in the second it is drop 2.
       assert.are.equal("sr", rows(ns.Popup.Build())[1].mode)
     end)

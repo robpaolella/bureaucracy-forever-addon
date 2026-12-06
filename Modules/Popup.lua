@@ -99,11 +99,39 @@ local HIDDEN_WARNING = "The game is hiding rolls from add-ons right now. Watch c
 local NOT_RECEIVE = " can't be given it: the game won't let them receive it (usually: not nearby when"
   .. " the boss died)."
 
+local windowIsTest = false -- the open (or just closed) loot window is a Test drop
+local windowOpen = false
+
+-- Closing the loot window keeps the pop-up's choices for its drop (picks, D/B notes, the chosen boss,
+-- made-up reserves, open rolls called from a list), so reopening the corpse's loot shows the same rows;
+-- LOOT_OPENED carries them over to the slots the items now sit in, or drops them (see carryOver).
+-- Only a Test drop's window ends its state, and the refusals, which are about the closed window.
 ns.On("LOOT_CLOSED", function()
-  chosenBoss, dbNotes, refusals, picks, rollNotes, madeUp, calls = nil, {}, {}, {}, {}, {}, {}
+  refusals = {}
   testPick, testKeys = nil, {}
-  windowItems = nil
+  windowOpen = false
+  if windowIsTest then
+    chosenBoss, dbNotes, picks, rollNotes, madeUp, calls = nil, {}, {}, {}, {}, {}
+    windowItems = nil
+  end
 end)
+
+-- Pairs each of the old window's entries ({ slot, item, guid }) with the first unclaimed entry of the
+-- new window for the same item from the same loot source (slots can reorder on reopening). Returns a
+-- list parallel to old: the new slot, or false when the item is gone (handed out, or another corpse).
+function Popup.MatchSlots(old, new)
+  local claimed, moved = {}, {}
+  for i, o in ipairs(old) do
+    moved[i] = false
+    for j, n in ipairs(new) do
+      if not claimed[j] and n.item == o.item and n.guid == o.guid then
+        claimed[j], moved[i] = true, n.slot
+        break
+      end
+    end
+  end
+  return moved
+end
 
 -- Whether the game locks chat for add-ons now (a boss fight). A call that fails counts as no lock.
 function Popup.ChatLocked()
@@ -1480,12 +1508,51 @@ function Popup.PickBoss(bossId)
 end
 
 -- The loot window's items as it opened: handing them out takes them off the window, not its boss.
-ns.On("LOOT_OPENED", function() windowItems = lootItems() end)
+-- Carries the choices kept while the window was shut over to the slots the same items sit in now. When
+-- none of the old window's items is in the new one, it is another drop: nothing carries over.
+local function carryOver(old, new)
+  local list = {}
+  for i, o in ipairs(old) do list[i] = o end
+  local moved = Popup.MatchSlots(list, new)
+  local to, any = {}, false
+  for i, o in ipairs(list) do
+    if moved[i] then to[o.slot], any = moved[i], true end
+  end
+  if not any then
+    chosenBoss, dbNotes, picks, rollNotes, madeUp, calls = nil, {}, {}, {}, {}, {}
+    return
+  end
+  local present = {}
+  for _, n in ipairs(new) do present[n.item] = true end
+  for item in pairs(madeUp) do
+    if not present[item] then madeUp[item] = nil end
+  end
+  local function moveSlots(t)
+    local out = {}
+    for slot, v in pairs(t) do
+      if to[slot] then out[to[slot]] = v end
+    end
+    return out
+  end
+  dbNotes, picks, rollNotes = moveSlots(dbNotes), moveSlots(picks), moveSlots(rollNotes)
+  for key, call in pairs(calls) do
+    if to[call.slot] then call.slot = to[call.slot] else calls[key] = nil end
+  end
+end
+
+ns.On("LOOT_OPENED", function()
+  local old, new = windowItems, lootItems()
+  windowItems, windowIsTest, windowOpen = new, testDrop() ~= nil, true
+  if old then carryOver(old, new) end
+end)
 
 -- The boss row id the open loot window's items came from, as the pop-up resolves it (the officer's
 -- pick, else the one boss they all point to), or nil: no window open, no raid loaded or no single boss.
+-- The loot window's items now: { slot, item, link, guid } (the pop-up's rows).
+function Popup.LootItems() return lootItems() end
+
 function Popup.WindowBoss()
-  if not windowItems or ns.Selection.IsQuiet() or testDrop() then return nil end
+  if not (windowOpen and windowItems) or ns.Selection.IsQuiet() or testDrop() then return nil end
   local raidId = ns.Selection.Status().activeRaid
   local snapshot = ns.Raids.Get(raidId)
   if not snapshot then return nil end

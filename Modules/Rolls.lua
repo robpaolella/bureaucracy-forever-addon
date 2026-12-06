@@ -110,7 +110,8 @@ function Rolls.Start(slot, item, forKey)
   if not line then return nil, "line too long" end
   post(line)
   local off = { slot = slot, item = item, link = row.link, kind = kind, eligible = eligible, round = 1,
-    counted = {}, ignored = {}, hidden = false, key = keyOf(slot, item), forKey = forKey }
+    counted = {}, ignored = {}, hidden = false, key = keyOf(slot, item), forKey = forKey,
+    guid = (ns.LootWindow.SourceInfo(slot)) }
   for _, e in ipairs(early) do
     off.ignored[#off.ignored + 1] = { name = e.name, roll = e.roll, reason = REASON_EARLY }
   end
@@ -206,7 +207,7 @@ function Rolls.Result(slot, item)
 end
 
 -- The officer is done with a row's roll-off (the item went another way): it stops reading rolls and
--- the next call may start. Its result stays readable until the loot window closes.
+-- the next call may start. Its result stays readable until its item leaves the loot window.
 function Rolls.End(slot, item)
   local off = offs[keyOf(slot, item)]
   if off then off.over = true end
@@ -256,6 +257,35 @@ ns.Tracking.On("confirmed", handedOut)
 ns.Tracking.On("unconfirmed", handedOut)
 ns.Tracking.On("late", handedOut)
 
+-- Closing the loot window doesn't end a roll-off: rolls are still counted while it is shut, and
+-- reopening the corpse's loot brings the roll-off back at the slot its item sits in now (matched by
+-- item and loot source). A roll-off whose item isn't there any more (handed out, or another corpse's
+-- loot) ends, and when none is left the early rolls go too. A Test drop's window takes its roll-offs
+-- with it.
+local windowIsTest = false
+
+ns.On("LOOT_OPENED", function()
+  windowIsTest = ns.LootWindow.fake ~= nil
+  local old = {}
+  for _, off in pairs(offs) do
+    old[#old + 1] = { slot = off.slot, item = off.item, guid = off.guid, off = off }
+  end
+  table.sort(old, function(a, b) return a.slot < b.slot end)
+  local moved = ns.Popup.MatchSlots(old, ns.Popup.LootItems())
+  offs = {}
+  for i, o in ipairs(old) do
+    local off = o.off
+    if moved[i] then
+      off.slot = moved[i]
+      off.key = keyOf(off.slot, off.item)
+      offs[off.key] = off
+    elseif current == off then
+      current = nil
+    end
+  end
+  if not next(offs) then early = {} end
+end)
+
 ns.On("LOOT_CLOSED", function()
-  offs, current, early = {}, nil, {}
+  if windowIsTest then offs, current, early = {}, nil, {} end
 end)
