@@ -341,6 +341,23 @@ describe("Rolls", function()
         assert.is_nil(ns.Rolls.Result(1, 2))
       end)
 
+      it("matches nothing whose source is unknown", function()
+        setup()
+        local moved = ns.Popup.MatchSlots({ { slot = 1, item = 1 }, { slot = 2, item = 2, guid = "c" } },
+          { { slot = 1, item = 1 }, { slot = 2, item = 2, guid = "c" } })
+        assert.are.same({ false, 2 }, moved)
+      end)
+
+      it("ends when the item is handed out from the game's own menu, so the next call can start", function()
+        setup()
+        call(1)
+        roll("Doran Vale", 80)
+        wow.fire("LOOT_SLOT_CLEARED", 1)
+        wow.fire("CHAT_MSG_LOOT", "Doran Vale receives loot: " .. link(1) .. ".")
+        assert.are.equal(80, ns.Rolls.RollOf(1, "Doran Vale"))
+        assert.is_truthy(call(2))
+      end)
+
       it("ends with a Test drop's window", function()
         setup()
         wow.slash("/bf practice")

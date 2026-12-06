@@ -118,13 +118,14 @@ end)
 
 -- Pairs each of the old window's entries ({ slot, item, guid }) with the first unclaimed entry of the
 -- new window for the same item from the same loot source (slots can reorder on reopening). Returns a
--- list parallel to old: the new slot, or false when the item is gone (handed out, or another corpse).
+-- list parallel to old: the new slot, or false when the item is gone (handed out, or another corpse),
+-- or its source is unknown (nothing says it is the same corpse).
 function Popup.MatchSlots(old, new)
   local claimed, moved = {}, {}
   for i, o in ipairs(old) do
     moved[i] = false
     for j, n in ipairs(new) do
-      if not claimed[j] and n.item == o.item and n.guid == o.guid then
+      if not claimed[j] and o.guid and n.item == o.item and n.guid == o.guid then
         claimed[j], moved[i] = true, n.slot
         break
       end

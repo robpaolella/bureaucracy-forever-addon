@@ -269,6 +269,15 @@ ns.Tracking.On("confirmed", handedOut)
 ns.Tracking.On("unconfirmed", handedOut)
 ns.Tracking.On("late", handedOut)
 
+-- A hand-out from the game's own loot menu ends the roll-off of its item too: the rolls stay readable
+-- for the question about it (Rolls.RollOf), but the next call may start.
+ns.Tracking.On("outside", function(info)
+  local item = info.link and tonumber(info.link:match("item:(%d+)"))
+  for _, off in pairs(offs) do
+    if off.item == item then off.over = true end
+  end
+end)
+
 -- Closing the loot window doesn't end a roll-off: rolls are still counted while it is shut, and
 -- reopening the corpse's loot brings the roll-off back at the slot its item sits in now (matched by
 -- item and loot source). A roll-off whose item isn't there any more (handed out, or another corpse's
