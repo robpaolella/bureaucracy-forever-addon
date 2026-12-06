@@ -62,7 +62,7 @@ end
 local function master()
   local name = parts.lootMaster()
   if not name then return nil, false end
-  return name, bare(name) == bare(UnitName("player"))
+  return name, bare(name) == bare(ns.PlayerName())
 end
 
 -- The footer's line: who the loot master is, or that there is none.

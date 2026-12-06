@@ -192,6 +192,13 @@ describe("Hub", function()
     assert.are.same({}, ns.log)
   end)
 
+  it("ignores its own message echoed under the first name alone (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    send(award({ id = "aw-firstonly", sender = "Konvett Bureaucrat" }), nil, "Konvett")
+    assert.is_nil(Records.Get("aw-firstonly"))
+    assert.are.same({}, ns.log)
+  end)
+
   it("ignores a higher prefix with one update notice per number", function()
     receive(EXAMPLE[1], nil, "BFLOOT2")
     receive(EXAMPLE[2], nil, "BFLOOT2")

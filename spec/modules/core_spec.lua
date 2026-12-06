@@ -116,3 +116,46 @@ describe("practice mode (#17)", function()
     assert.is_truthy(wow.printed[1]:find("/bf practice", 1, true))
   end)
 end)
+
+describe("the player's full name (#183)", function()
+  local ns
+
+  before_each(function()
+    ns = wow.start()
+    wow.state.player = "Konvett Bureaucrat"
+  end)
+
+  it("is not what UnitName gives: the stand-in gives Forever's first name alone", function()
+    assert.are.equal("Konvett", UnitName("player"))
+  end)
+
+  it("comes from GetUnitName when the client gives it", function()
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+  end)
+
+  it("comes from the raid roster when nothing else gives it", function()
+    wow.state.getUnitName = false
+    wow.state.group = { "Konvett Bureaucrat", "Ana Vale" }
+    wow.state.groupIsRaid = true
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+  end)
+
+  it("is the first name alone when nothing knows more", function()
+    wow.state.getUnitName = false
+    assert.are.equal("Konvett", ns.PlayerName())
+  end)
+
+  it("follows a change of character", function()
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+    wow.state.player = "Ana Vale"
+    assert.are.equal("Ana Vale", ns.PlayerName())
+  end)
+
+  it("knows the player by full name or by first name alone, and nobody else", function()
+    assert.is_true(ns.IsPlayer("Konvett Bureaucrat"))
+    assert.is_true(ns.IsPlayer("Konvett"))
+    assert.is_false(ns.IsPlayer("Konvett Other"))
+    assert.is_false(ns.IsPlayer("Konv"))
+    assert.is_false(ns.IsPlayer(nil))
+  end)
+end)

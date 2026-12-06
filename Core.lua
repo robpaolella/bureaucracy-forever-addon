@@ -13,6 +13,65 @@ function ns.GetItemInfo(item)
   if GetItemInfo then return GetItemInfo(item) end
 end
 
+-- Names. In WoW Forever a character is "First Last" and the raid roster, chat and the master loot
+-- list show it so, but UnitName("player") gives the first name alone (seen in game, #183). Every
+-- use of a unit's name goes through here.
+local function spaced(name) return type(name) == "string" and name:find(" ", 1, true) ~= nil end
+
+-- The player's full name from the roster, or nil: the raid entry that is the player, else the one
+-- starting with the first name and a space. A party lists only the others, so it gives nothing.
+local function rosterName(first)
+  if not (IsInRaid and IsInRaid()) then return nil end
+  local found
+  for i = 1, GetNumGroupMembers() do
+    local name = GetRaidRosterInfo(i)
+    local ok, same = pcall(UnitIsUnit, "raid" .. i, "player")
+    if ok and same and spaced(name) then return name end
+    if name and not found and name:sub(1, #first + 1) == first .. " " then found = name end
+  end
+  return found
+end
+
+local playerName
+
+-- The full name of a unit ("First Last"), or its first name alone when the game gives no more.
+function ns.UnitName(unit)
+  local first = UnitName(unit)
+  if unit == "player" and playerName and first and playerName:sub(1, #first + 1) == first .. " " then
+    return playerName
+  end
+  if not first or spaced(first) then
+    if unit == "player" and first then playerName = first end
+    return first
+  end
+  local full = GetUnitName and GetUnitName(unit, true)
+  if not spaced(full) and UnitFullName then full = UnitFullName(unit) end
+  if not spaced(full) and unit == "player" then full = rosterName(first) end
+  if spaced(full) then
+    if unit == "player" then playerName = full end
+    return full
+  end
+  return first
+end
+
+-- The player's own full name.
+function ns.PlayerName() return ns.UnitName("player") end
+
+-- Whether the name is the player's own: their full name, or (what an old saved record holds) their
+-- first name alone.
+function ns.IsPlayer(name)
+  if not name then return false end
+  local mine = ns.PlayerName()
+  return name == mine or (not spaced(name) and mine ~= nil and mine:sub(1, #name + 1) == name .. " ")
+end
+
+-- The name with the player's first name alone made full: an operation saved before the full name
+-- was known holds the first name as its sender or author, which the site refuses.
+function ns.FullSelf(name)
+  if name and not spaced(name) and ns.IsPlayer(name) then return ns.PlayerName() end
+  return name
+end
+
 function ns.Print(text)
   print("|cff33ff99Bureaucracy:|r " .. text)
 end

@@ -266,12 +266,23 @@ local function installGlobals(metadata)
   end
   -- Whether two units (a token or a name) are the same character.
   _G.UnitIsUnit = function(a, b)
-    local function nameOf(u) return u == "player" and wow.state.player or u end
+    local function nameOf(u)
+      if u == "player" then return wow.state.player end
+      local n = tonumber(tostring(u):match("^raid(%d+)$"))
+      return n and (wow.state.group or {})[n] or u
+    end
     return nameOf(a) == nameOf(b)
   end
+  -- As in WoW Forever, the player's own UnitName is the first name alone (#183): wow.state.player
+  -- is the full name, as the roster, chat and master loot show it. Others come back in full.
   _G.UnitName = function(unit)
-    if unit == nil or unit == "player" then return wow.state.player end
+    if unit == nil or unit == "player" then return (wow.state.player:match("^%S+")) end
     return (wow.state.group or {})[tonumber(unit:match("^party(%d)$")) + 1]
+  end
+  -- The player's full name, unless a test sets wow.state.getUnitName = false (then only the roster has it).
+  _G.GetUnitName = function(unit)
+    if wow.state.getUnitName ~= false and unit == "player" then return wow.state.player end
+    return _G.UnitName(unit)
   end
   -- The group: wow.state.group lists its names, the player first; groupIsRaid says if it is a raid.
   -- wow.inParty(fn) runs fn with every raid group in the tests a party instead.

@@ -36,6 +36,26 @@ describe("Sync.CopyOut", function()
     assert.is_true(ns.Selection.ChooseRaid(RAID, true))
   end)
 
+  it("makes a first-name-only sender the full name, keeping the saved operation and its id (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    local op = award({ id = "aw-firstname1", sender = "Konvett" })
+    assert.are.equal("Konvett", op.sender)
+    local text = ns.Sync.CopyOut(RAID)
+    assert.is_truthy(text:find(";aw-firstname1;", 1, true))
+    assert.is_truthy(text:find(";Konvett Bureaucrat;", 1, true))
+    assert.is_nil(text:find(";Konvett;", 1, true))
+    assert.are.equal("Konvett", Records.Get("aw-firstname1").sender)
+    assert.are.equal("Konvett Bureaucrat", Records.Author(op))
+    local bodies = ns.Sync.EncodeOp(op, "SA0001", Records.Author(op))
+    assert.is_truthy(bodies[1]:find(";Konvett Bureaucrat;", 1, true))
+    assert.is_nil(bodies[1]:find(";Konvett;", 1, true))
+  end)
+
+  it("records a new award under the full name (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    assert.are.equal("Konvett Bureaucrat", award().sender)
+  end)
+
   it("builds the spec's worked example exactly", function()
     award({ id = "aw-7f3k2m9q", at = 1792001200 })
     Records.Confirm("aw-7f3k2m9q", { id = "cf-1x8p4d2s", at = 1792001204 })
