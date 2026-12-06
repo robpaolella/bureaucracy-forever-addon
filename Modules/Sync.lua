@@ -28,8 +28,9 @@ local function isPractice(op)
 end
 
 -- The copy-out text for a raid, loaded or with its details kept (Raids.Keep) (spec 12): the
--- header, one operation text per line in the order they happened, and E;<count>. Returns the text and the number of operation lines, or
--- nil and why. Practice records are left out and not counted.
+-- header, one operation text per line in the order they happened, and E;<count>. Returns the
+-- text and the number of operation lines, or nil and why. Practice records are left out and not
+-- counted.
 function Sync.CopyOut(raidId)
   if raidId == nil then
     return nil, "Awards made with no raid can't be copied until they are attached to a raid."
