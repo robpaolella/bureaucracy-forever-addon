@@ -7,6 +7,12 @@ local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 ns.name = ADDON_NAME
 ns.version = getMetadata(ADDON_NAME, "Version")
 
+-- The client has C_Item.GetItemInfo and, in WoW Forever, no global GetItemInfo.
+function ns.GetItemInfo(item)
+  if C_Item and C_Item.GetItemInfo then return C_Item.GetItemInfo(item) end
+  if GetItemInfo then return GetItemInfo(item) end
+end
+
 function ns.Print(text)
   print("|cff33ff99Bureaucracy:|r " .. text)
 end

@@ -111,7 +111,7 @@ end
 local function awardName(op)
   local key = op.type == "award" and op.id or op.key
   local award = ns.Records.Get(key) or (op.type == "award" and op) or {}
-  local item = award.item and (select(2, GetItemInfo(award.item)) or ("item " .. award.item))
+  local item = award.item and (select(2, ns.GetItemInfo(award.item)) or ("item " .. award.item))
   if award.char and item then return award.char .. "'s " .. item .. " (" .. key .. ")" end
   return "award " .. key
 end

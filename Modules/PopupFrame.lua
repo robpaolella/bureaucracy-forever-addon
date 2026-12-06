@@ -812,7 +812,7 @@ end
 local function drawRow(row, data, y)
   row:ClearAllPoints()
   row:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
-  local _, _, _, _, _, _, _, _, _, icon = GetItemInfo(data.item)
+  local _, _, _, _, _, _, _, _, _, icon = ns.GetItemInfo(data.item)
   row.icon:SetTexture(icon or NO_ICON)
   row.title:SetText(data.link .. (data.copy and (" · " .. data.copy) or ""))
   row.badgeText:SetText(data.label:upper())

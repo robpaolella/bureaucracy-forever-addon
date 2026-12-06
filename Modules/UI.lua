@@ -246,7 +246,7 @@ end
 
 -- The item as the game names it, with its icon; "Item <id>" until the game knows it.
 local function itemText(item)
-  local name, link, _, _, _, _, _, _, _, icon = GetItemInfo(item)
+  local name, link, _, _, _, _, _, _, _, icon = ns.GetItemInfo(item)
   if not name then return "Item " .. item end
   return (icon and ("|T" .. icon .. ":14|t ") or "") .. (link or name)
 end

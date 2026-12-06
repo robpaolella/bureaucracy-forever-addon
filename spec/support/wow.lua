@@ -295,11 +295,14 @@ local function installGlobals(metadata)
     return not (wow.state.offline or {})[_G.UnitName(unit)]
   end
   -- Item facts the game knows, as wow.state.items[id] = { name, link, icon }.
-  _G.GetItemInfo = function(id)
-    local item = wow.state.items[id]
-    if not item then return nil end
-    return item.name, item.link, 4, 0, 0, "", "", 1, "", item.icon
-  end
+  -- The WoW Forever client has no global GetItemInfo, only C_Item.GetItemInfo.
+  _G.C_Item = {
+    GetItemInfo = function(id)
+      local item = wow.state.items[id]
+      if not item then return nil end
+      return item.name, item.link, 4, 0, 0, "", "", 1, "", item.icon
+    end,
+  }
   _G.GetLootThreshold = function() return wow.state.lootThreshold end
   -- The loot method, as wow.state.lootMethod = { method, partyIndex, raidIndex } (index 0: the player).
   _G.C_PartyInfo = {

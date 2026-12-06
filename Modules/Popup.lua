@@ -840,7 +840,7 @@ local function itemOf(link) return link and tonumber(link:match("item:(%d+)")) e
 local function linkOf(key, award)
   local attempt = attemptOf(key)
   local made = award.item == ns.TestDrop.ITEM and ns.TestDrop.LINK -- a Test drop's made-up item
-  return attempt and attempt.link or made or select(2, GetItemInfo(award.item)) or ("item " .. award.item)
+  return attempt and attempt.link or made or select(2, ns.GetItemInfo(award.item)) or ("item " .. award.item)
 end
 
 -- The award, if it is not confirmed and not voided: the only kind the three choices act on. Or
