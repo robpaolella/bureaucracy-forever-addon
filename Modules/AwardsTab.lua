@@ -34,6 +34,7 @@ local NEEDS_ANSWER = AMBER:format("NEEDS AN ANSWER") .. " Given to %s from the g
 local BOX_X = COLUMNS.item[1]
 local BOX_WIDTH = CONTENT_WIDTH - BOX_X
 local HOLDERS_SHOWN, MEMBERS_SHOWN, CHOICE_HEIGHT = 6, 12, 22
+local CHOICE_NAME_WIDTH = 188
 local GOLD_SMALL = "|cffffd100%s|r"
 local NOTE_LABEL = GOLD_SMALL:format("Note for the guild site") .. " "
   .. GREY:format("(optional, never posted in chat)")
@@ -405,6 +406,8 @@ local function newChoice()
   b.radio:SetPoint("LEFT", b, "LEFT", 6, 0)
   b.name = newText(b, "GameFontHighlight")
   b.name:SetPoint("LEFT", b, "LEFT", 28, 0)
+  b.name:SetWidth(CHOICE_NAME_WIDTH) -- a name of up to 25 letters fits; the badge starts after it
+  b.name:SetWordWrap(false)
   b.badgeBack = b:CreateTexture(nil, "ARTWORK")
   b.badge = newText(b, "GameFontHighlightSmall")
   b.hint = newText(b, "GameFontDisableSmall")
@@ -423,7 +426,7 @@ local function drawChoice(b, c, y)
   b.badge:ClearAllPoints()
   b.badgeBack:ClearAllPoints()
   b.hint:ClearAllPoints()
-  local x = 184
+  local x = CHOICE_NAME_WIDTH + 32
   if c.badge then
     b.badge:SetPoint("LEFT", b, "LEFT", x + 4, 0)
     b.badge:SetText(c.badge:upper())
@@ -439,6 +442,8 @@ local function drawChoice(b, c, y)
     b.badgeBack:Hide()
   end
   b.hint:SetPoint("LEFT", b, "LEFT", x, 0)
+  b.hint:SetWidth(math.max(40, BOX_WIDTH - 12 - x - 6))
+  b.hint:SetWordWrap(false)
   b.hint:SetText(c.hint or "")
   if c.selected then b.background:SetColorTexture(0.25, 0.2, 0.05, 1)
   else b.background:SetColorTexture(0, 0, 0, 0) end
@@ -466,6 +471,8 @@ local function drawMenu(members)
       entry.background:SetColorTexture(0.08, 0.08, 0.08, 1)
       entry.label:ClearAllPoints()
       entry.label:SetPoint("LEFT", entry, "LEFT", 20, 0)
+      entry.label:SetWidth(154)
+      entry.label:SetWordWrap(false)
       entry.tick = entry:CreateTexture(nil, "ARTWORK")
       entry.tick:SetSize(14, 14)
       entry.tick:SetPoint("LEFT", entry, "LEFT", 2, 0)
@@ -778,7 +785,8 @@ local function drawRow(r, y, used, practice)
     line.answer = answerButton(used.answers, y, r.handout)
   end
   y = y + math.max(shown.item:GetStringHeight(), shown.winner:GetStringHeight(),
-    shown.how:GetStringHeight(), (line.undo or line.pick or line.answer) and BUTTON_HEIGHT or 0) + ROW_GAP
+    shown.how:GetStringHeight(), shown.note:GetStringHeight(),
+    (line.undo or line.pick or line.answer) and BUTTON_HEIGHT or 0) + ROW_GAP
   if r.corrected then
     used.correcteds = used.correcteds + 1
     y = correctedLine(used.correcteds, y, r.corrected)
@@ -997,6 +1005,8 @@ local function build()
 
   tab.footer = newText(UI.footer, "GameFontHighlightSmall")
   tab.footer:SetPoint("LEFT", UI.footer, "LEFT", 0, 0)
+  tab.footer:SetWidth(380) -- clear of the Practice mode box at the right; a long name is cut
+  tab.footer:SetWordWrap(false)
   UI.RefreshAwards()
 end
 

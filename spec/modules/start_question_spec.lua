@@ -119,9 +119,9 @@ describe("the raid question", function()
     end
   end
 
-  local MC_ROW = { white(matches("Molten Core, " .. day(MC_RAID))),
+  local MC_ROW = { white(matches("Molten Core · " .. day(MC_RAID))),
     "Under way since " .. os.date("%H:%M", MC_RAID.startsAt) .. " · 2 players" }
-  local ONY_ROW = { white("Onyxia's Lair, " .. day(ONY_RAID)),
+  local ONY_ROW = { white("Onyxia's Lair · " .. day(ONY_RAID)),
     "Starts " .. os.date("%H:%M", ONY_RAID.startsAt) .. " · 2 players" }
   local OFF_ROW = { white("No, not a guild run"), "The add-on stays off until you leave the group" }
   local function picked(on, r) return { on, r[1], r[2] } end
@@ -173,7 +173,7 @@ describe("the raid question", function()
       assert.are.equal("You've entered " .. white("Molten Core") .. " with a raid group. Two raid events for "
         .. "Molten Core are under way. Which one is this?", v.lead)
       assert.are.same({ picked(false, MC_ROW),
-        { false, white(matches("Molten Core: second team, " .. day(MC_TWO))),
+        { false, white(matches("Molten Core: second team · " .. day(MC_TWO))),
           "Under way since " .. os.date("%H:%M", MC_TWO.startsAt) .. " · 2 players" },
         picked(false, ONY_ROW), picked(false, OFF_ROW) }, v.rows)
       assert.are.same({ { "Start", false }, { "Decide later", true } }, v.buttons)
@@ -203,7 +203,7 @@ describe("the raid question", function()
         lead = "You've entered " .. white("Zul'Gurub") .. " with a raid group.",
         hint = "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can "
           .. "enter 309 as its In-game instance number on the guild site.",
-        rows = { { false, white("Molten Core, " .. day(MC_RAID)), MC_ROW[2] }, picked(false, ONY_ROW),
+        rows = { { false, white("Molten Core · " .. day(MC_RAID)), MC_ROW[2] }, picked(false, ONY_ROW),
           picked(false, OFF_ROW) },
         buttons = { { "Start", false }, { "Decide later", true } },
       }, view())
@@ -407,7 +407,7 @@ describe("the raid question", function()
       assert.are.same({
         title = "Bureaucracy Forever",
         lead = "You've entered " .. white("Onyxia's Lair") .. ". Switch the raid to "
-          .. white("Onyxia's Lair, " .. day(ONY_RAID)) .. "?",
+          .. white("Onyxia's Lair · " .. day(ONY_RAID)) .. "?",
         hint = "Your 12 Molten Core awards stay with that raid and are still sent to the site.",
         rows = {},
         buttons = { { "Switch", true }, { "Keep Molten Core", true }, { "Not a guild run", true } },
@@ -789,7 +789,7 @@ describe("the raid question", function()
       assert.is_false(ns.UI.dialog:IsShown())
       assert.are.same({
         title = "Is this a guild run?",
-        lead = white("Molten Core, " .. day(MC_RAID)) .. " has left the helper's list. If this is still a "
+        lead = white("Molten Core · " .. day(MC_RAID)) .. " has left the helper's list. If this is still a "
           .. "guild run, pick its raid event. If not, choose the last option.",
         rows = { picked(false, ONY_ROW), picked(false, OFF_ROW) },
         buttons = { { "Start", false }, { "Decide later", true } },

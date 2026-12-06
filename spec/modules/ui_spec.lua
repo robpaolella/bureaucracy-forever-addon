@@ -436,7 +436,7 @@ describe("the Reserves tab", function()
     names(ns)
     local when = date("%a %d %b", 1792000000)
     -- Five distinct players hold seven reserves; Ashla and Doran each hold two.
-    assert.are.equal("Molten Core, " .. when .. " · 5 players · 7 reserves", ns.UI.reserves.header:GetText())
+    assert.are.equal("Molten Core · " .. when .. " · 5 players · 7 reserves", ns.UI.reserves.header:GetText())
   end)
 
   it("counts one player and one reserve in the singular", function()
@@ -782,14 +782,17 @@ describe("the Sync tab", function()
       assert.are.same({ "chosen", "raid00001", "Konvett" },
         { ns.db.activeBy, ns.db.activeRaid, ns.db.chosenBy })
       assert.are.equal("good", sync.resultNote.kind)
-      assert.are.equal("Loaded Molten Core, " .. DAY .. ". Copied from the site " .. date("%H:%M", 1791990000)
+      assert.are.equal("Loaded Molten Core · " .. DAY .. ". Copied from the site " ..
+        date("%H:%M", 1791990000)
         .. ", loaded " .. date("%H:%M", 1792000000) .. ".", sync.resultNote.text:GetText())
       assert.are.equal("", sync.box:GetText())
       assert.is_true(sync.placeholder:IsShown())
-      assert.are.same({ "good", "|cffffffffMolten Core, " .. DAY .. "|r · 2 players · 3 reserves · 0 awards\n"
+      assert.are.same({ "good", "|cffffffffMolten Core · " .. DAY ..
+        "|r · 2 players · 3 reserves · 0 awards\n"
         .. "Chosen when you pasted its reserves at " .. date("%H:%M", 1792000000) .. "." }, { status() })
       local at = date("%H:%M", 1792000000)
-      assert.are.same({ "Molten Core " .. grey(DAY), "Under way since " .. at, "409", "2 · 3", grey("-"),
+      assert.are.same({ "Molten Core " .. grey("· " .. DAY), "Under way since " ..
+        at, "409", "2 · 3", grey("-"),
         grey("Pasted " .. at) }, row(1))
       assert.is_true(sync.rows[1].selected)
       assert.is_true(sync.rows[1].remove:IsShown())
@@ -848,7 +851,7 @@ describe("the Sync tab", function()
         reserves = { [100] = { holder("u1", "Ashla Brightwater", "HR") } } }))
       assert.is_nil(ns.UI.dialog:IsShown() or nil)
       assert.are.equal(1, #sync.rows)
-      assert.are.same({ "Molten Core (updated) " .. grey(DAY), "1 · 1", "2" },
+      assert.are.same({ "Molten Core (updated) " .. grey("· " .. DAY), "1 · 1", "2" },
         { row(1)[1], row(1)[4], row(1)[5] })
       assert.are.equal("raid00001", ns.db.activeRaid)
     end)
@@ -871,7 +874,7 @@ describe("the Sync tab", function()
 
       it("asks first, with the raid still loaded and listed", function()
         assert.is_true(ns.UI.dialog:IsShown())
-        assert.are.same({ "Switch the raid to |cffffffffOnyxia's Lair, " .. DAY .. "|r?",
+        assert.are.same({ "Switch the raid to |cffffffffOnyxia's Lair · " .. DAY .. "|r?",
           "You have 12 awards for Molten Core. They stay with that raid and are still sent to the site. "
             .. "Every officer in the group switches too.", "Switch", "Keep Molten Core" }, dialog())
         assert.are.equal("raid00001", ns.db.activeRaid)
@@ -944,7 +947,7 @@ describe("the Sync tab", function()
       ns.Records.Void("aw-00000002", { id = "vd-00000001" })
       ns.UI.RefreshSync()
       assert.is_true(sync.outPick:IsShown())
-      assert.are.equal("Molten Core, " .. DAY .. " ▾", sync.outPick.label:GetText())
+      assert.are.equal("Molten Core · " .. DAY, sync.outPick.label:GetText())
       assert.is_true(sync.copy:IsEnabled())
       assert.are.equal("2 awards, 1 undo. Practice awards are never included.", countLine())
     end)
@@ -1017,14 +1020,14 @@ describe("the Sync tab", function()
         sync.outPick.scripts.OnClick()
         assert.is_true(sync.menu:IsShown())
         assert.are.equal("Which raid's awards?", sync.menu.title:GetText())
-        assert.are.same({ "   Molten Core, " .. DAY, "   Blackwing Lair, " .. DAY }, entries())
+        assert.are.same({ "   Molten Core · " .. DAY, "   Blackwing Lair · " .. DAY }, entries())
         for _, b in ipairs(sync.menuEntries) do
           assert.are.same({ 308, 18 }, { b:GetWidth(), b:GetHeight() })
         end
       end)
 
       it("offers nothing picked when the selected raid has no text", function()
-        assert.are.equal("Choose a raid ▾", sync.outPick.label:GetText())
+        assert.are.equal("Choose a raid", sync.outPick.label:GetText())
         assert.is_false(sync.copy:IsEnabled())
         assert.are.equal("Choose a raid to copy.", countLine())
       end)
@@ -1039,12 +1042,12 @@ describe("the Sync tab", function()
         sync.outPick.scripts.OnClick()
         sync.menuEntries[2].scripts.OnClick()
         assert.is_false(sync.menu:IsShown())
-        assert.are.equal("Blackwing Lair, " .. DAY .. " ▾", sync.outPick.label:GetText())
+        assert.are.equal("Blackwing Lair · " .. DAY, sync.outPick.label:GetText())
         assert.is_true(sync.copy:IsEnabled())
         sync.copy.scripts.OnClick()
         assert.are.equal((ns.Sync.CopyOut("raid00003")), sync.out:GetText())
         sync.outPick.scripts.OnClick()
-        assert.are.same({ "   Molten Core, " .. DAY, "> Blackwing Lair, " .. DAY }, entries())
+        assert.are.same({ "   Molten Core · " .. DAY, "> Blackwing Lair · " .. DAY }, entries())
       end)
 
       it("closes with the window", function()
@@ -1077,7 +1080,7 @@ describe("the Sync tab", function()
     describe("the minimap tooltip's raid line", function()
       it("names the selected raid", function()
         paste(pasteText("raid00001"))
-        assert.are.equal("Molten Core, " .. DAY, hover())
+        assert.are.equal("Molten Core · " .. DAY, hover())
       end)
 
       it("says no raids are loaded with none loaded", function()
@@ -1216,7 +1219,7 @@ describe("the Sync tab", function()
     it("attaches to the selected raid by default, so they copy out with it", function()
       local award = made()
       paste(pasteText("raid00001"))
-      assert.are.equal("Molten Core, " .. DAY .. " ▾", sync.attachPick.label:GetText())
+      assert.are.equal("Molten Core · " .. DAY, sync.attachPick.label:GetText())
       assert.is_true(sync.attach:IsEnabled())
       wow.click(function() sync.attach.scripts.OnClick() end)
       assert.are.equal("raid00001", ns.Records.Get(award.id).raid)
@@ -1270,10 +1273,10 @@ describe("the Sync tab", function()
       sync.attachPick.scripts.OnClick()
       assert.is_true(sync.attachMenu:IsShown())
       assert.are.equal("Which raid?", sync.attachMenu.title:GetText())
-      assert.are.same({ "   Molten Core, " .. DAY, "> Onyxia's Lair, " .. DAY }, menuTexts(sync.attachMenu))
+      assert.are.same({ "   Molten Core · " .. DAY, "> Onyxia's Lair · " .. DAY }, menuTexts(sync.attachMenu))
       sync.attachMenu.entries[1].scripts.OnClick()
       assert.is_false(sync.attachMenu:IsShown())
-      assert.are.equal("Molten Core, " .. DAY .. " ▾", sync.attachPick.label:GetText())
+      assert.are.equal("Molten Core · " .. DAY, sync.attachPick.label:GetText())
       wow.click(function() sync.attach.scripts.OnClick() end)
       assert.are.equal("raid00001", ns.Records.Get(award.id).raid)
     end)
@@ -1300,7 +1303,7 @@ describe("the Sync tab", function()
       paste(pasteText("raid00001"))
       ns.Selection.ChooseOff()
       ns.UI.RefreshSync()
-      assert.are.equal("Choose a raid ▾", sync.attachPick.label:GetText())
+      assert.are.equal("Choose a raid", sync.attachPick.label:GetText())
       assert.is_false(sync.attach:IsEnabled())
     end)
 
@@ -1382,7 +1385,7 @@ describe("the Sync tab", function()
       awards("raid00001", 12)
       local button = sync.rows[1].remove
       wow.click(function() button.scripts.OnClick(button) end)
-      assert.are.same({ "Remove |cffffffffMolten Core, " .. DAY .. "|r?",
+      assert.are.same({ "Remove |cffffffffMolten Core · " .. DAY .. "|r?",
         "Its 12 awards stay saved.", "Remove", "Cancel" }, dialog())
       assert.is_true(ns.UI.dialog.yes:IsEnabled())
       assert.is_true(ns.UI.dialog.no:IsEnabled())
@@ -1427,11 +1430,12 @@ describe("the Sync tab", function()
     paste(pasteText("raid00004", { name = "Blackwing Lair", instance = 469, startsAt = 1791900000 }))
     local at = function(t) return date("%H:%M", t) end
     assert.are.equal(4, #sync.rows)
-    assert.are.same({ "Blackwing Lair " .. grey(date("%a %d %b", 1791900000)), "Ended " .. at(1791914400),
+    assert.are.same({ "Blackwing Lair " .. grey("· " .. date("%a %d %b", 1791900000)), "Ended " ..
+      at(1791914400),
       "469", "2 · 3", grey("-"), grey("Pasted " .. at(1792000000)) }, row(1))
-    assert.are.same({ "Molten Core " .. grey(DAY), "Under way since " .. at(1792000000), "409" },
+    assert.are.same({ "Molten Core " .. grey("· " .. DAY), "Under way since " .. at(1792000000), "409" },
       { row(2)[1], row(2)[2], row(2)[3] })
-    assert.are.same({ long .. " " .. grey(DAY), "Starts " .. at(1792003600), "|cffffa020None|r", "" },
+    assert.are.same({ long .. " " .. grey("· " .. DAY), "Starts " .. at(1792003600), "|cffffa020None|r", "" },
       { row(3)[1], row(3)[2], row(3)[3], row(3)[6] })
     assert.are.equal("Starts " .. at(1792007200), row(4)[2])
     assert.is_table(sync.rows[1].remove)
@@ -1528,11 +1532,13 @@ describe("the Sync tab", function()
     end)
 
     it("shows the chosen raid, a choice per row, Not a guild run last, and where you are", function()
-      assert.are.same({ "good", "|cffffffffMolten Core, " .. DAY .. "|r · 2 players · 3 reserves · 0 awards\n"
+      assert.are.same({ "good", "|cffffffffMolten Core · " .. DAY ..
+        "|r · 2 players · 3 reserves · 0 awards\n"
         .. "Chosen by you at " .. date("%H:%M", 1792000000) .. ". Awards from this group go to this raid." },
         { status() })
       assert.are.same({ true, false, false }, radios())
-      assert.is_false(sync.rows[1].pick:IsShown())
+      -- The selected row keeps its choice, for its tooltip: choosing it again changes nothing.
+      assert.is_true(sync.rows[1].pick:IsShown())
       assert.is_true(sync.rows[2].pick:IsShown())
       assert.is_true(sync.rows[2].pick:IsEnabled())
       assert.is_true(sync.offPick:IsShown())
@@ -1570,7 +1576,7 @@ describe("the Sync tab", function()
 
       it("asks first, changing nothing yet", function()
         assert.is_true(ns.UI.dialog:IsShown())
-        assert.are.same({ "Switch the raid to |cffffffffOnyxia's Lair, " .. DAY .. "|r?",
+        assert.are.same({ "Switch the raid to |cffffffffOnyxia's Lair · " .. DAY .. "|r?",
           "You have 12 awards for Molten Core. They stay with that raid and are still sent to the site. "
             .. "Every officer in the group switches too.", "Switch", "Keep Molten Core" }, dialog())
         assert.is_true(ns.UI.dialog.yes:IsShown())
@@ -1601,7 +1607,7 @@ describe("the Sync tab", function()
       assert.are.same({ "off", nil, "Konvett" }, { ns.db.activeBy, ns.db.activeRaid, ns.db.chosenBy })
       assert.are.equal("warn", (status()))
       assert.are.same({ false, false, true }, radios())
-      assert.is_false(sync.offPick:IsShown())
+      assert.is_true(sync.offPick:IsShown())
       assert.is_true(sync.rows[1].pick:IsShown())
       assert.is_nil(sync.rows[1].selected)
       -- Undoing it is the raid question's (#53); a raid can still be chosen from the table.
@@ -1664,7 +1670,8 @@ describe("the Sync tab", function()
       relog(saved(12))
       assert.are.same({ "none", nil, nil }, { ns.db.activeBy, ns.db.activeRaid, ns.db.chosenBy })
       assert.is_true(ns.UI.dialog:IsShown())
-      assert.are.same({ "|cffffffffMolten Core, " .. DAY .. "|r has left the helper's list: it was cancelled "
+      assert.are.same({ "|cffffffffMolten Core · " .. DAY ..
+        "|r has left the helper's list: it was cancelled "
         .. "or has ended.",
         "Its 12 awards are kept and still sent to the site. You'll be asked which raid it is when you next "
           .. "enter a raid instance.",
@@ -1676,7 +1683,7 @@ describe("the Sync tab", function()
       assert.is_false(ns.UI.dialog:IsShown())
       assert.are.equal(12, #ns.db.awards.raid00001)
       open()
-      assert.are.same({ "warn", "No raid chosen. Molten Core, " .. DAY .. " has left the helper's list. "
+      assert.are.same({ "warn", "No raid chosen. Molten Core · " .. DAY .. " has left the helper's list. "
         .. "Awards are held as \"no raid\" until a raid is chosen." }, { status() })
       assert.are.equal(1, #sync.rows)
       assert.is_true(sync.rows[1].pick:IsShown())

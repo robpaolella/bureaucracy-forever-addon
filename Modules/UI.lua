@@ -25,6 +25,26 @@ local function newText(parent, fontName)
   return text
 end
 
+-- Text kept to one line: cut with an ellipsis at its width, never wrapped over what is below it.
+local function oneLine(text, width)
+  text:SetWidth(width)
+  text:SetWordWrap(false)
+  return text
+end
+
+-- Shows frame.tip (a line of text) in the tooltip while the mouse is over the frame.
+local function showTip(frame)
+  if not frame.tip or frame.tip == "" then return end
+  GameTooltip:SetOwner(frame, "ANCHOR_TOP")
+  GameTooltip:AddLine(frame.tip, 1, 1, 1, true)
+  GameTooltip:Show()
+end
+local function hideTip() GameTooltip:Hide() end
+local function tipOn(frame)
+  frame:SetScript("OnEnter", showTip)
+  frame:SetScript("OnLeave", hideTip)
+end
+
 local window, button, badge
 
 -- The saved part of BureaucracyForeverDB: window, minimap, shown. Made on the first write, so a
@@ -229,7 +249,7 @@ function UI.ReservesView()
     }
   end
   return {
-    header = snapshot.name .. ", " .. date("%a %d %b", snapshot.startsAt) .. " · "
+    header = ns.Raids.Label(snapshot.name, snapshot.startsAt) .. " · "
       .. plural(players, "player", "players") .. " · " .. plural(total, "reserve", "reserves"),
     groups = groups,
   }
@@ -277,7 +297,8 @@ function UI.RefreshReserves()
   if not reserves.content or not window:IsShown() or not UI.tabs.Reserves:IsShown() then return end
   local view = UI.ReservesView()
   local list = not view.empty
-  for _, piece in ipairs({ reserves.header, reserves.key, reserves.columns, reserves.scroll }) do
+  for _, piece in ipairs({ reserves.header, reserves.headerTip, reserves.key, reserves.columns,
+    reserves.scroll }) do
     if list then piece:Show() else piece:Hide() end
   end
   for _, piece in ipairs({ reserves.title, reserves.hint, reserves.toSync }) do
@@ -294,6 +315,7 @@ function UI.RefreshReserves()
     return
   end
   reserves.header:SetText(view.header)
+  reserves.headerTip.tip = view.header
   local y, headings, rows = 0, 0, 0
   for _, group in ipairs(view.groups) do
     headings = headings + 1
@@ -344,13 +366,21 @@ local function buildReserves(content)
   reserves.content = content
   reserves.headings, reserves.items, reserves.hrs, reserves.srs, reserves.shown = {}, {}, {}, {}, {}
 
-  reserves.key = newText(content, "GameFontDisable")
-  reserves.key:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -2)
+  -- The raid's header line, then the key under it, each on its own line.
+  reserves.header = oneLine(newText(content, "GameFontHighlightSmall"), CONTENT_WIDTH - 8)
+  reserves.header:SetJustifyH("LEFT")
+  reserves.header:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -2)
+  reserves.headerTip = CreateFrame("Frame", nil, content) -- the full header, where it is cut
+  reserves.headerTip:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -2)
+  reserves.headerTip:SetSize(CONTENT_WIDTH - 8, 14)
+  reserves.headerTip:EnableMouse(true)
+  tipOn(reserves.headerTip)
+  reserves.key = oneLine(newText(content, "GameFontDisable"), CONTENT_WIDTH - 8)
+  reserves.key:SetJustifyH("LEFT")
+  reserves.key:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -18)
   reserves.key:SetText(TICK .. " received     Grey: not in raid     (trial): shown, doesn't roll")
-  reserves.header = newText(content, "GameFontHighlightSmall")
-  reserves.header:SetPoint("TOPRIGHT", content, "TOPRIGHT", -4, -2)
   reserves.columns = CreateFrame("Frame", nil, content)
-  reserves.columns:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -20)
+  reserves.columns:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -36)
   reserves.columns:SetSize(CONTENT_WIDTH, 16)
   for column, label in pairs({ item = "Item", hr = "Hard reserve", sr = "Soft reserve" }) do
     local text = newText(reserves.columns, "GameFontNormal")
@@ -359,7 +389,7 @@ local function buildReserves(content)
   end
 
   reserves.scroll = CreateFrame("ScrollFrame", nil, content)
-  reserves.scroll:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -38)
+  reserves.scroll:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -54)
   reserves.scroll:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", 0, 0)
   reserves.child = CreateFrame("Frame", nil, reserves.scroll)
   reserves.child:SetSize(CONTENT_WIDTH, 1)
@@ -432,7 +462,12 @@ local RAID_HEADINGS = {
 
 local function plain(text) return (text:gsub("|", "||")) end
 local function clock(at) return date("%H:%M", at) end
-local function raidName(raid) return plain(raid.name) .. ", " .. date("%a %d %b", raid.startsAt) end
+local function raidName(raid) return plain(ns.Raids.Label(raid.name, raid.startsAt)) end
+-- The name for a table cell: the name, and the day in grey when the name doesn't hold it.
+local function raidCell(raid)
+  local label = ns.Raids.Label(raid.name, raid.startsAt)
+  return plain(raid.name) .. (label ~= raid.name and " " .. GREY:format(label:sub(#raid.name + 2)) or "")
+end
 -- The raid that left the list, by name and day, or by its code for a choice saved without them.
 local function goneName(gone)
   return gone.name and raidName(gone) or "The selected raid (" .. plain(gone.code or gone.raid) .. ")"
@@ -469,6 +504,26 @@ local function chooser(name)
   return plain(name) .. tag
 end
 -- A note bar: a tinted strip of text, green (good), amber (warn) or red (bad).
+-- A raid picker: a button whose name is kept to one line inside its width, then the arrow.
+local function newPicker(parent, width)
+  local b = newButton(parent, "", width, 22)
+  b.label:ClearAllPoints()
+  b.label:SetPoint("LEFT", b, "LEFT", 6, 0)
+  b.label:SetJustifyH("LEFT")
+  oneLine(b.label, width - 28)
+  b.arrow = newText(b, "GameFontNormal")
+  b.arrow:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+  b.arrow:SetText("▾")
+  tipOn(b)
+  return b
+end
+
+-- Names the raid the picker shows (and its full name in the tooltip), or asks to choose one.
+local function setPicker(b, raid)
+  b.label:SetText(raid and raidName(raid) or "Choose a raid")
+  b.tip = raid and raidName(raid)
+end
+
 local function newNote(parent)
   local note = CreateFrame("Frame", nil, parent)
   note:SetWidth(CONTENT_WIDTH)
@@ -708,20 +763,20 @@ local function at(piece, y, x)
   piece:Show()
 end
 
--- The click target over a row of the raid table: choosing it chooses that row's raid (or off).
--- The selected row's is hidden, as choosing it again changes nothing.
-local function drawPick(index, choice, y, height, on)
+-- The click target over a row of the raid table: choosing it chooses that row's raid (or off),
+-- and hovering it shows tip, the row's full text. Choosing the selected row again changes nothing.
+local function drawPick(index, choice, y, height, tip)
   local b = sync.picks[index]
   if not b then
     b = CreateFrame("Button", nil, sync.child)
     b:SetFrameLevel(sync.child:GetFrameLevel() + 1)
     b:SetScript("OnClick", function(self) choose(self.choice) end)
+    tipOn(b)
     sync.picks[index] = b
   end
-  b.choice = choice
+  b.choice, b.tip = choice, tip
   b:SetSize(CONTENT_WIDTH, height)
   at(b, y - 4)
-  if on then b:Hide() end
   return b
 end
 
@@ -734,7 +789,7 @@ local function drawRaid(index, raid, y, on)
   local row = {}
   for column, value in pairs({
     radio = RADIO[on],
-    name = plain(raid.name) .. " " .. GREY:format(date("%a %d %b", raid.startsAt)),
+    name = raidCell(raid),
     when = whenText(raid),
     instance = raid.instance and tostring(raid.instance) or AMBER:format("None"),
     counts = players .. " · " .. total,
@@ -744,7 +799,7 @@ local function drawRaid(index, raid, y, on)
     sync.cells[column] = sync.cells[column] or {}
     local text = cell(index, sync.cells[column], sync.child, "GameFontHighlightSmall")
     at(text, y, RAID_COLUMNS[column][1])
-    text:SetWidth(RAID_COLUMNS[column][2])
+    oneLine(text, RAID_COLUMNS[column][2])
     text:SetText(value)
     row[column] = text
   end
@@ -760,8 +815,8 @@ local function drawRaid(index, raid, y, on)
     at(b, y - 3, CONTENT_WIDTH - 62)
     row.remove = b
   end
-  local height = math.max(row.name:GetStringHeight(), 14) + 8
-  row.pick = drawPick(index, raid.id, y, height, on)
+  local height = 22
+  row.pick = drawPick(index, raid.id, y, height, raidName(raid) .. "\n" .. whenText(raid))
   return row, height
 end
 
@@ -825,13 +880,17 @@ local function drawMenu(menu, anchor, options, pickedId, onPick)
       b = newButton(menu, "", 308, 18)
       b.label:ClearAllPoints()
       b.label:SetPoint("LEFT", b, "LEFT", 4, 0)
+      b.label:SetJustifyH("LEFT")
+      oneLine(b.label, 300)
       b.background = b:CreateTexture(nil, "BACKGROUND")
+      tipOn(b)
       b.background:SetAllPoints()
       menu.entries[i] = b
     end
     b:ClearAllPoints()
     b:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
     b.label:SetText((option.id == pickedId and "> " or "   ") .. option.text)
+    b.tip = option.text
     b.background:SetColorTexture(0.08, 0.08, 0.08, 1)
     b:SetScript("OnClick", function()
       menu:Hide()
@@ -885,7 +944,7 @@ local function drawAwardsOut(y, raids)
   if #offered > 0 then
     at(sync.outRaidLabel, y + 4)
     at(sync.outPick, y, 40)
-    sync.outPick.label:SetText((picked and raidName(picked.raid) or "Choose a raid") .. " ▾")
+    setPicker(sync.outPick, picked and picked.raid)
     drawCopyMenu(offered, picked)
   else
     sync.menu:Hide()
@@ -901,7 +960,7 @@ local function drawAwardsOut(y, raids)
   else
     sync.outCount:SetText(#offered > 0 and "Choose a raid to copy." or "Nothing to copy yet.")
   end
-  return y + 30
+  return y + math.max(30, 11 + sync.outCount:GetStringHeight())
 end
 
 -- The raid to attach to: the officer's pick while it is still loaded, else the selected raid, else
@@ -970,6 +1029,7 @@ local function drawNoRaid(y, raids, status)
     .. " They were made while no raid was chosen, so they can't be sent to the site yet.")
   y = y + sync.noRaidNote:GetHeight() + 6
   for i, award in ipairs(held) do
+    local rowHeight = 22
     local values = {
       at = GREY:format(clock(award.at)), boss = bossName(raids, award.boss), item = itemText(award.item),
       char = award.char and plain(award.char) or "",
@@ -982,14 +1042,15 @@ local function drawNoRaid(y, raids, status)
       at(text, y, NO_RAID_COLUMNS[column][1])
       text:SetWidth(NO_RAID_COLUMNS[column][2])
       text:SetText(value)
+      rowHeight = math.max(rowHeight, text:GetStringHeight() + 8)
     end
-    y = y + 22
+    y = y + rowHeight
   end
   local picked = attachPicked(raids, status)
   at(sync.attachLabel, y + 4)
   if #raids > 0 then
     at(sync.attachPick, y, 60)
-    sync.attachPick.label:SetText((picked and raidName(ns.Raids.Get(picked.id)) or "Choose a raid") .. " ▾")
+    setPicker(sync.attachPick, picked and ns.Raids.Get(picked.id))
     local options = {}
     for k, raid in ipairs(raids) do options[k] = { id = raid.id, text = raidName(raid) } end
     drawMenu(sync.attachMenu, sync.attachPick, options, picked and picked.id, function(id)
@@ -1058,7 +1119,8 @@ function UI.RefreshSync()
     at(sync.offRadio, y, RAID_COLUMNS.radio[1])
     sync.offRadio:SetText(RADIO[off])
     at(sync.offLabel, y, RAID_COLUMNS.name[1])
-    sync.offPick = drawPick(#raids + 1, "off", y, 22, off)
+    sync.offPick = drawPick(#raids + 1, "off", y, 22,
+      "Not a guild run: the add-on stays off until you leave the group")
     if off then
       at(sync.selected, y - 4)
       sync.selected:SetHeight(22)
@@ -1066,12 +1128,13 @@ function UI.RefreshSync()
     y = y + 22
     at(sync.where, y)
     sync.where:SetText(whereText())
+    y = y + sync.where:GetStringHeight() + 4
     at(sync.whereHint, y)
-    y = y + 18
+    y = y + sync.whereHint:GetStringHeight() + 6
   end
   at(sync.helper, y + 2)
   sync.helper:SetText(helperText(inbox))
-  y = y + 24
+  y = y + math.max(24, sync.helper:GetStringHeight() + 10)
   at(sync.inHeading, y)
   y = y + 18
   at(sync.inHint, y)
@@ -1141,7 +1204,6 @@ local function buildSync(content)
   sync.where = line("GameFontHighlightSmall")
   sync.whereHint = line("GameFontHighlightSmall",
     "Choosing another raid changes it for every officer in the group.")
-  sync.whereHint:SetJustifyH("RIGHT")
   sync.helper = line("GameFontHighlightSmall")
   sync.inHeading = line("GameFontNormal", "Reserves in")
   sync.inHint = line("GameFontHighlightSmall", "On the guild site, open the raid and choose "
@@ -1219,7 +1281,7 @@ local function buildSync(content)
   sync.outScroll:SetScrollChild(sync.out)
   sync.outRaidLabel = line("GameFontHighlightSmall", "Raid:")
   sync.outRaidLabel:SetWidth(36)
-  sync.outPick = newButton(sync.child, "", 240, 22)
+  sync.outPick = newPicker(sync.child, 240)
   sync.menu = newMenu("Which raid's awards?")
   sync.menuEntries = sync.menu.entries
   sync.outPick:SetScript("OnClick", function()
@@ -1236,7 +1298,7 @@ local function buildSync(content)
   sync.noRaidNote = newNote(sync.child)
   sync.attachLabel = line("GameFontHighlightSmall", "Attach to:")
   sync.attachLabel:SetWidth(56)
-  sync.attachPick = newButton(sync.child, "", 240, 22)
+  sync.attachPick = newPicker(sync.child, 240)
   sync.attachMenu = newMenu("Which raid?")
   sync.attachPick:SetScript("OnClick", function()
     sync.menu:Hide()
