@@ -193,3 +193,19 @@ end
 function Raids.HasAwards(raidId)
   return #Raids.Awards(raidId) > 0
 end
+
+-- The raid as one line: the event's name as the site gives it, then " · " and its day, unless the
+-- name already holds that day (the site names events like "… — Sat Dec 5"), so it shows once.
+local DAY_FORMATS = { "%a %b %d", "%b %d", "%d %b", "%a %d %b", "%A %B %d", "%B %d", "%d %B", "%a %B %d",
+  "%d %B %Y", "%Y-%m-%d" }
+function Raids.Label(name, startsAt)
+  local lowered = name:lower()
+  for _, format in ipairs(DAY_FORMATS) do
+    local day = date(format, startsAt)
+    for _, form in ipairs({ day, (day:gsub("(%s)0(%d)", "%1%2")) }) do
+      -- Not followed by another digit, so "Dec 1" isn't found in "Dec 12".
+      if lowered:find(form:lower():gsub("%p", "%%%0") .. "%f[%D]") then return name end
+    end
+  end
+  return name .. " · " .. date("%a %d %b", startsAt)
+end

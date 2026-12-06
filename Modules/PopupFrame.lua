@@ -25,6 +25,10 @@ local PRACTICE_TAG = " · |cffffd100practice|r" -- the foot's practice mode tag 
 local TICK = "Interface\\Buttons\\UI-CheckBox-Check"
 local ARROW_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 local ARROW_UP = "|TInterface\\Buttons\\Arrow-Up-Up:12:12|t"
+-- The Give to someone else list: a name (up to 12 + 12 letters and a space) in a column of its own,
+-- then the method's badge, then the Give button at the right.
+local PRIMARY_WIDTH = 190 -- the row's main button: "Give to" and a name of up to 25 letters
+local NAME_WIDTH, METHOD_X, METHOD_WIDTH = 186, 200, 200
 local NC_WIDTHS = { 90, 150, 120 } -- the three choices of a not confirmed row
 local DB_SHOWN = 12 -- names the D/B list shows at once; the wheel scrolls the rest
 
@@ -59,7 +63,16 @@ local function newButton(parent, width, height)
   return b
 end
 
+-- Text kept to one line: cut with an ellipsis at its width, never wrapped over what is below it.
+local function oneLine(text, width)
+  text:SetWidth(width)
+  text:SetWordWrap(false)
+  return text
+end
+
 local function setButton(b, text, enabled)
+  -- A long name in the label is cut inside the button, not drawn past its edges.
+  if b:GetWidth() > 8 then oneLine(b.label, b:GetWidth() - 8) end
   b.label:SetText(text)
   if enabled then
     b:Enable()
@@ -204,6 +217,14 @@ local function tipButton(parent, width)
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
+end
+
+-- A row button's tooltip: its own, and its full label when the name in it is cut short.
+local function tipWithCut(button, data)
+  if not data then return nil end
+  local cut = button.label:GetStringWidth() > button.label:GetWidth()
+  if cut then return data.text .. (data.tooltip and ("\n" .. data.tooltip) or "") end
+  return data.tooltip
 end
 
 -- What a click on one of a not confirmed row's three buttons does.
@@ -373,7 +394,7 @@ local function newRow()
   -- A greyed button still shows why when hovered.
   if row.primary.SetMotionScriptsWhileDisabled then row.primary:SetMotionScriptsWhileDisabled(true) end
   row.primary:SetScript("OnEnter", function(self)
-    local tip = row.data and row.data.buttons[1] and row.data.buttons[1].tooltip
+    local tip = tipWithCut(self, row.data and row.data.buttons[1])
     if not tip then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(tip, 1, 1, 1)
@@ -405,7 +426,7 @@ local function newRow()
   row.db:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   if row.db.SetMotionScriptsWhileDisabled then row.db:SetMotionScriptsWhileDisabled(true) end
   row.db:SetScript("OnEnter", function(self)
-    local tip = row.data and row.data.buttons[2] and row.data.buttons[2].tooltip
+    local tip = tipWithCut(self, row.data and row.data.buttons[2])
     if not tip then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(tip, 1, 1, 1)
@@ -504,6 +525,7 @@ local function drawList(box, list, x, below)
       e = { name = newText(box, "GameFontHighlight"), method = newText(box, "GameFontHighlightSmall"),
         give = tipButton(box, 60), badge = box:CreateTexture(nil, "ARTWORK", nil, 0),
         line = box:CreateTexture(nil, "ARTWORK", nil, 0) }
+      oneLine(e.name, NAME_WIDTH)
       e.badge:SetColorTexture(0, 0, 0, 1)
       e.line:SetColorTexture(0.2, 0.2, 0.2, 1)
       e.line:SetSize(BOX_WIDTH - 12, 1)
@@ -517,6 +539,7 @@ local function drawList(box, list, x, below)
     e.name:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -(y + 4))
     e.name:SetText(person.char)
     e.method:ClearAllPoints()
+    oneLine(e.method, METHOD_WIDTH)
     e.method:SetText(person.available and person.method:upper() or person.reason)
     e.badge:ClearAllPoints()
     e.line:ClearAllPoints()
@@ -525,8 +548,8 @@ local function drawList(box, list, x, below)
     if person.available then
       e.name:SetTextColor(1, 1, 1)
       e.method:SetTextColor(1, 1, 1)
-      e.method:SetPoint("TOPLEFT", box, "TOPLEFT", 174, -(y + 5))
-      e.badge:SetPoint("TOPLEFT", box, "TOPLEFT", 170, -(y + 4))
+      e.method:SetPoint("TOPLEFT", box, "TOPLEFT", METHOD_X + 4, -(y + 5))
+      e.badge:SetPoint("TOPLEFT", box, "TOPLEFT", METHOD_X, -(y + 4))
       e.badge:SetSize(e.method:GetStringWidth() + 8, 16)
       e.badge:SetColorTexture(unpack(BADGE_COLORS[person.kind]))
       e.badge:Show()
@@ -538,7 +561,7 @@ local function drawList(box, list, x, below)
     else
       e.name:SetTextColor(0.5, 0.5, 0.5)
       e.method:SetTextColor(0.5, 0.5, 0.5)
-      e.method:SetPoint("TOPLEFT", box, "TOPLEFT", 170, -(y + 5))
+      e.method:SetPoint("TOPLEFT", box, "TOPLEFT", METHOD_X, -(y + 5))
       e.badge:Hide()
       e.give:Hide()
     end
@@ -603,6 +626,7 @@ local function drawList(box, list, x, below)
     line.label:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -(y + 4))
     line.label:SetText(db.label)
     line.name:SetPoint("TOPLEFT", box, "TOPLEFT", 170, -(y + 4))
+    oneLine(line.name, BOX_WIDTH - 170 - 80)
     line.name:SetText(db.pick or "")
     local colour = db.pick and 1 or 0.5
     line.label:SetTextColor(colour, colour, colour)
@@ -713,6 +737,7 @@ local function drawRolls(row, rolls, below)
       line = tipButton(box, BOX_WIDTH - 12)
       line.name = newText(line, "GameFontHighlight")
       line.name:SetPoint("LEFT", line, "LEFT", 22, 0)
+      oneLine(line.name, BOX_WIDTH - 12 - 22 - 90)
       line.roll = newText(line, "GameFontHighlight")
       line.roll:SetPoint("RIGHT", line, "RIGHT", -6, 0)
       line.dot = newText(line, "GameFontNormal")
@@ -754,6 +779,7 @@ local function drawRolls(row, rolls, below)
     end
     line.name:ClearAllPoints()
     line.name:SetPoint("TOPLEFT", box, "TOPLEFT", 28, -(y + 4))
+    oneLine(line.name, BOX_WIDTH - 12 - 28 - 60)
     line.name:SetText(ig.name .. " (" .. ig.reason .. ")")
     line.roll:ClearAllPoints()
     line.roll:SetPoint("TOPRIGHT", box, "TOPRIGHT", -12, -(y + 4))
@@ -820,6 +846,8 @@ local function drawRow(row, data, y)
   row.badge:SetColorTexture(unpack(BADGE_COLORS[data.mode]))
   row.beside:ClearAllPoints()
   row.beside:SetPoint("LEFT", row.badge, "RIGHT", 6, 0)
+  -- Up to the buttons at the right, then cut: the text can hold a long name.
+  oneLine(row.beside, WIDTH - 2 * PAD - 40 - (row.badge:GetWidth() or 0) - 6 - PRIMARY_WIDTH - 8)
   local contenders = data.action == "roll" and not data.rolls
   row.beside:SetText(contenders and "" or data.text)
   local below = 40
@@ -871,7 +899,7 @@ local function drawRow(row, data, y)
   else
     row.rollItem = nil
     row.rollBox.rollEdit:SetText("")
-    row.primary:SetWidth(150)
+    row.primary:SetWidth(PRIMARY_WIDTH)
     row.primary:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -2)
   end
   local nc = data.notConfirmed
@@ -948,6 +976,7 @@ local function drawDBList(list)
       entry.tick:SetTexture(TICK)
       entry.label:ClearAllPoints()
       entry.label:SetPoint("LEFT", entry, "LEFT", 20, 0)
+      entry.label:SetJustifyH("LEFT")
       dbEntries[i] = entry
     end
     entry:ClearAllPoints()

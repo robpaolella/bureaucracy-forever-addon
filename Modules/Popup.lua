@@ -527,8 +527,9 @@ local function footLine(raidId, snapshot)
   for _, raid in ipairs(ns.Raids.Status()) do
     if raid.id == raidId then loaded = raid.loadedAt end
   end
-  return string.format("Reserves: %s, %s · copied %s, loaded %s", snapshot.name,
-    date("%a %d %b", snapshot.startsAt), date("%H:%M", snapshot.generated), date("%H:%M", loaded))
+  local raid = ns.Raids.Label(snapshot.name, snapshot.startsAt)
+  return string.format("Reserves: %s · copied %s, loaded %s", raid, date("%H:%M", snapshot.generated),
+    date("%H:%M", loaded))
 end
 
 -- The row's not confirmed state: the hand-out the game gave up on (its award still waits as not

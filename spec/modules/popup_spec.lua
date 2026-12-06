@@ -331,7 +331,7 @@ describe("Popup", function()
       setup({})
       drop({ { id = 1 } })
       local m = ns.Popup.Build()
-      local expected = "Reserves: Molten Core, " .. date("%a %d %b", 1792000000) .. " · copied "
+      local expected = "Reserves: Molten Core · " .. date("%a %d %b", 1792000000) .. " · copied "
         .. date("%H:%M", 1791990000) .. ", loaded " .. date("%H:%M", wow.state.time)
       assert.are.equal(expected, m.foot)
       assert.is_nil(m.notice)

@@ -65,8 +65,28 @@ function frameMethods.HookScript(self, name, fn)
 end
 -- A line of text is one line high and 6 pixels a character wide; a scroll frame scrolls as far
 -- as its child is taller.
-function frameMethods.GetStringHeight() return 12 end
-function frameMethods.GetStringWidth(self) return #(self.text or "") * 6 end
+-- Text with a width wraps (unless SetWordWrap(false), which cuts it to one line): 6 pixels a
+-- character, escapes (colours, links, textures) counted by what they show, 12 pixels a line.
+local function shownLength(text)
+  text = text:gsub("|T.-|t", "XX"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|H.-|h", ""):gsub("|h", "")
+  text = text:gsub("|r", ""):gsub("||", "|")
+  return #text
+end
+function frameMethods.GetStringWidth(self) return shownLength(self.text or "") * 6 end
+function frameMethods.GetStringHeight(self)
+  local lines = 0
+  for part in ((self.text or "") .. "\n"):gmatch("(.-)\n") do
+    local width = self.width
+    if self.wordWrap == false or not width or width <= 0 then
+      lines = lines + 1
+    else
+      lines = lines + math.max(1, math.ceil(shownLength(part) * 6 / width))
+    end
+  end
+  return lines * 12
+end
+function frameMethods.SetWordWrap(self, on) self.wordWrap = on end
+function frameMethods.SetMaxLines(self, n) self.maxLines = n end
 function frameMethods.SetScrollChild(self, child) self.scrollChild = child end
 function frameMethods.SetVerticalScroll(self, offset) self.verticalScroll = offset end
 function frameMethods.GetVerticalScroll(self) return self.verticalScroll or 0 end
@@ -120,11 +140,11 @@ end
 function frameMethods.IsShown(self) return self.shown end
 -- Like the game, a font name it doesn't have is an error. The game has confirmed none yet.
 local KNOWN_FONTS = {}
-function frameMethods.CreateFontString(_, _, _, font)
+function frameMethods.CreateFontString(parent, _, _, font)
   if font and not KNOWN_FONTS[font] then
     error("CreateFontString(): Couldn't find inherited node '" .. font .. "'", 2)
   end
-  return newFrame()
+  return newFrame("FontString", nil, parent)
 end
 function frameMethods.CreateTexture() return newFrame() end
 function frameMethods.SetColorTexture(self, r, g, b, a) self.color = { r, g, b, a } end
@@ -349,6 +369,50 @@ function wow.inParty(fn)
   local ok, err = pcall(fn)
   wow.party = false
   if not ok then error(err, 0) end
+end
+
+-- The text pieces under root that draw over one another or past their frame's right edge, as
+-- strings. Only text pinned by its TOPLEFT or TOPRIGHT to a frame is measured (its width is its
+-- set width, or the text's own); text pinned elsewhere is left to the tests that place it.
+function wow.overlaps(root)
+  local function visible(frame)
+    while frame do
+      if not frame.shown then return false end
+      if frame == root then return true end
+      frame = frame.parent
+    end
+    return false
+  end
+  local groups, order, found = {}, {}, {}
+  for _, frame in ipairs(frames) do
+    local point = frame.kind == "FontString" and frame.points[1]
+    if point and #frame.points == 1 and (frame.text or "") ~= "" and visible(frame)
+      and (point.point == "TOPLEFT" or point.point == "TOPRIGHT") then
+      local anchor = point.relativeTo or frame.parent
+      local w = (frame.width and frame.width > 0) and frame.width or frame:GetStringWidth()
+      local left = point.x
+      if point.point == "TOPRIGHT" then left = (anchor.width or 0) + point.x - w end
+      local piece = { text = frame.text, left = left, top = -point.y, w = w, h = frame:GetStringHeight() }
+      if not groups[anchor] then groups[anchor], order[#order + 1] = {}, anchor end
+      table.insert(groups[anchor], piece)
+      if anchor.width and anchor.width > 0 and piece.left + w > anchor.width + 0.5 then
+        found[#found + 1] = "past the right edge: " .. piece.text
+      end
+    end
+  end
+  for _, anchor in ipairs(order) do
+    local list = groups[anchor]
+    for i = 1, #list do
+      for j = i + 1, #list do
+        local a, b = list[i], list[j]
+        local across = a.left < b.left + b.w and b.left < a.left + a.w
+        if across and a.top < b.top + b.h and b.top < a.top + a.h then
+          found[#found + 1] = "overlap: " .. a.text .. " | " .. b.text
+        end
+      end
+    end
+  end
+  return found
 end
 
 function wow.start(options)
