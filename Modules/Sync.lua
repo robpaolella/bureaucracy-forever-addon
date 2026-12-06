@@ -27,14 +27,14 @@ local function isPractice(op)
   return award ~= nil and award.practice == true
 end
 
--- The copy-out text for a loaded raid (spec 12): the header, one operation text per line in the
--- order they happened, and E;<count>. Returns the text and the number of operation lines, or
+-- The copy-out text for a raid, loaded or with its details kept (Raids.Keep) (spec 12): the
+-- header, one operation text per line in the order they happened, and E;<count>. Returns the text and the number of operation lines, or
 -- nil and why. Practice records are left out and not counted.
 function Sync.CopyOut(raidId)
   if raidId == nil then
     return nil, "Awards made with no raid can't be copied until they are attached to a raid."
   end
-  local snapshot = ns.Raids.Get(raidId)
+  local snapshot = ns.Raids.Info(raidId)
   if not snapshot then
     return nil, "That raid isn't loaded, so its code and environment are unknown."
   end

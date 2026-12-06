@@ -820,10 +820,14 @@ local function drawRaid(index, raid, y, on)
   return row, height
 end
 
--- The loaded raids whose awards give copy-out text, with the text: { { raid, text }, ... }.
+-- The raids whose awards give copy-out text, with the text: { { raid, text }, ... }. Raids no
+-- longer loaded, with their details kept, follow the loaded ones (#187).
 local function copyable(raids)
   local list = {}
-  for _, raid in ipairs(raids) do
+  local all = {}
+  for _, raid in ipairs(raids) do all[#all + 1] = raid end
+  for _, raid in ipairs(ns.Raids.Unloaded()) do all[#all + 1] = raid end
+  for _, raid in ipairs(all) do
     local text = ns.Sync.CopyOut(raid.id)
     if text then list[#list + 1] = { raid = raid, text = text } end
   end

@@ -129,6 +129,7 @@ end
 -- Adds an award record, then what was waiting for its key (a void always wins, 4.2).
 local function settle(awards, ops, award)
   awards[#awards + 1] = award
+  if award.raid then ns.Raids.Keep(award.raid) end
   for _, waiting in ipairs(ops) do
     if waiting.key == award.key then effect(awards, ops, waiting) end
   end
@@ -364,6 +365,7 @@ function Records.Attach(raidId)
     award.raid, award.env = raidId, env
     awards[#awards + 1] = award
   end
+  ns.Raids.Keep(raidId)
   for _, op in ipairs(movedOps) do
     op.raid, op.env = raidId, env
     if op.award then op.award.raid, op.award.env = raidId, env end

@@ -22,6 +22,7 @@ function Raids.OnLoad(hook)
 end
 
 local function afterLoad(raidId)
+  if Raids.HasAwards(raidId) then Raids.Keep(raidId) end
   if Raids.afterLoad then Raids.afterLoad(raidId) end
   for _, hook in ipairs(loadHooks) do hook(raidId) end
 end
@@ -123,6 +124,44 @@ function Raids.DropHandouts()
   for raidId in pairs(ns.db.outside) do
     if not loaded(raidId) then ns.db.outside[raidId] = nil end
   end
+end
+
+-- Keeps a loaded raid's details (BureaucracyForeverDB.raidInfo[raidId]: code, env, name,
+-- startsAt) so its awards can still be copied out once it leaves the list (#187). Run when an
+-- award is recorded for a loaded raid and when a raid with awards loads; nothing for a raid
+-- not loaded.
+function Raids.Keep(raidId)
+  local snapshot = Raids.Get(raidId)
+  if not snapshot then return end
+  ns.db.raidInfo = ns.db.raidInfo or {}
+  ns.db.raidInfo[raidId] = { code = snapshot.code, env = snapshot.env, name = snapshot.name,
+    startsAt = snapshot.startsAt }
+end
+
+-- The kept details of a raid, loaded or not: { code, env, name, startsAt }, or nil.
+function Raids.Info(raidId)
+  local snapshot = Raids.Get(raidId)
+  if snapshot then
+    return { code = snapshot.code, env = snapshot.env, name = snapshot.name, startsAt = snapshot.startsAt }
+  end
+  return raidId and (ns.db.raidInfo or {})[raidId] or nil
+end
+
+-- The raids not loaded whose details are kept and that hold awards, for Awards out only (nothing
+-- else treats them as loaded): { id, code, env, name, startsAt }, soonest start first.
+function Raids.Unloaded()
+  local list = {}
+  for id, info in pairs(ns.db.raidInfo or {}) do
+    if not loaded(id) and Raids.HasAwards(id) then
+      list[#list + 1] = { id = id, code = info.code, env = info.env, name = info.name,
+        startsAt = info.startsAt }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.startsAt ~= b.startsAt then return a.startsAt < b.startsAt end
+    return a.id < b.id
+  end)
+  return list
 end
 
 -- The loaded raid with this code (spec 2), as its id and snapshot. A code two loaded raids
