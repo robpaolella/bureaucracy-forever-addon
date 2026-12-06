@@ -275,6 +275,23 @@ describe("PopupFrame", function()
       assert.are.same({}, wow.gives)
     end)
 
+    it("keeps a called roll-off through the loot window closing (#177)", function()
+      raid()
+      drop({ { id = 1 }, { id = 3 } })
+      click(shownRows()[2].primary) -- Call open roll for item 3
+      wow.fire("CHAT_MSG_SYSTEM", "Doran Vale rolls 30 (1-100)")
+      wow.closeLoot()
+      assert.is_false(pf.frame:IsShown())
+      wow.fire("CHAT_MSG_SYSTEM", "Mirel Stone rolls 77 (1-100)")
+      -- The corpse lists item 3 first this time.
+      drop({ { id = 3 }, { id = 1 } })
+      local row = shownRows()[1]
+      assert.are.equal("Give to Mirel Stone (77)", row.primary.label:GetText())
+      assert.is_true(row.primary:IsEnabled())
+      click(row.primary)
+      assert.are.same({ { slot = 1, candidate = 5 } }, wow.gives)
+    end)
+
     it("posts no roll call in a boss fight", function()
       setup({ code = "SA0001", reserves = { [1] = { holder("Ashla Brightwater", "HR"),
         holder("Doran Vale", "HR") } },
