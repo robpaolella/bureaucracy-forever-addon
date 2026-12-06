@@ -3,7 +3,7 @@ local wow = require("spec.support.wow")
 describe("the game stand-in", function()
   before_each(function() wow.start() end)
 
-  it("has no global GetItemInfo, like the WoW Forever client, and the add-on reads items through C_Item", function()
+  it("has no global GetItemInfo, like WoW Forever, and reads items through C_Item", function()
     assert.is_nil(_G.GetItemInfo)
     wow.state.items[12930] = { name = "Ring", link = "|Hitem:12930|h[Ring]|h", icon = 99 }
     local name, link, _, _, _, _, _, _, _, icon = wow.ns.GetItemInfo(12930)
