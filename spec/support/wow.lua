@@ -391,7 +391,7 @@ function wow.overlaps(root)
       local anchor = point.relativeTo or frame.parent
       local w = (frame.width and frame.width > 0) and frame.width or frame:GetStringWidth()
       local left = point.x
-      if point.point == "TOPRIGHT" then left = (anchor.width or 0) - point.x - w end
+      if point.point == "TOPRIGHT" then left = (anchor.width or 0) + point.x - w end
       local piece = { text = frame.text, left = left, top = -point.y, w = w, h = frame:GetStringHeight() }
       if not groups[anchor] then groups[anchor], order[#order + 1] = {}, anchor end
       table.insert(groups[anchor], piece)

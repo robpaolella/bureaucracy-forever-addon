@@ -165,4 +165,36 @@ describe("long names in the officers' window", function()
       assert.is_true(tab.footer:GetWidth() <= 380)
     end)
   end)
+
+  describe("the pop-up", function()
+    local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
+
+    it("keeps long names in its rows, buttons and foot", function()
+      wow.state.lootMethod = { "master", 0, 0 }
+      local items = {}
+      for id = 100, 101 do
+        items[#items + 1] = { id = id, link = link(id), quality = 4, sourceGuid = "corpse1",
+          candidates = wow.state.group }
+      end
+      wow.openLoot(items)
+      local frame = ns.PopupFrame.frame
+      assert.is_true(frame:IsShown())
+      noOverlap(frame)
+      for _, row in ipairs(ns.PopupFrame.rows()) do
+        if row:IsShown() then
+          noOverlap(row)
+          for _, button in ipairs({ row.primary, row.db }) do
+            assert.is_false(button.label.wordWrap)
+            assert.is_true(button.label:GetWidth() <= button:GetWidth())
+          end
+          -- The text beside the badge stops short of the row's buttons.
+          assert.is_false(row.beside.wordWrap)
+          assert.is_true(row.beside:GetWidth() + row.badge:GetWidth() + 6 + 40 + row.primary:GetWidth()
+            <= frame:GetWidth())
+        end
+      end
+      assert.is_truthy(frame.foot:GetText():find(LONG, 1, true))
+      assert.is_nil(frame.foot:GetText():find(DAY, 1, true)) -- the date is not added again
+    end)
+  end)
 end)
