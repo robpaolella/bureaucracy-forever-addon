@@ -36,6 +36,44 @@ describe("Sync.CopyOut", function()
     assert.is_true(ns.Selection.ChooseRaid(RAID, true))
   end)
 
+  it("makes a first-name-only sender the full name, keeping the saved operation and its id (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    local op = award({ id = "aw-firstname1", sender = "Konvett" })
+    assert.are.equal("Konvett", op.sender)
+    local text = ns.Sync.CopyOut(RAID)
+    assert.is_truthy(text:find(";aw-firstname1;", 1, true))
+    assert.is_truthy(text:find(";Konvett Bureaucrat;", 1, true))
+    assert.is_nil(text:find(";Konvett;", 1, true))
+    assert.are.equal("Konvett", Records.Get("aw-firstname1").sender)
+    assert.are.equal("Konvett Bureaucrat", Records.Author(op))
+    local bodies = ns.Sync.EncodeOp(op, "SA0001", Records.Author(op))
+    assert.is_truthy(bodies[1]:find(";Konvett Bureaucrat;", 1, true))
+    assert.is_nil(bodies[1]:find(";Konvett;", 1, true))
+  end)
+
+  it("also fixes a replacement's nested sender and a saved first-name author, nothing else (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    local first = award({ id = "aw-nested001", sender = "Konvett" })
+    local replace = Records.Replace(first.id, { id = "aw-nested002", char = "Bo Marsh",
+      user = "u_bo", method = "SR", roll = 77, boss = "lb_lucifron", item = 16805, at = 1792001300,
+      sender = "Konvett" }, { id = "rp-nested001", at = 1792001300 })
+    ns.db.authors = { ["cf-other"] = "Konvett", ["cf-else"] = "Ana Vale" }
+    assert.are.equal("Konvett", replace.award.sender)
+    local export = Records.Export(replace)
+    assert.are.equal("Konvett Bureaucrat", export.award.sender)
+    assert.are.equal("Konvett", replace.award.sender)
+    assert.are.equal("rp-nested001", export.id)
+    assert.are.equal("Konvett Bureaucrat", Records.Author({ id = "cf-other" }))
+    assert.are.equal("Ana Vale", Records.Author({ id = "cf-else" }))
+    assert.are.equal("Konvett Other", Records.Author({ id = "x", sender = "Konvett Other" }))
+    assert.are.equal("Konvett", ns.db.authors["cf-other"])
+  end)
+
+  it("records a new award under the full name (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    assert.are.equal("Konvett Bureaucrat", award().sender)
+  end)
+
   it("builds the spec's worked example exactly", function()
     award({ id = "aw-7f3k2m9q", at = 1792001200 })
     Records.Confirm("aw-7f3k2m9q", { id = "cf-1x8p4d2s", at = 1792001204 })

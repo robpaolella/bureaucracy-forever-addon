@@ -199,7 +199,7 @@ local function isLootMaster()
   end
   if partyIndex == 0 then return true end
   local name = IsInRaid() and raidIndex and raidIndex > 0 and GetRaidRosterInfo(raidIndex)
-  return name and bare(name) == bare(UnitName("player")) or false
+  return name and bare(name) == bare(ns.PlayerName()) or false
 end
 Popup.IsLootMaster = isLootMaster
 
@@ -215,12 +215,12 @@ end
 
 -- The names in the group, the player included.
 function Popup.Roster()
-  local names = { UnitName("player") }
+  local names = { ns.PlayerName() }
   if IsInRaid() then
     names = {}
     for i = 1, GetNumGroupMembers() do names[#names + 1] = (GetRaidRosterInfo(i)) end
   else
-    for i = 1, GetNumGroupMembers() - 1 do names[#names + 1] = UnitName("party" .. i) end
+    for i = 1, GetNumGroupMembers() - 1 do names[#names + 1] = ns.UnitName("party" .. i) end
   end
   return names
 end

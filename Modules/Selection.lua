@@ -52,7 +52,7 @@ local function mine()
   local at = time()
   local held = db().selectionAt
   if held and at <= held then at = held + 1 end
-  return at, UnitName("player")
+  return at, ns.PlayerName()
 end
 
 -- True when moving the selection off the current raid needs the officer's confirmation.

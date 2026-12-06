@@ -115,8 +115,8 @@ local function rosterSet()
   if IsInRaid() then
     for i = 1, GetNumGroupMembers() do add((GetRaidRosterInfo(i))) end
   else
-    add(UnitName("player"))
-    for i = 1, GetNumGroupMembers() - 1 do add(UnitName("party" .. i)) end
+    add(ns.PlayerName())
+    for i = 1, GetNumGroupMembers() - 1 do add(ns.UnitName("party" .. i)) end
   end
   return set
 end
@@ -452,9 +452,9 @@ local function lootMaster()
   if method ~= "master" and not (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) then
     return nil
   end
-  if partyIndex == 0 then return UnitName("player") end
+  if partyIndex == 0 then return ns.PlayerName() end
   if IsInRaid() then return raidIndex and raidIndex > 0 and (GetRaidRosterInfo(raidIndex)) or nil end
-  return partyIndex and UnitName("party" .. partyIndex)
+  return partyIndex and ns.UnitName("party" .. partyIndex)
 end
 
 -- The pieces the Awards tab (AwardsTab.lua) draws with.
@@ -462,7 +462,7 @@ UI.parts = { newText = newText, newButton = newButton, itemText = itemText, loot
 
 -- Who chose: "you", or the officer's name, marked when they are the loot master.
 local function chooser(name)
-  if name == UnitName("player") then return "you" end
+  if name == ns.PlayerName() then return "you" end
   if not name then return "an officer" end
   local master = lootMaster()
   local tag = master and bare(master) == bare(name) and " (loot master)" or ""

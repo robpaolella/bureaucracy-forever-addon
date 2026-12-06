@@ -211,7 +211,7 @@ local function keepVia(fields, op, outcome)
     end
     if not (op.sender or op.award) then
       ns.db.authors = ns.db.authors or {}
-      ns.db.authors[op.id] = fields.author or ns.Rules.Bare(UnitName("player"))
+      ns.db.authors[op.id] = fields.author or ns.Rules.Bare(ns.PlayerName())
     end
   end
   return op, outcome
@@ -250,7 +250,7 @@ local function awardOp(raidId, env, practice, fields)
     op[field] = fields[field]
   end
   -- The site knows the officer's character by its bare name (spec 4.2, 7.2: unknown-sender).
-  op.sender = ns.Rules.Bare(fields.sender or UnitName("player"))
+  op.sender = ns.Rules.Bare(fields.sender or ns.PlayerName())
   return op
 end
 
@@ -457,5 +457,23 @@ end
 -- sender, else the author kept for it, else this officer (an operation saved before authors were).
 function Records.Author(op)
   local sender = op.sender or (op.award and op.award.sender)
-  return sender or (ns.db.authors or {})[op.id] or ns.Rules.Bare(UnitName("player"))
+  return ns.FullSelf(sender or (ns.db.authors or {})[op.id] or ns.Rules.Bare(ns.PlayerName()))
+end
+
+-- op as it is exported or sent: with the player's own first-name-only sender made full (see
+-- ns.FullSelf). The saved operation and its id are left as they are.
+function Records.Export(op)
+  local sender, award = op.sender, op.award
+  local full = ns.FullSelf(sender)
+  local fullAward = award and ns.FullSelf(award.sender)
+  if full == sender and (not award or fullAward == award.sender) then return op end
+  local copy = {}
+  for k, v in pairs(op) do copy[k] = v end
+  copy.sender = full
+  if award then
+    copy.award = {}
+    for k, v in pairs(award) do copy.award[k] = v end
+    copy.award.sender = fullAward
+  end
+  return copy
 end

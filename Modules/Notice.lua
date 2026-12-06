@@ -244,7 +244,7 @@ ns.On("PARTY_LOOT_METHOD_CHANGED", function()
   if not now then return end
   local before = lastMaster
   lastMaster = now
-  if before and before ~= now and now == ns.Rules.Bare(UnitName("player")) then
+  if before and before ~= now and now == ns.Rules.Bare(ns.PlayerName()) then
     Notice.Handover(before)
   end
 end)

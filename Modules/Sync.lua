@@ -41,7 +41,7 @@ function Sync.CopyOut(raidId)
   local lines = { string.format("BFOUT1;%s;%s;%s", ns.OpText.Escape(raidId),
     ns.OpText.Escape(snapshot.code), ns.OpText.Escape(snapshot.env)) }
   for _, op in ipairs(ns.Records.Ops(raidId)) do
-    if not isPractice(op) then lines[#lines + 1] = ns.OpText.Encode(op) end
+    if not isPractice(op) then lines[#lines + 1] = ns.OpText.Encode(ns.Records.Export(op)) end
   end
   local count = #lines - 1
   if count == 0 then return nil, "Nothing to copy: this raid has no awards to send." end
@@ -93,7 +93,7 @@ end
 -- An operation's O message bodies, in order (spec 10.2): "O;msgid;n/N;raid;author;piece".
 -- raid is the raid code, author the officer who made it ("First Last"); msgid is new by default.
 function Sync.EncodeOp(op, raid, author, msgid)
-  local pieces = cut(ns.OpText.Encode(op))
+  local pieces = cut(ns.OpText.Encode(ns.Records.Export(op)))
   msgid = msgid or Sync.NewMsgId()
   local Escape = ns.OpText.Escape
   local bodies = {}

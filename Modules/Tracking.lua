@@ -94,20 +94,20 @@ end
 -- loot window's list does (a two-part name), so the game is asked too.
 local function isSelf(name)
   if not name then return false end
-  if name == UnitName("player") then return true end
+  if name == ns.PlayerName() then return true end
   local ok, same = pcall(UnitIsUnit, name, "player")
   return ok and same == true
 end
 
 -- "Name receives loot: [item]x2." -> "Name", link, 2. The player's own line ("You receive loot:")
--- gives UnitName("player"), and a fourth value, true.
+-- gives ns.PlayerName(), and a fourth value, true.
 local function parseLootLine(text)
   local who, rest = text:match("^(.-) receives? loot: (.+)$")
   if not who then return end
   local link = rest:match("(|c.-|r)") or rest:match("(%[.-%])")
   if not link then return end
   local mine = who == "You"
-  if mine then who = UnitName("player") end
+  if mine then who = ns.PlayerName() end
   return shortName(who), link, tonumber(rest:match("[%]r]x(%d+)%.?$")) or 1, mine
 end
 
@@ -143,7 +143,7 @@ function Tracking.Track(slot, winner)
   if not item or item.cleared then return nil, "empty" end
   winner = shortName(winner)
   if not winner or winner == "Unknown" then return nil, "unknown" end
-  if item.quality == 0 and winner ~= UnitName("player") then return nil, "grey" end
+  if item.quality == 0 and winner ~= ns.PlayerName() then return nil, "grey" end
   for _, old in ipairs(attempts) do
     if old.slot == slot and old.status == "unconfirmed" then old.superseded = true end
   end

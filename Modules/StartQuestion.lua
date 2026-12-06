@@ -24,7 +24,7 @@ local shown                 -- the question on screen: { kind, held (the selecti
 local asker                 -- who was asked on the last entry, by the chooser rule
 local token = 0             -- the latest wait, so an older one does nothing
 
-local function me() return ns.Rules.Bare(UnitName("player")) end
+local function me() return ns.Rules.Bare(ns.PlayerName()) end
 
 -- The instance that can ask, as its number, name and whether it is a raid instance: a raid, or a
 -- dungeon (spec 2.1: any other type that is set and not "none", with an instance number). Else nil.

@@ -266,13 +266,28 @@ local function installGlobals(metadata)
   end
   -- Whether two units (a token or a name) are the same character.
   _G.UnitIsUnit = function(a, b)
-    local function nameOf(u) return u == "player" and wow.state.player or u end
+    local function nameOf(u)
+      if u == "player" then return wow.state.player end
+      local n = tonumber(tostring(u):match("^raid(%d+)$"))
+      return n and (wow.state.group or {})[n] or u
+    end
     return nameOf(a) == nameOf(b)
   end
-  _G.UnitName = function(unit)
+  -- As in WoW Forever (#183), UnitName gives the first name and, as its second value, the last name;
+  -- GetUnitName(unit, true) gives them joined by a space; UnitFullName gives the first name alone.
+  -- wow.state.player and wow.state.group hold full names, as the roster, chat and master loot show them.
+  local function fullOf(unit)
     if unit == nil or unit == "player" then return wow.state.player end
     return (wow.state.group or {})[tonumber(unit:match("^party(%d)$")) + 1]
   end
+  local function split(full)
+    if not full then return nil end
+    local first, last = full:match("^(%S+) (.+)$")
+    return first or full, last
+  end
+  _G.UnitName = function(unit) return split(fullOf(unit)) end
+  _G.UnitFullName = function(unit) return (split(fullOf(unit))) end
+  _G.GetUnitName = function(unit) return fullOf(unit) end
   -- The group: wow.state.group lists its names, the player first; groupIsRaid says if it is a raid.
   -- wow.inParty(fn) runs fn with every raid group in the tests a party instead.
   _G.IsInRaid = function() return not wow.party and wow.state.groupIsRaid or false end
@@ -284,7 +299,7 @@ local function installGlobals(metadata)
   local function leads(name)
     return name ~= nil and (name == wow.state.groupLeader or (name == wow.state.player and wow.state.leader))
   end
-  _G.UnitIsGroupLeader = function(unit) return leads(_G.UnitName(unit)) or false end
+  _G.UnitIsGroupLeader = function(unit) return leads(fullOf(unit)) or false end
   _G.UnitIsGroupAssistant = function() return wow.state.assistant or false end
   -- A hidden value, as the game gives add-ons in a boss fight: pass wow.secret as an event argument.
   wow.secret = {}
@@ -297,7 +312,7 @@ local function installGlobals(metadata)
     return name, leads(name) and 2 or 0, 1, 60, "", "", "", not (wow.state.offline or {})[name], false
   end
   _G.UnitIsConnected = function(unit)
-    return not (wow.state.offline or {})[_G.UnitName(unit)]
+    return not (wow.state.offline or {})[fullOf(unit)]
   end
   -- Item facts the game knows, as wow.state.items[id] = { name, link, icon }.
   -- The WoW Forever client has no global GetItemInfo, only C_Item.GetItemInfo.

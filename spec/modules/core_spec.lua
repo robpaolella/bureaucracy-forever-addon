@@ -116,3 +116,53 @@ describe("practice mode (#17)", function()
     assert.is_truthy(wow.printed[1]:find("/bf practice", 1, true))
   end)
 end)
+
+describe("the player's full name (#183)", function()
+  local ns
+
+  before_each(function()
+    ns = wow.start()
+    wow.state.player = "Konvett Bureaucrat"
+  end)
+
+  it("is joined from UnitName's two values, as Forever gives them", function()
+    assert.are.same({ "Konvett", "Bureaucrat" }, { UnitName("player") })
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+  end)
+
+  it("joins other units' names the same way", function()
+    wow.state.group = { "Konvett Bureaucrat", "Ana Vale" }
+    assert.are.equal("Ana Vale", ns.UnitName("party1"))
+    assert.is_nil(ns.UnitName("party2"))
+  end)
+
+  it("falls back to GetUnitName when UnitName gives no second value", function()
+    _G.UnitName = function() return "Konvett" end
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+  end)
+
+  it("is the first name alone when nothing knows more", function()
+    _G.UnitName = function() return "Konvett" end
+    _G.GetUnitName = function() return "Konvett" end
+    assert.are.equal("Konvett", ns.PlayerName())
+  end)
+
+  it("follows a change of character", function()
+    assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
+    wow.state.player = "Ana Vale"
+    assert.are.equal("Ana Vale", ns.PlayerName())
+  end)
+
+  it("knows the player by full name or by first name alone, and nobody else", function()
+    assert.is_true(ns.IsPlayer("Konvett Bureaucrat"))
+    assert.is_true(ns.IsPlayer("Konvett"))
+    assert.is_false(ns.IsPlayer("Konvett Other"))
+    assert.is_false(ns.IsPlayer("Konv"))
+    assert.is_false(ns.IsPlayer(nil))
+  end)
+
+  it("keeps a last name when the realm is stripped from a name", function()
+    assert.are.equal("Konvett Bureaucrat", ns.Rules.Bare("Konvett Bureaucrat-Forever"))
+    assert.are.equal("Konvett Bureaucrat", ns.Rules.Bare("Konvett Bureaucrat"))
+  end)
+end)

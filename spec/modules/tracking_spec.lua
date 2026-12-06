@@ -138,6 +138,15 @@ describe("Tracking", function()
     assert.are.same({ "confirmed" }, names())
   end)
 
+  it("confirms a hand-out to the player under their full name (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    wow.openLoot({ item("Choker", { candidates = { "Ana Vale", "Konvett Bureaucrat" } }) })
+    ns.Tracking.Give(1, 2)
+    wow.fire("LOOT_SLOT_CLEARED", 1)
+    wow.fire("CHAT_MSG_LOOT", "You receive loot: [Choker].")
+    assert.are.same({ "confirmed" }, names())
+  end)
+
   it("ignores a loot line for another winner or item", function()
     wow.openLoot({ item("Choker") })
     ns.Tracking.Give(1, 1)

@@ -13,6 +13,40 @@ function ns.GetItemInfo(item)
   if GetItemInfo then return GetItemInfo(item) end
 end
 
+-- Names. In WoW Forever a character is "First Last" and the raid roster, chat and master loot show
+-- it so, but UnitName returns the first name alone and the last name in its second (realm) slot
+-- (seen in game, #183). Every use of a unit's name goes through here.
+local function spaced(name) return type(name) == "string" and name:find(" ", 1, true) ~= nil end
+
+-- The full name of a unit ("First Last"), or its first name alone when the game gives no more.
+function ns.UnitName(unit)
+  local first, last = UnitName(unit)
+  if not first then return nil end
+  if type(last) == "string" and last ~= "" then return first .. " " .. last end
+  if spaced(first) then return first end
+  local full = GetUnitName and GetUnitName(unit, true)
+  if spaced(full) then return full end
+  return first
+end
+
+-- The player's own full name.
+function ns.PlayerName() return ns.UnitName("player") end
+
+-- Whether the name is the player's own: their full name, or (what an old saved record holds) their
+-- first name alone.
+function ns.IsPlayer(name)
+  if not name then return false end
+  local mine = ns.PlayerName()
+  return name == mine or (not spaced(name) and mine ~= nil and mine:sub(1, #name + 1) == name .. " ")
+end
+
+-- The name with the player's first name alone made full: an operation saved before the full name
+-- was known holds the first name as its sender or author, which the site refuses.
+function ns.FullSelf(name)
+  if name and not spaced(name) and ns.IsPlayer(name) then return ns.PlayerName() end
+  return name
+end
+
 function ns.Print(text)
   print("|cff33ff99Bureaucracy:|r " .. text)
 end

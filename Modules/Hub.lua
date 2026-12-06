@@ -37,7 +37,7 @@ local function inGroup(name)
     return false
   end
   for i = 1, GetNumGroupMembers() - 1 do
-    local member = UnitName("party" .. i)
+    local member = ns.UnitName("party" .. i)
     if member and bare(member) == name then return true end
   end
   return false
@@ -48,7 +48,7 @@ function Hub.Receive(prefix, body, sender)
   if not version or version < 1 or version > NEWEST then return end
   sender = bare(tostring(sender))
   -- The group channel echoes the add-on's own messages: it holds those already.
-  if sender == bare(UnitName("player")) then return end
+  if ns.IsPlayer(sender) then return end
   if not inGroup(sender) then
     ns.Log("Sync: ignored a message from " .. sender .. ", who isn't in the group.")
     return
@@ -528,7 +528,7 @@ end)
 -- Whether the bare name is a group member the game shows offline (the roster's online flag; in a
 -- party, UnitIsConnected). The player and anyone not found in the group never count as offline.
 local function offline(name)
-  if name == bare(UnitName("player")) then return false end
+  if ns.IsPlayer(name) then return false end
   if IsInRaid() then
     for i = 1, GetNumGroupMembers() do
       local member, _, _, _, _, _, _, online = GetRaidRosterInfo(i)
@@ -537,7 +537,7 @@ local function offline(name)
     return false
   end
   for i = 1, GetNumGroupMembers() - 1 do
-    local member = UnitName("party" .. i)
+    local member = ns.UnitName("party" .. i)
     if member and bare(member) == name then return not UnitIsConnected("party" .. i) end
   end
   return false
@@ -563,11 +563,11 @@ local function lootMaster()
   end
   local name
   if partyIndex == 0 then
-    name = UnitName("player")
+    name = ns.PlayerName()
   elseif IsInRaid() then
     name = raidIndex and raidIndex > 0 and (GetRaidRosterInfo(raidIndex))
   else
-    name = partyIndex and UnitName("party" .. partyIndex)
+    name = partyIndex and ns.UnitName("party" .. partyIndex)
   end
   return name and bare(name) or nil
 end
@@ -581,9 +581,9 @@ local function leader()
     end
     return nil
   end
-  if UnitIsGroupLeader("player") then return bare(UnitName("player")) end
+  if UnitIsGroupLeader("player") then return bare(ns.PlayerName()) end
   for i = 1, GetNumGroupMembers() - 1 do
-    local name = UnitName("party" .. i)
+    local name = ns.UnitName("party" .. i)
     if name and UnitIsGroupLeader("party" .. i) then return bare(name) end
   end
 end
@@ -593,7 +593,7 @@ end
 -- by byte. An officer who is offline doesn't count. It runs on the online P roster and the game's
 -- loot master and leader, so every add-on with the same roster gives the same name.
 function Hub.Chooser()
-  local users = { [bare(UnitName("player"))] = true }
+  local users = { [bare(ns.PlayerName())] = true }
   for _, name in ipairs(Hub.Roster()) do users[name] = true end
   local master, lead = lootMaster(), leader()
   if master and users[master] then return master end
@@ -607,7 +607,7 @@ end
 
 -- True when this player is the chooser (#53 asks the question then).
 function Hub.IsChooser()
-  return Hub.Chooser() == bare(UnitName("player"))
+  return Hub.Chooser() == bare(ns.PlayerName())
 end
 
 -- The first PLAYER_ENTERING_WORLD of a session is the login or the /reload: in a group, the
