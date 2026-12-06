@@ -96,6 +96,18 @@ describe("the Awards tab", function()
   end)
 
   describe("the list", function()
+    it("lists an award whose item is on no boss's list in its boss group, like any other", function()
+      chooseRaid(ns)
+      assert.are.same({}, ns.Records.Merge({ formatVersion = 1, raid = RAID, env = "staging", generated = T0,
+        voids = {}, awards = { { key = "site-key-0001", boss = "boss1", item = 99999, char = "Ana Vale",
+          user = "u_ana", method = "OPEN_ROLL", roll = 50, voided = false, state = "confirmed",
+          at = T0 + 100 } } }))
+      assert.are.same({
+        { "Lucifron · 1 item" },
+        { grey(clock(T0 + 100)), "Item 99999", "Ana Vale", "Open roll", "50", "" },
+      }, lines(open(ns)))
+    end)
+
     it("groups by boss, in time order inside each, with the columns' text", function()
       chooseRaid(ns)
       award(ns, { boss = "boss2", item = 101, char = "Bo Marsh", method = "SR", at = T0 + 600 })
