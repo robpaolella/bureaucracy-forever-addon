@@ -51,6 +51,24 @@ describe("Sync.CopyOut", function()
     assert.is_nil(bodies[1]:find(";Konvett;", 1, true))
   end)
 
+  it("also fixes a replacement's nested sender and a saved first-name author, nothing else (#183)", function()
+    wow.state.player = "Konvett Bureaucrat"
+    local first = award({ id = "aw-nested001", sender = "Konvett" })
+    local replace = Records.Replace(first.id, { id = "aw-nested002", char = "Bo Marsh",
+      user = "u_bo", method = "SR", roll = 77, boss = "lb_lucifron", item = 16805, at = 1792001300,
+      sender = "Konvett" }, { id = "rp-nested001", at = 1792001300 })
+    ns.db.authors = { ["cf-other"] = "Konvett", ["cf-else"] = "Ana Vale" }
+    assert.are.equal("Konvett", replace.award.sender)
+    local export = Records.Export(replace)
+    assert.are.equal("Konvett Bureaucrat", export.award.sender)
+    assert.are.equal("Konvett", replace.award.sender)
+    assert.are.equal("rp-nested001", export.id)
+    assert.are.equal("Konvett Bureaucrat", Records.Author({ id = "cf-other" }))
+    assert.are.equal("Ana Vale", Records.Author({ id = "cf-else" }))
+    assert.are.equal("Konvett Other", Records.Author({ id = "x", sender = "Konvett Other" }))
+    assert.are.equal("Konvett", ns.db.authors["cf-other"])
+  end)
+
   it("records a new award under the full name (#183)", function()
     wow.state.player = "Konvett Bureaucrat"
     assert.are.equal("Konvett Bureaucrat", award().sender)
