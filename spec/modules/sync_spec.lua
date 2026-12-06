@@ -149,6 +149,91 @@ describe("Sync.CopyOut", function()
     assert.are.equal("A;aw-copy0002" .. tail, out[3])
     assert.are.equal("E;2", out[4])
   end)
+
+  describe("a raid that left the list (#187)", function()
+    local before
+
+    -- The raid leaves with the inbox read without it; saved data survives a /reload.
+    local function unload()
+      ns.Raids.Remove(RAID, true)
+      assert.is_nil(ns.Raids.Get(RAID))
+    end
+
+    before_each(function()
+      award({ id = "aw-gone0001" })
+      before = ns.Sync.CopyOut(RAID)
+    end)
+
+    it("copies the same text once unloaded, and lists it for Awards out only", function()
+      unload()
+      assert.are.equal(before, (ns.Sync.CopyOut(RAID)))
+      local list = ns.Raids.Unloaded()
+      assert.are.equal(1, #list)
+      assert.are.equal(RAID, list[1].id)
+      assert.are.equal("Molten Core", list[1].name)
+      assert.are.equal(0, #ns.Raids.Status())
+      assert.is_nil(ns.Raids.FindByCode("S" .. RAID:sub(-5):upper()))
+      assert.is_nil(ns.Raids.Env())
+    end)
+
+    it("still copies the same text after a /reload", function()
+      unload()
+      local reloaded = wow.start({ saved = { BureaucracyForeverDB = BureaucracyForeverDB } })
+      assert.are.equal(before, (reloaded.Sync.CopyOut(RAID)))
+      assert.are.equal(RAID, reloaded.Raids.Unloaded()[1].id)
+    end)
+
+    it("copies after the inbox is read without the raid, from an inbox copy loaded earlier", function()
+      ns.Raids.ReplaceInbox({ assert(ns.Snapshot.Validate(snapshot(RAID), "0.1.0")) })
+      ns.Raids.Remove(RAID, true)
+      assert.is_not_nil(ns.Raids.Get(RAID))
+      ns.Raids.ReplaceInbox({})
+      assert.is_nil(ns.Raids.Get(RAID))
+      assert.are.equal(before, (ns.Sync.CopyOut(RAID)))
+      assert.are.equal(RAID, ns.Raids.Unloaded()[1].id)
+      assert.are.equal(0, #ns.Raids.Status())
+    end)
+
+    it("keeps a raid that holds only a pending confirmation", function()
+      local fresh = wow.start()
+      fresh.Raids.ReplaceInbox({ assert(fresh.Snapshot.Validate(snapshot(RAID), "0.1.0")) })
+      fresh.Records.Confirm("aw-00000001", { id = "cf-00000001", raid = RAID })
+      fresh.Raids.ReplaceInbox({})
+      assert.are.equal(RAID, fresh.Raids.Unloaded()[1].id)
+    end)
+
+    it("is not offered again once it is loaded", function()
+      unload()
+      ns.Raids.Load(assert(ns.Snapshot.Validate(snapshot(RAID), "0.1.0")), "pasted")
+      assert.are.same({}, ns.Raids.Unloaded())
+    end)
+
+    it("keeps details for a raid with awards that was loaded before them", function()
+      ns.db.raidInfo = nil
+      ns.Raids.Load(assert(ns.Snapshot.Validate(snapshot(RAID), "0.1.0")), "pasted")
+      unload()
+      assert.are.equal(before, (ns.Sync.CopyOut(RAID)))
+    end)
+
+    it("leaves out a raid with only practice awards, or with no kept details, without error", function()
+      ns.db.raidInfo = nil
+      unload()
+      assert.are.same({}, ns.Raids.Unloaded())
+      local text, reason = ns.Sync.CopyOut(RAID)
+      assert.is_nil(text)
+      assert.is_string(reason)
+    end)
+
+    it("doesn't give text for a raid whose awards are all practice", function()
+      local fresh = wow.start()
+      fresh.Raids.Load(assert(fresh.Snapshot.Validate(snapshot(RAID), "0.1.0")), "pasted")
+      assert.is_true(fresh.Selection.ChooseRaid(RAID, true))
+      fresh.Records.Award({ id = "aw-prac0001", boss = "lb_lucifron", item = 16805, char = "Ana Vale",
+        user = "u_ana", method = "HR", roll = 91, practice = true })
+      fresh.Raids.Remove(RAID, true)
+      assert.is_nil((fresh.Sync.CopyOut(RAID)))
+    end)
+  end)
 end)
 
 describe("Sync's O messages", function()

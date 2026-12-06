@@ -41,6 +41,7 @@ local function lists(raidId, create)
   local db = ns.db
   if create then
     if raidId then
+      ns.Raids.Keep(raidId)
       db.awards, db.ops = db.awards or {}, db.ops or {}
       db.awards[raidId], db.ops[raidId] = db.awards[raidId] or {}, db.ops[raidId] or {}
     else
