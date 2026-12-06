@@ -125,23 +125,25 @@ describe("the player's full name (#183)", function()
     wow.state.player = "Konvett Bureaucrat"
   end)
 
-  it("is not what UnitName gives: the stand-in gives Forever's first name alone", function()
-    assert.are.equal("Konvett", UnitName("player"))
-  end)
-
-  it("comes from GetUnitName when the client gives it", function()
+  it("is joined from UnitName's two values, as Forever gives them", function()
+    assert.are.same({ "Konvett", "Bureaucrat" }, { UnitName("player") })
     assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
   end)
 
-  it("comes from the raid roster when nothing else gives it", function()
-    wow.state.getUnitName = false
+  it("joins other units' names the same way", function()
     wow.state.group = { "Konvett Bureaucrat", "Ana Vale" }
-    wow.state.groupIsRaid = true
+    assert.are.equal("Ana Vale", ns.UnitName("party1"))
+    assert.is_nil(ns.UnitName("party2"))
+  end)
+
+  it("falls back to GetUnitName when UnitName gives no second value", function()
+    _G.UnitName = function() return "Konvett" end
     assert.are.equal("Konvett Bureaucrat", ns.PlayerName())
   end)
 
   it("is the first name alone when nothing knows more", function()
-    wow.state.getUnitName = false
+    _G.UnitName = function() return "Konvett" end
+    _G.GetUnitName = function() return "Konvett" end
     assert.are.equal("Konvett", ns.PlayerName())
   end)
 
@@ -157,5 +159,10 @@ describe("the player's full name (#183)", function()
     assert.is_false(ns.IsPlayer("Konvett Other"))
     assert.is_false(ns.IsPlayer("Konv"))
     assert.is_false(ns.IsPlayer(nil))
+  end)
+
+  it("keeps a last name when the realm is stripped from a name", function()
+    assert.are.equal("Konvett Bureaucrat", ns.Rules.Bare("Konvett Bureaucrat-Forever"))
+    assert.are.equal("Konvett Bureaucrat", ns.Rules.Bare("Konvett Bureaucrat"))
   end)
 end)

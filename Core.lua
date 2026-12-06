@@ -13,44 +13,19 @@ function ns.GetItemInfo(item)
   if GetItemInfo then return GetItemInfo(item) end
 end
 
--- Names. In WoW Forever a character is "First Last" and the raid roster, chat and the master loot
--- list show it so, but UnitName("player") gives the first name alone (seen in game, #183). Every
--- use of a unit's name goes through here.
+-- Names. In WoW Forever a character is "First Last" and the raid roster, chat and master loot show
+-- it so, but UnitName returns the first name alone and the last name in its second (realm) slot
+-- (seen in game, #183). Every use of a unit's name goes through here.
 local function spaced(name) return type(name) == "string" and name:find(" ", 1, true) ~= nil end
-
--- The player's full name from the roster, or nil: the raid entry that is the player, else the one
--- starting with the first name and a space. A party lists only the others, so it gives nothing.
-local function rosterName(first)
-  if not (IsInRaid and IsInRaid()) then return nil end
-  local found
-  for i = 1, GetNumGroupMembers() do
-    local name = GetRaidRosterInfo(i)
-    local ok, same = pcall(UnitIsUnit, "raid" .. i, "player")
-    if ok and same and spaced(name) then return name end
-    if name and not found and name:sub(1, #first + 1) == first .. " " then found = name end
-  end
-  return found
-end
-
-local playerName
 
 -- The full name of a unit ("First Last"), or its first name alone when the game gives no more.
 function ns.UnitName(unit)
-  local first = UnitName(unit)
-  if unit == "player" and playerName and first and playerName:sub(1, #first + 1) == first .. " " then
-    return playerName
-  end
-  if not first or spaced(first) then
-    if unit == "player" and first then playerName = first end
-    return first
-  end
+  local first, last = UnitName(unit)
+  if not first then return nil end
+  if type(last) == "string" and last ~= "" then return first .. " " .. last end
+  if spaced(first) then return first end
   local full = GetUnitName and GetUnitName(unit, true)
-  if not spaced(full) and UnitFullName then full = UnitFullName(unit) end
-  if not spaced(full) and unit == "player" then full = rosterName(first) end
-  if spaced(full) then
-    if unit == "player" then playerName = full end
-    return full
-  end
+  if spaced(full) then return full end
   return first
 end
 
