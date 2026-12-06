@@ -186,18 +186,20 @@ local function takeOrphan(list, matches)
   end
 end
 
--- A loot window opened by an item (disenchanting, prospecting, opening a container) holds no raid
--- drop, so it never asks how the loot was won (#180). Its source GUID starts "Item-"; corpses are
--- "Creature-" and chests "GameObject-". A source the game gave no GUID for still asks, so a real
--- hand-out isn't lost.
-local NOT_DROP_SOURCES = { Item = true, Player = true }
+-- Only a loot window opened for a creature's corpse or a chest holds raid drops; one an item opened
+-- (disenchanting, prospecting, opening a container) holds none, so it never asks how the loot was won
+-- (#180). A GUID reads "Type-0-...": Creature (a corpse; a Vehicle is one too) or GameObject (a chest)
+-- ask; any other type ("Item-", "Player-") doesn't. A source the game gave no GUID for, or one that
+-- isn't in that form (a Test drop's), still asks, so a real hand-out isn't lost.
+local DROP_SOURCES = { Creature = true, Vehicle = true, GameObject = true }
 
 local function dropSource(guid)
   if not guid then
     ns.Log("A hand-out from the loot menu had no source to read: asking how it was won.")
     return true
   end
-  return not NOT_DROP_SOURCES[tostring(guid):match("^(%a+)%-") or ""]
+  local kind = tostring(guid):match("^(%a+)%-%d")
+  return kind == nil or DROP_SOURCES[kind] == true
 end
 
 local function reportOutside(clear, winner)

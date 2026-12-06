@@ -699,6 +699,25 @@ describe("Popup", function()
         assert.is_nil(ns.Popup.Build().rows[1].dbNote)
       end)
 
+      it("keeps the note, the pick and the chosen boss for the same corpse after the window closes (#177)",
+        function()
+          raid()
+          drop({ { id = 1, candidates = { "Masterlooter", "Ashla Brightwater" } }, { id = 2 } })
+          ns.Popup.SetDBPick("Doran Vale")
+          assert.are.same({ nil, "not a candidate" }, { giveDB(1) })
+          local note = ns.Popup.Build().rows[1].dbNote
+          assert.is_truthy(note)
+          local boss = ns.Popup.Build().boss
+          wow.closeLoot()
+          drop({ { id = 2 }, { id = 1, candidates = { "Masterlooter", "Ashla Brightwater" } } })
+          local m = ns.Popup.Build()
+          assert.are.same({ 1, 2 }, { m.rows[1].item == 2 and 1 or 0, m.rows[2].item == 1 and 2 or 0 })
+          assert.are.equal(note, m.rows[2].dbNote)
+          assert.is_nil(m.rows[1].dbNote)
+          assert.are.equal(boss.id, m.boss.id)
+          assert.is_true(m.boss.resolved)
+        end)
+
       it("is greyed in a boss fight, before the boss is picked and while handing out", function()
         raid({ bosses = { { id = "lb_lucifron", name = "Lucifron", trash = false, items = { 2 } },
           { id = "lb_magmadar", name = "Magmadar", trash = false, items = { 2 } },

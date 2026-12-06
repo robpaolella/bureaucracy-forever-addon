@@ -324,6 +324,13 @@ describe("Tracking", function()
       assert.are.same({}, events)
     end)
 
+    it("never asks about any other kind of source", function()
+      wow.openLoot({ item("Shard", { quality = 3, sourceGuid = "Pet-0-1-2-3-4-5" }) })
+      wow.fire("LOOT_SLOT_CLEARED", 1)
+      wow.fire("CHAT_MSG_LOOT", line("Bob", "Shard"))
+      assert.are.same({}, events)
+    end)
+
     it("still asks about a corpse's or a chest's loot", function()
       wow.openLoot({ item("Choker", { sourceGuid = "Creature-0-1-2-3-4-5" }),
         item("Ring", { sourceGuid = "GameObject-0-1-2-3-4-5" }) })

@@ -341,6 +341,24 @@ describe("Rolls", function()
         assert.is_nil(ns.Rolls.Result(1, 2))
       end)
 
+      it("keeps the officer's pick of a roller who didn't win, with slots reordered", function()
+        setup()
+        call(1)
+        roll("Ashla Brightwater", 40)
+        roll("Doran Vale", 80)
+        assert(ns.Popup.PickWinner(1, 1, "Ashla Brightwater"))
+        wow.closeLoot()
+        reopen({ 3, 1, 2 })
+        local row = ns.Popup.Build().rows[2]
+        assert.are.equal(1, row.item)
+        local picked
+        for _, e in ipairs(row.rolls.entries) do
+          if e.selected then picked = e.name end
+        end
+        assert.are.equal("Ashla Brightwater", picked)
+        assert.are.equal("Give to Ashla Brightwater (40)", row.buttons[1].text)
+      end)
+
       it("matches nothing whose source is unknown", function()
         setup()
         local moved = ns.Popup.MatchSlots({ { slot = 1, item = 1 }, { slot = 2, item = 2, guid = "c" } },
