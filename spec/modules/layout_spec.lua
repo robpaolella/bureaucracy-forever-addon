@@ -193,6 +193,12 @@ describe("long names in the officers' window", function()
             <= frame:GetWidth())
         end
       end
+      -- A name cut short in the main button shows in full in its tooltip.
+      local primary = ns.PopupFrame.rows()[1].primary
+      assert.is_true(primary.label:GetStringWidth() > primary.label:GetWidth())
+      wow.click(function() primary.scripts.OnEnter(primary) end)
+      assert.is_true(_G.GameTooltip.shown)
+      assert.is_truthy(_G.GameTooltip.lines[1]:find("Give to " .. long(1), 1, true))
       assert.is_truthy(frame.foot:GetText():find(LONG, 1, true))
       assert.is_nil(frame.foot:GetText():find(DAY, 1, true)) -- the date is not added again
     end)

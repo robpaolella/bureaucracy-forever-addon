@@ -219,6 +219,14 @@ local function tipButton(parent, width)
   return b
 end
 
+-- A row button's tooltip: its own, and its full label when the name in it is cut short.
+local function tipWithCut(button, data)
+  if not data then return nil end
+  local cut = button.label:GetStringWidth() > button.label:GetWidth()
+  if cut then return data.text .. (data.tooltip and ("\n" .. data.tooltip) or "") end
+  return data.tooltip
+end
+
 -- What a click on one of a not confirmed row's three buttons does.
 local function choose(row, action)
   local nc = row.data.notConfirmed
@@ -386,7 +394,7 @@ local function newRow()
   -- A greyed button still shows why when hovered.
   if row.primary.SetMotionScriptsWhileDisabled then row.primary:SetMotionScriptsWhileDisabled(true) end
   row.primary:SetScript("OnEnter", function(self)
-    local tip = row.data and row.data.buttons[1] and row.data.buttons[1].tooltip
+    local tip = tipWithCut(self, row.data and row.data.buttons[1])
     if not tip then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(tip, 1, 1, 1)
@@ -418,7 +426,7 @@ local function newRow()
   row.db:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   if row.db.SetMotionScriptsWhileDisabled then row.db:SetMotionScriptsWhileDisabled(true) end
   row.db:SetScript("OnEnter", function(self)
-    local tip = row.data and row.data.buttons[2] and row.data.buttons[2].tooltip
+    local tip = tipWithCut(self, row.data and row.data.buttons[2])
     if not tip then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(tip, 1, 1, 1)
