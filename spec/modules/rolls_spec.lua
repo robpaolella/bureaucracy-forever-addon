@@ -359,6 +359,26 @@ describe("Rolls", function()
         assert.are.equal("Give to Ashla Brightwater (40)", row.buttons[1].text)
       end)
 
+      it("doesn't hand a handed-out copy's roll-off to the copy that is left", function()
+        setup()
+        wow.closeLoot()
+        local function twins(n)
+          local items = {}
+          for i = 1, n do
+            items[i] = { id = 3, link = link(3), quality = 4, sourceGuid = "corpse1", candidates = GROUP }
+          end
+          wow.openLoot(items)
+        end
+        twins(2)
+        wow.click(function() assert(ns.Rolls.Start(1, 3)) end)
+        ns.Rolls.End(1, 3)
+        wow.closeLoot()
+        twins(1) -- one copy was handed out from the menu: which one is unknown
+        assert.is_nil(ns.Rolls.Result(1, 3))
+        local row = ns.Popup.Build().rows[1]
+        assert.is_nil(row.rolls)
+      end)
+
       it("matches nothing whose source is unknown", function()
         setup()
         local moved = ns.Popup.MatchSlots({ { slot = 1, item = 1 }, { slot = 2, item = 2, guid = "c" } },

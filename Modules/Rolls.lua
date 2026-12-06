@@ -292,7 +292,7 @@ ns.On("LOOT_OPENED", function()
     old[#old + 1] = { slot = off.slot, item = off.item, guid = off.guid, off = off }
   end
   table.sort(old, function(a, b) return a.slot < b.slot end)
-  local moved = ns.Popup.MatchSlots(old, ns.Popup.LootItems())
+  local moved = ns.Popup.MatchSlots(old, ns.Popup.LootItems(), ns.Popup.previousWindow)
   offs = {}
   for i, o in ipairs(old) do
     local off = o.off

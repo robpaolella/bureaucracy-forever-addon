@@ -117,17 +117,32 @@ ns.On("LOOT_CLOSED", function()
 end)
 
 -- Pairs each of the old window's entries ({ slot, item, guid }) with the first unclaimed entry of the
--- new window for the same item from the same loot source (slots can reorder on reopening). Returns a
--- list parallel to old: the new slot, or false when the item is gone (handed out, or another corpse),
--- or its source is unknown (nothing says it is the same corpse).
-function Popup.MatchSlots(old, new)
+-- new window for the same item from the same loot source (slots can reorder on reopening). `whole` is
+-- the whole old window, when old holds only some of its items. Returns a list parallel to old: the new
+-- slot, or false when the item is gone (handed out, or another corpse) or can't be told from its
+-- copies, or its source is unknown (nothing says it is the same corpse).
+function Popup.MatchSlots(old, new, whole)
+  local function groups(list)
+    local count = {}
+    for _, e in ipairs(list) do
+      local k = tostring(e.item) .. "|" .. tostring(e.guid)
+      count[k] = (count[k] or 0) + 1
+    end
+    return count
+  end
+  -- Copies of one item from one corpse can't be told apart: when some were handed out while it was
+  -- shut, which copy is left is unknown, so that item's state ends rather than land on the wrong one.
+  local before, after = groups(whole or old), groups(new)
   local claimed, moved = {}, {}
   for i, o in ipairs(old) do
     moved[i] = false
-    for j, n in ipairs(new) do
-      if not claimed[j] and o.guid and n.item == o.item and n.guid == o.guid then
-        claimed[j], moved[i] = true, n.slot
-        break
+    local k = tostring(o.item) .. "|" .. tostring(o.guid)
+    if o.guid and before[k] == after[k] then
+      for j, n in ipairs(new) do
+        if not claimed[j] and n.item == o.item and n.guid == o.guid then
+          claimed[j], moved[i] = true, n.slot
+          break
+        end
       end
     end
   end
@@ -1544,6 +1559,7 @@ end
 ns.On("LOOT_OPENED", function()
   local old, new = windowItems, lootItems()
   windowItems, windowIsTest, windowOpen = new, testDrop() ~= nil, true
+  Popup.previousWindow = old
   if old then carryOver(old, new) end
 end)
 
