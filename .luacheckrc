@@ -8,7 +8,7 @@ globals = { "BureaucracyForeverDB", "SLASH_BUREAUCRACYFOREVER1", "SlashCmdList" 
 
 -- Game functions the add-on calls. Add each new one here as it's first used.
 read_globals = {
-  "C_AddOns", "C_ChatInfo", "C_Timer", "CreateFrame", "GetAddOnMetadata",
+  "C_AddOns", "C_ChatInfo", "C_Item", "C_Timer", "CreateFrame", "GetAddOnMetadata",
   "GetLootSlotInfo", "GetLootSlotLink", "GetLootSourceInfo", "GetLootThreshold",
   "GetMasterLootCandidate", "GetNumLootItems", "GiveMasterLoot", "LoggingChat",
   "SendChatMessage", "UnitName", "strtrim", "date", "time", "GetTime",
