@@ -238,7 +238,10 @@ showNext = function()
   local held, user = reserveOf(h)
   shown = { handout = h, held = held, user = user, method = held or "OPEN_ROLL", roll = "",
     boss = h.boss or h.picked, askBoss = h.boss == nil and h.raid ~= nil }
-  frame.roll:SetText("")
+  -- A roll-off read for this item: the winner's roll is filled in (#179).
+  local read = ns.Rolls.RollOf(h.item, h.winner)
+  if read then shown.roll = tostring(read) end
+  frame.roll:SetText(shown.roll)
   draw()
 end
 
@@ -408,7 +411,10 @@ local function build()
     r.label = p.newText(r, "GameFontHighlightSmall")
     r.label:SetPoint("LEFT", r, "LEFT", 22, 0)
     r.label:SetJustifyH("LEFT")
-    r:SetScript("OnClick", function() OutsideHandout.Choose(c.method) end)
+    r:SetScript("OnClick", function()
+      OutsideHandout.Choose(c.method)
+      if c.method == "OPEN_ROLL" then frame.roll:SetFocus() end
+    end)
     frame.rows[i] = r
   end
   -- The open roll's roll: typing in it chooses Open roll.
@@ -424,9 +430,21 @@ local function build()
     shown.roll, shown.method = self:GetText(), "OPEN_ROLL"
     draw()
   end)
+  frame.roll:SetTextColor(1, 1, 1)
+  -- Above the choice rows (which would take its clicks), on a lighter ground with a thin grey edge, so
+  -- it is seen and clicked on the dark window (#179).
+  frame.roll:SetFrameLevel(frame.rows[1]:GetFrameLevel() + 2)
   local box = frame.roll:CreateTexture(nil, "BACKGROUND")
   box:SetAllPoints()
-  box:SetColorTexture(0.2, 0.2, 0.2, 0.9)
+  box:SetColorTexture(0.25, 0.25, 0.25, 1)
+  for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
+    { "TOPLEFT", "BOTTOMLEFT", 1 }, { "TOPRIGHT", "BOTTOMRIGHT", 1 } }) do
+    local line = frame.roll:CreateTexture(nil, "BORDER")
+    line:SetColorTexture(0.7, 0.7, 0.7, 1)
+    line:SetPoint(edge[1], frame.roll, edge[1], 0, 0)
+    line:SetPoint(edge[2], frame.roll, edge[2], 0, 0)
+    if edge[3] then line:SetWidth(edge[3]) else line:SetHeight(edge[4]) end
+  end
   -- The boss, asked when the hand-out's boss isn't known: the pop-up's boss button and list.
   frame.bossLabel = p.newText(frame, "GameFontNormal")
   frame.bossLabel:SetText("Boss:")

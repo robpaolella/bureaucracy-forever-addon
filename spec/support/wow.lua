@@ -264,6 +264,11 @@ local function installGlobals(metadata)
   _G.GiveMasterLoot = function(i, index)
     wow.gives[#wow.gives + 1] = { slot = i, candidate = index }
   end
+  -- Whether two units (a token or a name) are the same character.
+  _G.UnitIsUnit = function(a, b)
+    local function nameOf(u) return u == "player" and wow.state.player or u end
+    return nameOf(a) == nameOf(b)
+  end
   _G.UnitName = function(unit)
     if unit == nil or unit == "player" then return wow.state.player end
     return (wow.state.group or {})[tonumber(unit:match("^party(%d)$")) + 1]

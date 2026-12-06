@@ -11,7 +11,7 @@ read_globals = {
   "C_AddOns", "C_ChatInfo", "C_Item", "C_Timer", "CreateFrame", "GetAddOnMetadata",
   "GetLootSlotInfo", "GetLootSlotLink", "GetLootSourceInfo", "GetLootThreshold",
   "GetMasterLootCandidate", "GetNumLootItems", "GiveMasterLoot", "LoggingChat",
-  "SendChatMessage", "UnitName", "strtrim", "date", "time", "GetTime",
+  "SendChatMessage", "UnitIsUnit", "UnitName", "strtrim", "date", "time", "GetTime",
   "UIParent", "Minimap", "GameTooltip", "UISpecialFrames", "GetCursorPosition", "GetInstanceInfo",
   "GetItemInfo", "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsConnected", "ItemRefTooltip",
   "TooltipDataProcessor", "UnitIsGroupLeader", "UnitIsGroupAssistant", "issecretvalue", "Enum", "C_PartyInfo", "C_RestrictedActions",

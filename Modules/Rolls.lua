@@ -206,6 +206,18 @@ function Rolls.Result(slot, item)
   return result
 end
 
+-- The roll the player counted in this item's roll-off, or nil (no roll-off was read for it, or they
+-- didn't roll). For the question after a hand-out from the game's own menu.
+function Rolls.RollOf(item, name)
+  for _, off in pairs(offs) do
+    if off.item == item then
+      for _, r in ipairs(off.counted) do
+        if bare(r.name) == bare(name) then return r.roll end
+      end
+    end
+  end
+end
+
 -- The officer is done with a row's roll-off (the item went another way): it stops reading rolls and
 -- the next call may start. Its result stays readable until its item leaves the loot window.
 function Rolls.End(slot, item)
