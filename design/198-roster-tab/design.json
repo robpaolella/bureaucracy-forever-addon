@@ -1,0 +1,44 @@
+{
+  "design_issue": 198,
+  "covers": [
+    199,
+    200
+  ],
+  "revision": 1,
+  "versions": {
+    "a": "versions/a.html",
+    "b": "versions/b.html",
+    "c": "versions/c.html"
+  },
+  "states": [
+    "invite-start",
+    "auto-party",
+    "auto-raid",
+    "click-party",
+    "click-raid",
+    "typical",
+    "skip-off",
+    "unmatched",
+    "stopped",
+    "refused",
+    "done",
+    "full",
+    "crowded",
+    "norights",
+    "norights-party",
+    "fight",
+    "pick-open",
+    "pick-other",
+    "pick-other-open",
+    "pick-tie",
+    "pasted",
+    "no-raid",
+    "no-lists-paste",
+    "no-lists-helper",
+    "empty-roster",
+    "empty-standby"
+  ],
+  "themes": [
+    "default"
+  ]
+}
