@@ -291,7 +291,8 @@ end
 local awardFields = record({
   { "key", str }, { "boss", str }, { "item", integer }, { "char", str, true },
   { "user", str, true },
-  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK") },
+  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK",
+    "LOOT_COUNCIL") },
   { "roll", function(v) return integer(v) and v >= 1 and v <= 100 end, true }, { "voided", boolean },
 })
 local function award(v, where)

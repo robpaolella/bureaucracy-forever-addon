@@ -125,6 +125,12 @@ describe("the Awards tab", function()
       assert.is_false(tab.title:IsShown())
     end)
 
+    it("names the loot council method", function()
+      chooseRaid(ns)
+      award(ns, { method = "LOOT_COUNCIL" })
+      assert.are.equal("Loot council", lines(open(ns))[2][4])
+    end)
+
     it("names the disenchant method and an award with no boss under Other", function()
       chooseRaid(ns)
       award(ns, { method = "DISENCHANT_BANK" })

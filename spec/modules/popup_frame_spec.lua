@@ -788,6 +788,28 @@ describe("PopupFrame", function()
       assert.is_false(entryNamed("Mirel Stone").tick:IsShown())
     end)
 
+    it("the Council button opens the same list, and choosing a name gives the item as Loot council",
+      function()
+        raid()
+        drop({ { id = 1 } })
+        local council = shownRows()[1].council
+        assert.are.equal("Council " .. ARROW, council.label:GetText())
+        click(council)
+        assert.is_true(pf.dbList:IsShown())
+        assert.are.equal("Loot council: give to", pf.dbList.title:GetText())
+        assert.is_false(entryNamed("Doran Vale").tick:IsShown())
+        -- The D/B button next to it opens its own list in its place.
+        click(shownRows()[1].db)
+        assert.are.equal("Disenchant/bank: give to", pf.dbList.title:GetText())
+        click(council)
+        assert.are.equal("Loot council: give to", pf.dbList.title:GetText())
+        click(entryNamed("Doran Vale"))
+        assert.is_false(pf.dbList:IsShown())
+        assert.are.same({ { slot = 1, candidate = 3 } }, wow.gives)
+        assert.is_nil(ns.Popup.DBPick())
+        assert.is_truthy(wow.sent[1].text:find("-> Doran Vale (loot council) <BF1;A;", 1, true))
+      end)
+
     it("gives to the pick on a click; right-click or Shift-click opens the list instead", function()
       raid()
       drop({ { id = 1 }, { id = 2 } })

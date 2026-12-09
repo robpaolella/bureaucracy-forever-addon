@@ -99,7 +99,7 @@ end
 local AWARD = {
   { "key", ns.Records.ValidId }, { "boss", isString }, { "item", isInteger },
   { "char", isString, true }, { "user", isString, true },
-  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK") },
+  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK", "LOOT_COUNCIL") },
   { "roll", isRoll, true }, { "voided", isBoolean },
   { "state", oneOf("announced", "confirmed", "not-confirmed", "manual") },
   { "at", isInteger }, { "practice", isBoolean, true },

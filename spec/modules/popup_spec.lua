@@ -555,6 +555,84 @@ describe("Popup", function()
       assert.are.same({}, wow.gives)
     end)
 
+    describe("loot council (#193)", function()
+      -- Clicks the slot's Council list, then a name in it, as it was drawn just now.
+      local function giveCouncil(slot, name)
+        local shown
+        for _, row in ipairs((ns.Popup.Build() or { rows = {} }).rows) do
+          if row.slot == slot then shown = row end
+        end
+        local result
+        wow.click(function() result = { ns.Popup.GiveCouncil(slot, shown and shown.item, name) } end)
+        return result[1], result[2]
+      end
+
+      it("adds a Council button after D/B, and lists the raid's members with none ticked", function()
+        raid()
+        drop({ { id = 1 } })
+        local m = ns.Popup.Build()
+        local council = m.rows[1].buttons[3]
+        assert.are.same({ "Council " .. ARROW, "council", true },
+          { council.text, council.action, council.enabled })
+        assert.are.equal("Loot council: give to", m.councilMenu.title)
+        assert.are.equal(6, #m.councilMenu.members)
+        for _, member in ipairs(m.councilMenu.members) do assert.is_nil(member.selected) end
+      end)
+
+      it("hands out to the name, records Loot council with their name and no roll, posts the line",
+        function()
+          raid()
+          drop({ { id = 1, candidates = { "Doran Vale", "Masterlooter", "Bram Ironvein" } } })
+          local attempt = assert(giveCouncil(1, "Bram Ironvein"))
+          assert.are.same({ { slot = 1, candidate = 3 } }, wow.gives)
+          local award = ns.Records.Get(attempt.awardKey)
+          assert.are.same({ "announced", "lb_lucifron", 1, "LOOT_COUNCIL", "Bram Ironvein", "Masterlooter" },
+            { award.state, award.boss, award.item, award.method, award.char, award.sender })
+          assert.is_nil(award.roll)
+          assert.is_nil(award.user)
+          assert.are.same({ { channel = "RAID", text = link(1) .. " -> Bram Ironvein (loot council) "
+            .. "<BF1;A;SA0001;" .. attempt.awardKey .. ";1;ifron;LOOT_COUNCIL;;Bram Ironvein>" } }, wow.sent)
+          assert.is_true(attempt.announced)
+        end)
+
+      it("leaves the D/B pick alone", function()
+        raid()
+        drop({ { id = 1 } })
+        ns.Popup.SetDBPick("Doran Vale")
+        assert(giveCouncil(1, "Bram Ironvein"))
+        assert.are.equal("Doran Vale", ns.Popup.DBPick())
+      end)
+
+      it("refuses a name that is not in the raid, or who can't receive it, and hands nothing out", function()
+        raid()
+        drop({ { id = 1, candidates = { "Doran Vale" } } })
+        assert.are.same({ nil, "not in raid" }, { giveCouncil(1, "Nobody Here") })
+        assert.are.same({ nil, "not a candidate" }, { giveCouncil(1, "Bram Ironvein") })
+        assert.is_truthy(ns.Popup.Build().rows[1].dbNote:find("Bram Ironvein can't be given it", 1, true))
+        assert.are.same({}, wow.gives)
+        assert.are.same({}, wow.sent)
+        assert.is_nil(ns.Records.Ops("raid00001")[1])
+      end)
+
+      it("waits in a boss fight, greyed with the pop-up's tooltip", function()
+        raid()
+        drop({ { id = 1 } })
+        wow.bossFight(true)
+        local council = ns.Popup.Build().rows[1].buttons[3]
+        assert.are.same({ false, "Chat is locked until the fight ends" },
+          { council.enabled, council.tooltip })
+        assert.are.same({ nil, "fight" }, { giveCouncil(1, "Bram Ironvein") })
+        assert.are.same({}, wow.gives)
+      end)
+
+      it("records no roll: Records refuses one with this method", function()
+        raid()
+        assert.are.same({ nil, "Loot council has no roll." }, { ns.Records.Award({ boss = "lb_lucifron",
+          item = 1, char = "Bram Ironvein", method = "LOOT_COUNCIL", roll = 50 }) })
+      end)
+
+    end)
+
     describe("disenchant/bank (#39)", function()
       -- Clicks the slot's D/B button as it was drawn just now.
       local function giveDB(slot)
@@ -2750,6 +2828,20 @@ describe("Pick winner (#126)", function()
         { new.char, new.user, new.method, new.state })
       assert.is_nil(new.note)
       assert.are.equal("Correction: " .. LINK .. " -> Ashla Brightwater (hard reserve), not"
+        .. " Ashla Brightwater",
+        wow.sent[1].text:match("^(.-) <BF1;"))
+    end)
+
+    it("to the previous winner of a loot council award, keeping Loot council with no roll", function()
+      local key = undone({ method = "LOOT_COUNCIL", user = false })
+      local picker = ns.Popup.Picker(key, pick({ kind = "again" }))
+      assert.are.same({ "council", "Loot council" }, { picker.again.kind, picker.again.method })
+      correct(key, pick({ kind = "again" }))
+      local _, new = after(key)
+      assert.are.same({ "Ashla Brightwater", "LOOT_COUNCIL", "confirmed" },
+        { new.char, new.method, new.state })
+      assert.is_nil(new.roll)
+      assert.are.equal("Correction: " .. LINK .. " -> Ashla Brightwater (loot council), not"
         .. " Ashla Brightwater",
         wow.sent[1].text:match("^(.-) <BF1;"))
     end)

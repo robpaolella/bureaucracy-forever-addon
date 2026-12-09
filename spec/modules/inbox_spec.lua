@@ -246,6 +246,14 @@ describe("the site's catch-up in the inbox", function()
     assert.are.same(before, ns.db)
   end)
 
+  it("merges a loot council award from the site", function()
+    local ns = wow.start({ inbox = inbox({ { snapshot = tree("raid00001"),
+      catchup = catchup("raid00001", { award("site-key-0001", { method = "LOOT_COUNCIL" }) }) } }) })
+    assert.are.same({ "site-key-0001" }, keys(ns, "raid00001"))
+    assert.are.equal("LOOT_COUNCIL", ns.Raids.Awards("raid00001")[1].method)
+    assert.are.same({}, wow.printed)
+  end)
+
   it("skips a catch-up that fails its checks with one chat line, and merges the others", function()
     local cases = {
       { catchup("raid00001", {}, { formatVersion = 2 }), "formatVersion has the wrong type" },

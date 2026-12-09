@@ -1192,6 +1192,10 @@ describe("the Sync tab", function()
       assert.are.same({ "lb_lucifron", "|T1:14|t [Choker]", "Ashla Brightwater", "Open roll", "71" },
         rowTexts(1))
       assert.are.same({ "lb_other", "Item 5", "Doran Vale", "Hard reserve", "5" }, rowTexts(2))
+      assert(ns.Records.Award({ boss = "lb_lucifron", item = 6, char = "Ashla Brightwater",
+        method = "LOOT_COUNCIL" }))
+      ns.UI.RefreshSync()
+      assert.are.same({ "lb_lucifron", "Item 6", "Ashla Brightwater", "Loot council", "" }, rowTexts(3))
       assert.are.equal("Methods stay as recorded; fix any on the site afterwards. Discard if they were from "
         .. "a run that wasn't a guild run.", sync.noRaidHint:GetText())
       assert.are.same({ "Attach to:", "Attach", "Discard" },

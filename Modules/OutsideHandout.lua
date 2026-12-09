@@ -32,6 +32,7 @@ local CHOICES = {
   { method = "SR", label = "Soft reserve", held = "(they soft-reserved it)" },
   { method = "OPEN_ROLL", label = "Open roll, roll:" },
   { method = "DISENCHANT_BANK", label = "Disenchant/bank" },
+  { method = "LOOT_COUNCIL", label = "Loot council" },
 }
 
 local bare = ns.Rules.Bare
@@ -296,7 +297,7 @@ end
 function OutsideHandout.Shown() return shown end
 function OutsideHandout.Waiting() return queue end
 
--- The officer's choice: "HR", "SR", "OPEN_ROLL" or "DISENCHANT_BANK".
+-- The officer's choice: "HR", "SR", "OPEN_ROLL", "DISENCHANT_BANK" or "LOOT_COUNCIL".
 function OutsideHandout.Choose(method)
   if not shown then return end
   shown.method = method

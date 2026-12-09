@@ -143,7 +143,7 @@ end
 -- The raid-chat line (ADDON-SPEC.md 9; wording from the approved design, `design/9-loot-ui`).
 local MAX_LINE = 255
 local MAX_KEY = 24
-local HOW = { HR = "hard reserve", SR = "soft reserve" }
+local HOW = { HR = "hard reserve", SR = "soft reserve", LOOT_COUNCIL = "loot council" }
 local DE = "disenchant/bank"
 
 local function isText(value) return type(value) == "string" and value ~= "" end
@@ -187,13 +187,15 @@ local function checkAward(data)
   end
   if not (isText(data.boss) and #data.boss >= 5) then return "the boss id is missing" end
   local method, roll = data.method, data.roll
-  if method ~= "HR" and method ~= "SR" and method ~= "OPEN_ROLL" and method ~= "DISENCHANT_BANK" then
+  if not (method == "HR" or method == "SR" or method == "OPEN_ROLL" or method == "DISENCHANT_BANK"
+    or method == "LOOT_COUNCIL") then
     return "the loot method " .. tostring(method) .. " is not built into chat lines"
   end
   if roll ~= nil and not (type(roll) == "number" and roll >= 1 and roll <= 100 and roll % 1 == 0) then
     return "the roll is not 1 to 100"
   end
   if method == "OPEN_ROLL" and roll == nil then return "an open roll needs its roll number" end
+  if method == "LOOT_COUNCIL" and roll ~= nil then return "a loot council line has no roll" end
   local winner = data.winner
   if method == "DISENCHANT_BANK" then
     if isText(winner) then return "a disenchant/bank line has no winner" end

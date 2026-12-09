@@ -22,7 +22,7 @@ local ROW_GAP, HEADING_HEIGHT, BUTTON_HEIGHT = 4, 22, 20
 local AMBER, GREY = "|cffffa000%s|r", "|cff808080%s|r"
 local UNDO_WIDTH, PICK_WIDTH = 60, 80
 local HOW = { HR = "Hard reserve", SR = "Soft reserve", OPEN_ROLL = "Open roll",
-  DISENCHANT_BANK = "Disenchant/bank" }
+  DISENCHANT_BANK = "Disenchant/bank", LOOT_COUNCIL = "Loot council" }
 local BANNER = "Only the loot master (%s) can change awards."
 local EMPTY_TITLE = "No awards yet this raid"
 local EMPTY_HINT = "Items you hand out with the pop-up, or from the game's loot menu, show up here "
