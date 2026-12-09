@@ -1,11 +1,12 @@
 -- luacheck: ignore
--- BF Probe v5: a throwaway test add-on, posted on issue #3 and #33, not part of the add-on.
+-- BF Probe v6: a throwaway test add-on, posted on issues #3, #33 and #196, not part of the add-on.
 -- It is kept here only so its tests can run it. It is not in the .toc and not in the release zip.
 -- BF Probe: a one-off test of what WoW Forever lets a loot add-on see and do.
 -- It writes what it sees to BFProbeDB, which the game saves on logout or /reload.
 -- It acts only when asked: a test line in chat, a hidden ping, a master loot hand-out, or the
 -- timer test (which also switches the chat log off and straight back on), or the lines test
--- (party, raid and raid warning lines from a timer).
+-- (party, raid and raid warning lines from a timer), or the invite tests (v6: group invites and
+-- converting to a raid, with the game's replies logged).
 -- At each login or /reload it also reports what BFProbeInbox.lua says.
 -- Delete the BFProbe folder when the tests are done.
 
@@ -530,6 +531,261 @@ local function linesTest()
   end)
 end
 
+-- Invites (v6) ----------------------------------------------------------------
+-- What WoW Forever does with group invites and converting to a raid. Every call is wrapped,
+-- so a missing call, no group, no rights or an error is logged, never raised.
+local WATCH_SECONDS = 180
+local lastAttempt, lastTarget, currentCall, pendingOnEvent
+
+local function pack(...)
+  return { n = select("#", ...), ... }
+end
+
+-- Seconds since the last invite or convert call, while the game's replies still count.
+local function sinceAttempt()
+  if not lastAttempt then return nil end
+  local elapsed = GetTime() - lastAttempt
+  if elapsed > WATCH_SECONDS then return nil end
+  return ("%.1f"):format(elapsed)
+end
+
+local function raidState()
+  local ok, raid, group, count = pcall(function() return IsInRaid(), IsInGroup(), GetNumGroupMembers() end)
+  if not ok then return "group state: error" end
+  return ("IsInRaid %s; IsInGroup %s; %s member(s)"):format(show(raid), show(group), show(count))
+end
+
+local function rightsText()
+  local ok, leader, assistant = pcall(function()
+    return UnitIsGroupLeader("player"), UnitIsGroupAssistant("player")
+  end)
+  if not ok then return "rights: error" end
+  return ("%s; leader %s; assistant %s"):format(raidState(), show(leader), show(assistant))
+end
+
+local INVITE_CALLS = {
+  party = { name = "C_PartyInfo.InviteUnit", get = function() return C_PartyInfo and C_PartyInfo.InviteUnit end },
+  unit = { name = "InviteUnit", get = function() return InviteUnit end },
+  byname = { name = "InviteByName", get = function() return InviteByName end },
+}
+local INVITE_ORDER = { "party", "unit", "byname" }
+local CONVERT_CALLS = {
+  party = { name = "C_PartyInfo.ConvertToRaid", get = function() return C_PartyInfo and C_PartyInfo.ConvertToRaid end },
+  global = { name = "ConvertToRaid", get = function() return ConvertToRaid end },
+}
+local CONVERT_ORDER = { "party", "global" }
+
+-- The wanted call, or the first that exists. Returns its record and the function (nil if missing).
+local function pickCall(calls, order, wanted)
+  if wanted then
+    local call = calls[wanted]
+    return call, call and call.get()
+  end
+  for _, key in ipairs(order) do
+    local fn = calls[key].get()
+    if type(fn) == "function" then return calls[key], fn end
+  end
+  return nil
+end
+
+-- Runs one call and logs what happened: ran (with what it returned), raised an error, or was
+-- blocked. Returns the result text.
+local function callAndLog(tag, how, calls, order, wanted, ...)
+  local call, fn = pickCall(calls, order, wanted)
+  local detail
+  if not call then
+    detail = "no call of this kind exists on this client"
+  elseif type(fn) ~= "function" then
+    detail = call.name .. " is missing on this client"
+  end
+  if detail then
+    log(tag, ("%s; %s"):format(how, detail))
+    say(detail .. ".")
+    return detail
+  end
+  lastAttempt = GetTime()
+  local record = { blocked = false }
+  currentCall = record
+  local results = pack(pcall(fn, ...))
+  currentCall = nil
+  local result
+  if not results[1] then
+    result = "raised an error: " .. show(results[2])
+  elseif record.blocked then
+    result = "blocked (ADDON_ACTION_BLOCKED)"
+  else
+    result = "ran, returned: " .. (results.n > 1 and showArgs(unpack(results, 2, results.n)) or "nothing")
+  end
+  log(tag, ("%s; %s(%s): %s; %s"):format(how, call.name, showArgs(...), result, rightsText()))
+  say(("%s(%s) from %s: %s."):format(call.name, showArgs(...), how, result))
+  return result
+end
+
+local function doInvite(how, wanted, form, name)
+  local target = name
+  if form == "dash" then target = name:gsub("%s+", "-") end
+  lastTarget = name
+  return callAndLog("INVITE", how, INVITE_CALLS, INVITE_ORDER, wanted, target)
+end
+
+local function doConvert(how, wanted, inviteName)
+  local before = raidState()
+  local result = callAndLog("CONVERT", how, CONVERT_CALLS, CONVERT_ORDER, wanted)
+  local after = raidState()
+  log("CONVERT_STATE", ("before: %s; right after the call: %s"):format(before, after))
+  say(("right after converting: %s (before: %s)."):format(after, before))
+  C_Timer.After(1, function()
+    log("CONVERT_STATE", "one second later: " .. raidState())
+    say("one second after converting: " .. raidState() .. ".")
+  end)
+  if inviteName and inviteName ~= "" then
+    doInvite(how .. ", right after converting", nil, "space", inviteName)
+  end
+  return result
+end
+
+-- Runs action at once (click), in 3 seconds (timer) or on the next GROUP_ROSTER_UPDATE (event).
+local function runWhere(trigger, action)
+  local function guarded()
+    local ok, err = pcall(action)
+    if not ok then
+      log("ERROR", "invite test from " .. trigger .. ": " .. show(err))
+      say("the invite test hit an error: " .. show(err))
+    end
+  end
+  if trigger == "click" then
+    guarded()
+  elseif trigger == "timer" then
+    say("in 3 seconds, with no click behind it, BF Probe makes the call.")
+    C_Timer.After(3, guarded)
+  else
+    pendingOnEvent = guarded
+    say("waiting: the call goes out on the next group change (someone joins, leaves or is invited).")
+  end
+end
+
+local TRIGGERS = { click = true, timer = true, event = true }
+
+local function whereTest(kind, trigger, name)
+  if not TRIGGERS[trigger] or (kind ~= "invite" and kind ~= "convert") then
+    say("use: /bfprobe where invite|convert click|timer|event <name for invite>")
+    return
+  end
+  if kind == "invite" and name == "" then
+    say("add the name to invite, for example /bfprobe where invite timer Ana Vale")
+    return
+  end
+  local how = trigger == "event" and "event (GROUP_ROSTER_UPDATE)" or trigger
+  if kind == "invite" then
+    runWhere(trigger, function() doInvite(how, nil, "space", name) end)
+  else
+    runWhere(trigger, function() doConvert(how, nil) end)
+  end
+end
+
+-- /bfprobe invite [party|unit|byname] [space|dash] <name>
+local function inviteTest(rest)
+  local wanted, form
+  while true do
+    local word, remainder = rest:match("^(%S+)%s*(.*)$")
+    word = word and word:lower()
+    if word and INVITE_CALLS[word] and not wanted then
+      wanted, rest = word, remainder
+    elseif (word == "space" or word == "dash") and not form then
+      form, rest = word, remainder
+    else
+      break
+    end
+  end
+  if rest == "" then
+    say("add the name to invite, for example /bfprobe invite dash Ana Vale")
+    return
+  end
+  doInvite("click", wanted, form or "space", rest)
+end
+
+-- /bfprobe convert [party|global] [name to invite right after]
+local function convertTest(rest)
+  local word, remainder = rest:match("^(%S+)%s*(.*)$")
+  local wanted
+  if word and CONVERT_CALLS[word:lower()] then
+    wanted, rest = word:lower(), remainder
+  end
+  doConvert("click", wanted, rest)
+end
+
+-- /bfprobe many click|timer <name>, <name>, <name>
+local function manyTest(rest)
+  local mode, list = rest:match("^(%S+)%s*(.*)$")
+  mode = mode and mode:lower()
+  local names = {}
+  for name in (list or ""):gmatch("[^,]+") do
+    name = strtrim(name)
+    if name ~= "" then names[#names + 1] = name end
+  end
+  if (mode ~= "click" and mode ~= "timer") or #names == 0 then
+    say("use: /bfprobe many click|timer Ana Vale, Bo Chen, Cy Dunn")
+    return
+  end
+  if mode == "click" then
+    for _, name in ipairs(names) do doInvite("click, one of " .. #names .. " in a row", nil, "space", name) end
+  else
+    say(("sending %d invites, one every second, each from a timer."):format(#names))
+    for i, name in ipairs(names) do
+      C_Timer.After(i, function()
+        local ok, err = pcall(doInvite, "timer, one a second", nil, "space", name)
+        if not ok then log("ERROR", "many timer: " .. show(err)) end
+      end)
+    end
+  end
+end
+
+-- Which invite and convert calls exist.
+local function callsTest()
+  local lines = {}
+  for _, set in ipairs({ { INVITE_CALLS, INVITE_ORDER }, { CONVERT_CALLS, CONVERT_ORDER } }) do
+    for _, key in ipairs(set[2]) do
+      local call = set[1][key]
+      local fn = call.get()
+      lines[#lines + 1] = ("%s: %s"):format(call.name, type(fn) == "function" and "exists" or "MISSING")
+    end
+  end
+  for _, line in ipairs(lines) do say(line) end
+  log("CALLS", table.concat(lines, "; "))
+end
+
+local NAMED_STRINGS = { "ERR_INVITE_PLAYER_S", "ERR_ALREADY_IN_GROUP_S", "ERR_BAD_PLAYER_NAME_S",
+  "ERR_DECLINE_GROUP_S", "ERR_GROUP_FULL" }
+local STRING_WORDS = { "INVITE", "GROUP", "PARTY", "RAID", "DECLINE", "ALREADY", "BAD_PLAYER", "LEADER",
+  "OFFLINE", "IGNORE" }
+
+-- The game's own message texts for invites: five named ones, and any other ERR_ string whose
+-- name looks related.
+local function stringsTest()
+  local named, isNamed = {}, {}
+  for _, name in ipairs(NAMED_STRINGS) do
+    isNamed[name] = true
+    local value = _G[name]
+    named[#named + 1] = ("%s = %s"):format(name, type(value) == "string" and value or "MISSING")
+    say(named[#named])
+  end
+  local others = {}
+  for name, value in pairs(_G) do
+    if type(name) == "string" and type(value) == "string" and name:find("^ERR_") and not isNamed[name] then
+      for _, word in ipairs(STRING_WORDS) do
+        if name:find(word, 1, true) then
+          others[#others + 1] = ("%s = %s"):format(name, value)
+          break
+        end
+      end
+    end
+  end
+  table.sort(others)
+  log("STRINGS", table.concat(named, " / "))
+  log("STRINGS_OTHER", ("%d found: %s"):format(#others, table.concat(others, " / ")))
+  say(("%d other related ERR_ strings found; all are in the log (use /bfprobe copy)."):format(#others))
+end
+
 local function help()
   say(("loaded %d time(s), %d entries logged. Commands:"):format(BFProbeDB.loads, #BFProbeDB.log))
   say("/bfprobe check - what the add-on can see right now")
@@ -540,10 +796,28 @@ local function help()
   say("/bfprobe give other - as master looter, give the first item to the first person on the list who isn't you")
   say("/bfprobe timers - what the add-on can do with no click behind it")
   say("/bfprobe lines - in 3 seconds, send party, raid and raid warning lines from a timer")
+  say("/bfprobe calls - which invite and convert calls exist")
+  say("/bfprobe strings - the game's own invite message texts")
+  say("/bfprobe invite [party|unit|byname] [space|dash] <name> - invite one player")
+  say("/bfprobe where invite|convert click|timer|event [name] - invite or convert from a click, a timer or an event")
+  say("/bfprobe many click|timer <name>, <name>, <name> - several invites")
+  say("/bfprobe convert [party|global] [name] - convert to a raid, then invite the name right after")
 end
 
-local function runCommand(command)
-  if command == "check" then
+local function runCommand(command, raw)
+  -- The invite tests take names, so they read the command as typed, not lowercased.
+  local word, rest = raw:match("^(%S+)%s*(.*)$")
+  word = word and word:lower()
+  if word == "invite" then
+    inviteTest(rest)
+  elseif word == "where" then
+    local kind, trigger, name = rest:match("^(%S+)%s+(%S+)%s*(.*)$")
+    whereTest(kind and kind:lower() or "", trigger and trigger:lower() or "", name or "")
+  elseif word == "many" then
+    manyTest(rest)
+  elseif word == "convert" then
+    convertTest(rest)
+  elseif command == "check" then
     check()
   elseif command == "paste" then
     openWindow("Paste test: click in the box, paste (Ctrl+V or Cmd+V), then click Check pasted text.", "")
@@ -560,6 +834,10 @@ local function runCommand(command)
     timerTest()
   elseif command == "lines" then
     linesTest()
+  elseif command == "calls" then
+    callsTest()
+  elseif command == "strings" then
+    stringsTest()
   else
     help()
   end
@@ -567,8 +845,9 @@ end
 
 SLASH_BFPROBE1 = "/bfprobe"
 SlashCmdList.BFPROBE = function(input)
-  local command = strtrim(input or ""):lower()
-  local ok, err = pcall(runCommand, command)
+  local raw = strtrim(input or "")
+  local command = raw:lower()
+  local ok, err = pcall(runCommand, command, raw)
   if not ok then
     log("ERROR", "/bfprobe " .. command .. ": " .. show(err))
     say("that command hit an error: " .. show(err))
@@ -616,12 +895,23 @@ function handlers.CHAT_MSG_LOOT(text, playerName, _, _, playerName2)
 end
 
 function handlers.CHAT_MSG_SYSTEM(text)
+  -- Within 3 minutes of an invite or convert call, every system message is logged with its
+  -- delay, and whether it names the player as typed.
+  local since = sinceAttempt()
   if isSecret(text) then
-    log("CHAT_MSG_SYSTEM", "<secret>")
+    log("CHAT_MSG_SYSTEM", "<secret>" .. (since and (" " .. since .. "s after the last call") or ""))
     say("a system message (a /roll?) arrived hidden from add-ons.")
   elseif type(text) == "string" and text:find("%(%d+%-%d+%)") then
     log("CHAT_MSG_SYSTEM roll", text)
     say("read a roll: " .. text)
+  elseif type(text) == "string" and since then
+    local mentions = "no"
+    if lastTarget and (text:find(lastTarget, 1, true) or text:find((lastTarget:gsub("%s+", "-")), 1, true)) then
+      mentions = "yes"
+    end
+    log("CHAT_MSG_SYSTEM invite", ("%ss after the last call; names %s: %s; text: %s"):format(since,
+      show(lastTarget), mentions, text))
+    say(("system message %ss after the last call: %s"):format(since, text))
   end
 end
 
@@ -656,6 +946,15 @@ function handlers.START_LOOT_ROLL(rollID, rollTime, lootHandle)
 end
 
 function handlers.GROUP_ROSTER_UPDATE()
+  local since = sinceAttempt()
+  if since then
+    log("GROUP_ROSTER_UPDATE invite", ("%ss after the last call; %s"):format(since, raidState()))
+  end
+  if pendingOnEvent then
+    local action = pendingOnEvent
+    pendingOnEvent = nil
+    action()
+  end
   local size = GetNumGroupMembers()
   if isSecret(size) or size == lastGroupSize then return end
   lastGroupSize = size
@@ -669,6 +968,7 @@ end
 
 function handlers.ADDON_ACTION_BLOCKED(addonName, functionName)
   if lineAttempt then lineAttempt.blocked = true end
+  if currentCall then currentCall.blocked = true end
   log("ADDON_ACTION_BLOCKED", showArgs(addonName, functionName))
   say(("the game blocked %s from calling %s."):format(show(addonName), show(functionName)))
 end
