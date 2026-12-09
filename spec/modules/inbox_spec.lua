@@ -254,6 +254,14 @@ describe("the site's catch-up in the inbox", function()
     assert.are.same({}, wow.printed)
   end)
 
+  it("skips a catch-up whose loot council award has a roll", function()
+    local ns = wow.start({ inbox = inbox({ { snapshot = tree("raid00001"),
+      catchup = catchup("raid00001",
+        { award("site-key-0001", { method = "LOOT_COUNCIL", roll = 50 }) }) } }) })
+    assert.are.same({}, keys(ns, "raid00001"))
+    assert.is_truthy(wow.printed[1]:find("roll isn't allowed with loot council", 1, true))
+  end)
+
   it("skips a catch-up that fails its checks with one chat line, and merges the others", function()
     local cases = {
       { catchup("raid00001", {}, { formatVersion = 2 }), "formatVersion has the wrong type" },

@@ -138,6 +138,9 @@ local function clean(fields, v, where)
   if fields == AWARD and out.char == nil and out.method ~= "DISENCHANT_BANK" then
     return nil, where .. "char is missing"
   end
+  if fields == AWARD and out.method == "LOOT_COUNCIL" and out.roll ~= nil then
+    return nil, where .. "roll isn't allowed with loot council"
+  end
   return out
 end
 
