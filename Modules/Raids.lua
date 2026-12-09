@@ -234,7 +234,7 @@ function Raids.HasAwards(raidId)
 end
 
 -- The raid as one line: the event's name as the site gives it, then " · " and its day, unless the
--- name already holds that day (the site names events like "… — Sat Dec 5"), so it shows once.
+-- name already holds that day (the site names events like "... — Sat Dec 5"), so it shows once.
 local DAY_FORMATS = { "%a %b %d", "%b %d", "%d %b", "%a %d %b", "%A %B %d", "%B %d", "%d %B", "%a %B %d",
   "%d %B %Y", "%Y-%m-%d" }
 function Raids.Label(name, startsAt)

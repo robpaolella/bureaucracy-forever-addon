@@ -241,7 +241,7 @@ describe("OpText.BuildLine", function()
       }, shapes("undo", undo({ winner = NONE })))
     end)
 
-    it("corrections to and from disenchant/bank lose ' not …' first, then the name step", function()
+    it("corrections to and from disenchant/bank lose ' not ...' first, then the name step", function()
       assert.are.same({
         "Correction: " .. ITEM .. " -> disenchant/bank, not " .. string.rep("Q", 30),
         "Correction: " .. ITEM .. " -> disenchant/bank",
