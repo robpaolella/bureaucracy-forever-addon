@@ -115,6 +115,19 @@ describe("the minimap button", function()
 
   before_each(function() ns = wow.start() end)
 
+  it("draws the guild logo from the add-on's own Media folder, and that file ships", function()
+    assert.are.equal("Interface\\AddOns\\BureaucracyForever\\Media\\Logo", ns.UI.icon.texture)
+    local file = io.open("Media/Logo.tga", "rb")
+    assert.is_truthy(file)
+    local header = file:read(18)
+    file:close()
+    assert.are.equal(2, header:byte(3)) -- uncompressed true-colour
+    assert.are.equal(64, header:byte(13)) -- width 64 (low byte)
+    assert.are.equal(64, header:byte(15)) -- height 64
+    assert.are.equal(32, header:byte(17)) -- 32 bits: alpha
+  end)
+
+
   local function hover()
     ns.UI.button.scripts.OnEnter(ns.UI.button)
     return _G.GameTooltip.lines

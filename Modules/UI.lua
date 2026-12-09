@@ -1531,7 +1531,9 @@ local function buildButton()
   button:RegisterForClicks("LeftButtonUp")
   button:RegisterForDrag("LeftButton")
   local icon = button:CreateTexture(nil, "ARTWORK")
-  icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+  -- The guild logo, already round; the game gives no way to tell a missing file from a loaded one.
+  icon:SetTexture("Interface\\AddOns\\BureaucracyForever\\Media\\Logo")
+  UI.icon = icon
   icon:SetSize(20, 20)
   icon:SetPoint("CENTER")
   local ring = button:CreateTexture(nil, "OVERLAY")

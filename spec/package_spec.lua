@@ -26,10 +26,11 @@ describe("the release zip", function()
     assert.equal(dir .. "/BureaucracyForever-1.3.0.zip", zip)
   end)
 
-  it("holds one add-on folder with the .toc and exactly the files it lists", function()
+  it("holds one add-on folder with the .toc and exactly the files it lists and the Media folder", function()
     local _, files = wow.readToc()
     local expected = { ["BureaucracyForever/BureaucracyForever.toc"] = true }
     for _, file in ipairs(files) do expected["BureaucracyForever/" .. file:gsub("\\", "/")] = true end
+    for file in shell("ls Media"):gmatch("[^\n]+") do expected["BureaucracyForever/Media/" .. file] = true end
     local listing = shell("unzip -Z1 " .. zip)
     for path in listing:gmatch("[^\n]+") do
       if not path:match("/$") then
