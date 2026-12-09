@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the add-on's zip: the files the .toc lists (the placeholder inbox included) and the .toc with
+# Builds the add-on's zip: the files the .toc lists (the placeholder inbox included), the Media folder and the .toc with
 # the version stamped in, all in one BureaucracyForever folder. The version is never committed:
 # the .toc in git says 0.0.0-dev. Run from the repo root; prints the zip's path.
 # Usage: sh release/build.sh <version> <out-dir>
@@ -19,6 +19,7 @@ tr -d '\r' < "$name.toc" | grep -v '^#' | sed 's/[[:space:]]*$//' | grep . | tr 
     mkdir -p "$stage/$name/$(dirname "$file")"
     cp "$file" "$stage/$name/$file"
   done
+cp -R Media "$stage/$name/Media"
 sed "s/^## Version:.*/## Version: $version/" "$name.toc" > "$stage/$name/$name.toc"
 grep -q "^## Version: $version" "$stage/$name/$name.toc"
 
