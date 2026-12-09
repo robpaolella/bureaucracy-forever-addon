@@ -238,7 +238,7 @@ describe("Test drop (#108)", function()
     local row = m.rows[1]
     local attempt = assert(click(ns.Popup.Give, row.slot, row.item, row.winner))
     assert.is_true(attempt.announced)
-    assert.are.equal("Handing out to " .. row.winner .. "…", ns.Popup.Build().rows[1].handout.text)
+    assert.are.equal("Handing out to " .. row.winner .. "...", ns.Popup.Build().rows[1].handout.text)
     local key = attempt.awardKey
     local award = ns.Records.Get(key)
     assert.is_true(award.practice)

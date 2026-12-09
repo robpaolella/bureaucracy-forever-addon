@@ -23,7 +23,8 @@ local GOLD = { 1, 0.82, 0 }
 local PRACTICE_TAG = " · |cffffd100practice|r" -- the foot's practice mode tag (#17)
 -- Game icons for the tick and the arrows: the game's font has no such characters.
 local TICK = "Interface\\Buttons\\UI-CheckBox-Check"
-local ARROW_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
+local ARROW_DOWN = ns.ARROW_DOWN
+local DOT_ON, DOT_OFF = ns.DOT_ON, ns.DOT_OFF
 local ARROW_UP = "|TInterface\\Buttons\\Arrow-Up-Up:12:12|t"
 -- The Give to someone else list: a name (up to 12 + 12 letters and a space) in a column of its own,
 -- then the method's badge, then the Give button at the right.
@@ -756,7 +757,7 @@ local function drawRolls(row, rolls, below)
     line.background:SetColorTexture(0.04, 0.04, 0.04, 1)
     if e.tied then line.background:SetColorTexture(0.12, 0.09, 0.02, 1) end
     if e.selected then line.background:SetColorTexture(0.2, 0.15, 0.02, 1) end
-    line.dot:SetText(e.selected and "●" or "○")
+    line.dot:SetText(e.selected and DOT_ON or DOT_OFF)
     line.name:SetText(e.name)
     line.roll:SetText(e.waiting and "waiting" or tostring(e.roll))
     local color = e.selected and GOLD or (e.waiting and { 0.5, 0.5, 0.5 } or { 1, 1, 1 })
@@ -1060,7 +1061,7 @@ function PopupFrame.Refresh()
   if boss.name then
     frame.bossLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 4))
     frame.boss:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + 36, -y)
-    setButton(frame.boss, boss.name .. " ▾", boss.menu ~= nil)
+    setButton(frame.boss, boss.name .. " " .. ns.ARROW_DOWN, boss.menu ~= nil)
     frame.bossLabel:Show()
     frame.boss:Show()
     if boss.menu then drawMenu(boss, PopupFrame.Refresh) end

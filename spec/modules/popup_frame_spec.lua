@@ -1,4 +1,5 @@
 local wow = require("spec.support.wow")
+local ARROW = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 
 local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
 
@@ -99,7 +100,7 @@ describe("PopupFrame", function()
       drop({ { id = 1 }, { id = 2 }, { id = 3 } })
       assert.are.equal("Loot · Lucifron", pf.frame.title:GetText())
       assert.are.equal("3 items", pf.frame.count:GetText())
-      assert.are.equal("Lucifron ▾", pf.frame.boss.label:GetText())
+      assert.are.equal("Lucifron " .. ARROW, pf.frame.boss.label:GetText())
       local rows = shownRows()
       assert.are.equal(3, #rows)
       assert.are.same({ "HARD RESERVE", "Ashla Brightwater", "Give to Ashla Brightwater" },
@@ -109,7 +110,7 @@ describe("PopupFrame", function()
       assert.are.same({ "OPEN ROLL", "Nobody reserved it · everyone can roll", "Call open roll" },
         { rows[3].badgeText:GetText(), rows[3].beside:GetText(), rows[3].primary.label:GetText() })
       for _, row in ipairs(rows) do
-        assert.are.equal("D/B: choose ▾", row.db.label:GetText())
+        assert.are.equal("D/B: choose " .. ARROW, row.db.label:GetText())
         assert.is_true(row.primary:IsEnabled() and row.db:IsEnabled())
       end
       assert.are.equal(link(1), rows[1].title:GetText())
@@ -187,7 +188,7 @@ describe("PopupFrame", function()
       assert.is_false(shownRows()[1].primary:IsEnabled())
       pf.frame.boss.scripts.OnClick()
       pf.pickEntries()[3].scripts.OnClick()
-      assert.are.equal("Trash ▾", pf.frame.boss.label:GetText())
+      assert.are.equal("Trash " .. ARROW, pf.frame.boss.label:GetText())
       assert.is_true(shownRows()[1].primary:IsEnabled())
     end)
 
@@ -312,7 +313,7 @@ describe("PopupFrame", function()
       assert.are.same({ { slot = 1, candidate = 2 } }, wow.gives)
       assert.are.equal(1, #wow.sent)
       local row = shownRows()[1]
-      assert.are.equal("Handing out to Ashla Brightwater…", row.handout:GetText())
+      assert.are.equal("Handing out to Ashla Brightwater...", row.handout:GetText())
       assert.are.equal("Announced in raid chat. Waiting for the game to confirm (a few seconds).",
         row.handoutNote:GetText())
       -- In the design's bordered box, below the badge, holding the spinner and both lines.
@@ -346,7 +347,7 @@ describe("PopupFrame", function()
         assert.are.same({ { slot = 1, candidate = 2 } }, wow.gives)
         assert.are.equal(1, #wow.sent)
         local row = shownRows()[1]
-        assert.are.equal("Handing out to Ashla Brightwater…", row.handout:GetText())
+        assert.are.equal("Handing out to Ashla Brightwater...", row.handout:GetText())
         assert.are.equal("Announced in party chat. Waiting for the game to confirm (a few seconds).",
           row.handoutNote:GetText())
         -- In the design's bordered box, below the badge, holding the spinner and both lines.
@@ -525,7 +526,7 @@ describe("PopupFrame", function()
       assert.is_true(e1.line:IsShown() and e3.line:IsShown())
       assert.is_false(list.empty:IsShown())
       assert.are.equal("Posts one correction line: Correction: " .. link(1)
-        .. " → their name, not Ashla Brightwater.", list.hint:GetText())
+        .. " -> their name, not Ashla Brightwater.", list.hint:GetText())
       assert.is_true(row:GetHeight() >= 40 + list:GetHeight())
     end)
 
@@ -559,7 +560,7 @@ describe("PopupFrame", function()
       assert.is_true(list.hint.points[1].y < db.label.points[1].y)
       click(db.give)
       assert.are.same({ slot = 1, candidate = 4 }, wow.gives[2])
-      assert.is_truthy(wow.sent[2].text:find("→ disenchant/bank, not Ashla Brightwater <", 1, true))
+      assert.is_truthy(wow.sent[2].text:find("-> disenchant/bank, not Ashla Brightwater <", 1, true))
       local key = ns.Records.Ops("raid00001")[3].award.id
       assert.are.equal("DISENCHANT_BANK", ns.Records.Get(key).method)
       row = shownRows()[1]
@@ -592,7 +593,7 @@ describe("PopupFrame", function()
       assert.are.equal("not-confirmed", ns.Records.Get(ns.Records.Ops("raid00001")[1].id).state)
       click(row.primary)
       assert.are.equal(3, #wow.sent)
-      assert.is_truthy(wow.sent[3].text:find("^Correction: .* → Doran Vale %(open roll, 87%), not Ashla"))
+      assert.is_truthy(wow.sent[3].text:find("^Correction: .* -> Doran Vale %(open roll, 87%), not Ashla"))
       local replace = ns.Records.Ops("raid00001")[3]
       assert.are.same({ "replace", "OPEN_ROLL", 87 },
         { replace.type, replace.award.method, replace.award.roll })
@@ -761,7 +762,7 @@ describe("PopupFrame", function()
       raid()
       drop({ { id = 1 } })
       local db = shownRows()[1].db
-      assert.are.equal("D/B: choose ▾", db.label:GetText())
+      assert.are.equal("D/B: choose " .. ARROW, db.label:GetText())
       db.scripts.OnEnter(db)
       assert.are.same({ "Disenchant/bank: choose the character to give to." }, _G.GameTooltip.lines)
       click(db)
@@ -780,7 +781,7 @@ describe("PopupFrame", function()
       assert.is_false(pf.dbList:IsShown())
       assert.are.same({}, wow.gives)
       assert.are.same({}, wow.sent)
-      assert.are.equal("D/B: Doran ▾", shownRows()[1].db.label:GetText())
+      assert.are.equal("D/B: Doran " .. ARROW, shownRows()[1].db.label:GetText())
       -- Opened again, the pick is ticked.
       click(shownRows()[1].db, "RightButton")
       assert.is_true(entryNamed("Doran Vale").tick:IsShown())
@@ -811,9 +812,9 @@ describe("PopupFrame", function()
       assert.is_false(pf.dbList:IsShown())
       assert.are.same({ { slot = 1, candidate = 3 } }, wow.gives)
       assert.are.equal(1, #wow.sent)
-      assert.is_truthy(wow.sent[1].text:find("→ disenchant/bank <BF1;A;SA0001;", 1, true))
+      assert.is_truthy(wow.sent[1].text:find("-> disenchant/bank <BF1;A;SA0001;", 1, true))
       local row = shownRows()[1]
-      assert.are.equal("Handing out to Doran Vale…", row.handout:GetText())
+      assert.are.equal("Handing out to Doran Vale...", row.handout:GetText())
       assert.is_false(row.db:IsShown())
       -- The next row is one click too.
       click(shownRows()[2].db)
@@ -909,9 +910,9 @@ describe("PopupFrame", function()
       roll("Ashla Brightwater", 42)
       roll("Ashla Brightwater", 96)
       assert.are.equal("2 of 3 rolled", box.count:GetText())
-      assert.are.same({ "Mirel Stone", "87", "●" },
+      assert.are.same({ "Mirel Stone", "87", "|TInterface\\COMMON\\Indicator-Yellow:12:12|t" },
         { box.names[1].name:GetText(), box.names[1].roll:GetText(), box.names[1].dot:GetText() })
-      assert.are.same({ "Ashla Brightwater", "42", "○" },
+      assert.are.same({ "Ashla Brightwater", "42", "|TInterface\\COMMON\\Indicator-Gray:12:12|t" },
         { box.names[2].name:GetText(), box.names[2].roll:GetText(), box.names[2].dot:GetText() })
       assert.are.same({ "Doran Vale", "waiting" },
         { box.names[3].name:GetText(), box.names[3].roll:GetText() })

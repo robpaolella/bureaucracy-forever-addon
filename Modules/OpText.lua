@@ -214,10 +214,10 @@ local function humanParts(kind, data)
   local parts, label, old = {}, kind == "correction" and "Correction: " or "", nil
   if kind == "correction" then old = isText(data.oldWinner) and data.oldWinner or DE end
   local target = to and (to .. " (" .. how .. ")") or DE
-  local base = label .. link .. " → " .. target
+  local base = label .. link .. " -> " .. target
   parts[1] = old and (base .. ", not " .. old) or base
   if old then parts[#parts + 1] = base end
-  if to then parts[#parts + 1] = label .. link .. " → " .. to end
+  if to then parts[#parts + 1] = label .. link .. " -> " .. to end
   parts[#parts + 1] = label .. link
   if label ~= "" then parts[#parts + 1] = link end
   return parts
