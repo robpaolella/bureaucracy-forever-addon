@@ -513,7 +513,7 @@ local function newPicker(parent, width)
   oneLine(b.label, width - 28)
   b.arrow = newText(b, "GameFontNormal")
   b.arrow:SetPoint("RIGHT", b, "RIGHT", -6, 0)
-  b.arrow:SetText("▾")
+  b.arrow:SetText(ns.ARROW_DOWN)
   tipOn(b)
   return b
 end

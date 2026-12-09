@@ -1,4 +1,5 @@
 local wow = require("spec.support.wow")
+local ARROW = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 
 local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
 
@@ -251,7 +252,7 @@ describe("the outside hand-out question", function()
     assert.are.same({ "OPEN_ROLL", 87, "Bram Ironvein" }, { list[1].method, list[1].roll, list[1].char })
     assert.are.same({ "DISENCHANT_BANK", nil, nil }, { list[2].method, list[2].roll, list[2].char })
     assert.matches("(open roll, 87)", wow.sent[1].text, 1, true)
-    assert.matches("→ disenchant", wow.sent[2].text:lower(), 1, true)
+    assert.matches("-> disenchant", wow.sent[2].text:lower(), 1, true)
   end)
 
   it("records in the raid of the hand-out, though another raid is chosen before the answer", function()
@@ -351,13 +352,13 @@ describe("the outside hand-out question", function()
 
     it("asks for the boss with the pop-up's menu, none picked, and Record waits for one", function()
       handOutClosed()
-      assert.are.same({ button = "Choose ▾", title = "Which boss dropped this?",
+      assert.are.same({ button = "Choose " .. ARROW, title = "Which boss dropped this?",
         entries = { "   Lucifron", "   Magmadar", "   Trash" } }, view().boss)
       assert.is_false(recordEnabled())
       click(frame().boss)
       assert.is_true(frame().menu:IsShown())
       click(frame().menu.entries[2])
-      assert.are.same({ button = "Magmadar ▾", title = "Which boss dropped this?",
+      assert.are.same({ button = "Magmadar " .. ARROW, title = "Which boss dropped this?",
         entries = { "   Lucifron", "> Magmadar", "   Trash" } }, view().boss)
       assert.is_false(frame().menu:IsShown())
       assert.is_true(recordEnabled())
@@ -369,7 +370,7 @@ describe("the outside hand-out question", function()
     it("asks for the boss when the window's items point to more than one boss", function()
       drop({ 4 })
       giveFromMenu(1, "Ashla Brightwater")
-      assert.are.equal("Choose ▾", view().boss.button)
+      assert.are.equal("Choose " .. ARROW, view().boss.button)
     end)
   end)
 
@@ -473,7 +474,7 @@ describe("the outside hand-out question", function()
       wow.bossFight(true)
       assert.is_nil(view())
       wow.bossFight(false)
-      assert.are.equal("Lucifron ▾", view().boss.button)
+      assert.are.equal("Lucifron " .. ARROW, view().boss.button)
       assert.is_true(recordEnabled())
     end)
 
@@ -809,7 +810,7 @@ describe("the outside hand-out question", function()
       assert.are.same({ "Magmadar · 1 item" }, before[1])
       answer()
       assert.are.equal("boss-magma", O.Shown().boss)
-      assert.are.equal("Magmadar ▾", view().boss.button)
+      assert.are.equal("Magmadar " .. ARROW, view().boss.button)
       later()
       assert.are.same(before, lines())
     end)

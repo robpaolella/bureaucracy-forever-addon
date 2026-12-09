@@ -41,30 +41,30 @@ describe("OpText.BuildLine", function()
 
   describe("human wording and the spec's machine parts (9.7)", function()
     it("award, hard reserve", function()
-      assert.are.equal(LINK .. " → Zoé Brûlé (hard reserve) "
+      assert.are.equal(LINK .. " -> Zoé Brûlé (hard reserve) "
         .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;HR;91;Zoé Brûlé>",
         build("award", award()))
     end)
 
     it("award, soft reserve", function()
-      assert.are.equal(LINK .. " → Bo Marsh (soft reserve) "
+      assert.are.equal(LINK .. " -> Bo Marsh (soft reserve) "
         .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;SR;;Bo Marsh>",
         build("award", award({ method = "SR", roll = NONE, winner = "Bo Marsh" })))
     end)
 
     it("award, open roll with its number", function()
-      assert.are.equal(LINK .. " → Bo Marsh (open roll, 87) "
+      assert.are.equal(LINK .. " -> Bo Marsh (open roll, 87) "
         .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;OPEN_ROLL;87;Bo Marsh>",
         build("award", award({ method = "OPEN_ROLL", roll = 87, winner = "Bo Marsh" })))
     end)
 
     it("award, disenchant/bank with no winner", function()
-      assert.are.equal(LINK .. " → disenchant/bank <BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;DISENCHANT_BANK;;>",
+      assert.are.equal(LINK .. " -> disenchant/bank <BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;DISENCHANT_BANK;;>",
         build("award", award({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
     it("a practice line starts [Practice] and uses BF1P", function()
-      assert.are.equal("[Practice] " .. LINK .. " → Zoé Brûlé (hard reserve) "
+      assert.are.equal("[Practice] " .. LINK .. " -> Zoé Brûlé (hard reserve) "
         .. "<BF1P;A;SA0001;aw-9d2f6h1j;16805;ifron;HR;91;Zoé Brûlé>",
         build("award", award({ practice = true })))
     end)
@@ -81,19 +81,19 @@ describe("OpText.BuildLine", function()
     end)
 
     it("correction carries the whole new award", function()
-      assert.are.equal("Correction: " .. LINK .. " → Bo Marsh (soft reserve), not Zoé Brûlé "
+      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Zoé Brûlé "
         .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;SR;77;Bo Marsh>",
         build("correction", correction()))
     end)
 
     it("correction to disenchant/bank", function()
-      assert.are.equal("Correction: " .. LINK .. " → disenchant/bank, not Zoé Brûlé "
+      assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Zoé Brûlé "
         .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;DISENCHANT_BANK;;>",
         build("correction", correction({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
     it("correction away from disenchant/bank", function()
-      assert.are.equal("Correction: " .. LINK .. " → Bo Marsh (open roll, 50), not disenchant/bank "
+      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (open roll, 50), not disenchant/bank "
         .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;OPEN_ROLL;50;Bo Marsh>",
         build("correction", correction({ method = "OPEN_ROLL", roll = 50, oldWinner = NONE })))
     end)
@@ -104,7 +104,7 @@ describe("OpText.BuildLine", function()
 
     it("escapes ; and % in a winner's machine field but not in the human part", function()
       local line = build("award", award({ winner = "A;b%c" }))
-      assert.is_truthy(line:find("→ A;b%c (hard reserve)", 1, true))
+      assert.is_truthy(line:find("-> A;b%c (hard reserve)", 1, true))
       assert.is_truthy(line:find(";HR;91;A%3Bb%25c>", 1, true))
     end)
   end)
@@ -204,9 +204,9 @@ describe("OpText.BuildLine", function()
       -- Shapes are listed from the smallest link up, so the fullest wording comes first.
       local got = shapes("correction", correction({ oldWinner = string.rep("Q", 30) }))
       assert.are.same({
-        "Correction: " .. ITEM .. " → Bo Marsh (soft reserve), not " .. string.rep("Q", 30),
-        "Correction: " .. ITEM .. " → Bo Marsh (soft reserve)",
-        "Correction: " .. ITEM .. " → Bo Marsh",
+        "Correction: " .. ITEM .. " -> Bo Marsh (soft reserve), not " .. string.rep("Q", 30),
+        "Correction: " .. ITEM .. " -> Bo Marsh (soft reserve)",
+        "Correction: " .. ITEM .. " -> Bo Marsh",
         "Correction: " .. ITEM,
         ITEM,
       }, got)
@@ -214,8 +214,8 @@ describe("OpText.BuildLine", function()
 
     it("an award loses the parenthesis, then the name", function()
       assert.are.same({
-        ITEM .. " → Zoé Brûlé (hard reserve)",
-        ITEM .. " → Zoé Brûlé",
+        ITEM .. " -> Zoé Brûlé (hard reserve)",
+        ITEM .. " -> Zoé Brûlé",
         ITEM,
       }, shapes("award", award({ winner = "Zoé Brûlé" })))
     end)
@@ -229,7 +229,7 @@ describe("OpText.BuildLine", function()
     end)
 
     it("a disenchant/bank award loses its words at the name step", function()
-      assert.are.same({ ITEM .. " → disenchant/bank", ITEM },
+      assert.are.same({ ITEM .. " -> disenchant/bank", ITEM },
         shapes("award", award({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
@@ -241,18 +241,18 @@ describe("OpText.BuildLine", function()
       }, shapes("undo", undo({ winner = NONE })))
     end)
 
-    it("corrections to and from disenchant/bank lose ' not …' first, then the name step", function()
+    it("corrections to and from disenchant/bank lose ' not ...' first, then the name step", function()
       assert.are.same({
-        "Correction: " .. ITEM .. " → disenchant/bank, not " .. string.rep("Q", 30),
-        "Correction: " .. ITEM .. " → disenchant/bank",
+        "Correction: " .. ITEM .. " -> disenchant/bank, not " .. string.rep("Q", 30),
+        "Correction: " .. ITEM .. " -> disenchant/bank",
         "Correction: " .. ITEM,
         ITEM,
       }, shapes("correction", correction({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE,
         oldWinner = string.rep("Q", 30) })))
       assert.are.same({
-        "Correction: " .. ITEM .. " → Bo Marsh (soft reserve), not disenchant/bank",
-        "Correction: " .. ITEM .. " → Bo Marsh (soft reserve)",
-        "Correction: " .. ITEM .. " → Bo Marsh",
+        "Correction: " .. ITEM .. " -> Bo Marsh (soft reserve), not disenchant/bank",
+        "Correction: " .. ITEM .. " -> Bo Marsh (soft reserve)",
+        "Correction: " .. ITEM .. " -> Bo Marsh",
         "Correction: " .. ITEM,
         ITEM,
       }, shapes("correction", correction({ oldWinner = NONE })))

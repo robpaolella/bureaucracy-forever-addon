@@ -458,7 +458,7 @@ describe("the Awards tab's not confirmed choices", function()
     assert.are.same({ "Bo Marsh", "SOFT RESERVE", true }, { list.entries[1].name:GetText(),
       list.entries[1].method:GetText(), list.entries[1].give:IsShown() })
     assert.is_nil(list.entries[2])
-    assert.are.equal("Posts one correction line: Correction: " .. LINK .. " → their name, not Ana Vale.",
+    assert.are.equal("Posts one correction line: Correction: " .. LINK .. " -> their name, not Ana Vale.",
       list.hint:GetText())
     assert.are.same({ tab.child, 48 }, { list.points[1].relativeTo, list.points[1].x })
     click(list.back)
@@ -509,7 +509,7 @@ describe("the Awards tab's not confirmed choices", function()
       db.give:IsEnabled() })
     click(db.give)
     assert.are.same({ { slot = 1, candidate = 3 } }, wow.gives)
-    assert.is_truthy(wow.sent[#wow.sent].text:find("→ disenchant/bank, not Ana Vale <", 1, true))
+    assert.is_truthy(wow.sent[#wow.sent].text:find("-> disenchant/bank, not Ana Vale <", 1, true))
     local replaced = ns.Records.Get(key)
     assert.is_true(replaced.voided)
     assert.are.equal("DISENCHANT_BANK", ns.Records.Get(replaced.replacedBy).method)
@@ -1061,7 +1061,7 @@ describe("the Awards tab's Undo", function()
       typeInto(p.noteEdit, "Sharded by mistake")
       assert.is_true(p.post:IsEnabled())
       local line = p.preview:GetText()
-      assert.are.equal("Correction: " .. LINK .. " → disenchant/bank, not Ana Vale", line:match("^(.-) <BF"))
+      assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Ana Vale", line:match("^(.-) <BF"))
       local sent = #wow.sent
       click(p.post)
       assert.are.equal(sent + 1, #wow.sent)
@@ -1198,7 +1198,7 @@ describe("the Awards tab's Undo", function()
         -- Under Reserved it, above Anyone else.
         assert.is_true(y(p.reserved) < y(p.empty) and y(p.empty) < y(p.others))
         click(p.db)
-        assert.are.equal("Correction: " .. LINK .. " → disenchant/bank, not Ana Vale",
+        assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Ana Vale",
           p.preview:GetText():match("^(.-) <BF1;R;"))
         assert.is_true(p.post:IsEnabled())
         click(p.again)
@@ -1230,7 +1230,7 @@ describe("the Awards tab's Undo", function()
           local _, p = opened()
           click(p.holders[2])
           assert.is_true(p.holders[2].background.color[1] > 0)
-          assert.are.equal("Correction: " .. LINK .. " → Bo Marsh (soft reserve), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
           assert.is_true(p.preview:GetText():find("<BF1;R;", 1, true) ~= nil)
           assert.is_true(p.post:IsEnabled())
@@ -1243,7 +1243,7 @@ describe("the Awards tab's Undo", function()
         undone()
         local _, p = opened()
         click(p.holders[1])
-        assert.are.equal("Correction: " .. LINK .. " → Dee Fox (hard reserve), not Ana Vale",
+        assert.are.equal("Correction: " .. LINK .. " -> Dee Fox (hard reserve), not Ana Vale",
           p.preview:GetText():match("^(.-) <BF1;R;"))
       end)
 
@@ -1279,7 +1279,7 @@ describe("the Awards tab's Undo", function()
           assert.are.equal("Eli Park", p.member.label:GetText())
           assert.is_false(p.post:IsEnabled())
           typeInto(p.rollEdit, "92")
-          assert.are.equal("Correction: " .. LINK .. " → Eli Park (open roll, 92), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Eli Park (open roll, 92), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
           assert.is_true(p.post:IsEnabled())
         end)
@@ -1340,7 +1340,7 @@ describe("the Awards tab's Undo", function()
         local _, p = opened()
         click(p.db)
         assert.are.same({ "Disenchant/bank", "DISENCHANT/BANK", "", true, true }, seen(p.db))
-        assert.are.equal("Correction: " .. LINK .. " → disenchant/bank, not Ana Vale",
+        assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Ana Vale",
           p.preview:GetText():match("^(.-) <BF1;R;"))
         assert.is_true(p.post:IsEnabled())
       end)
@@ -1353,7 +1353,7 @@ describe("the Awards tab's Undo", function()
           assert.are.equal("Traded by Ana Vale", p.noteEdit:GetText())
           click(p.again)
           assert.are.equal("", p.noteEdit:GetText())
-          assert.are.equal("Correction: " .. LINK .. " → Ana Vale (hard reserve), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Ana Vale (hard reserve), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
           assert.is_true(p.post:IsEnabled())
         end)
@@ -1367,7 +1367,7 @@ describe("the Awards tab's Undo", function()
         assert.is_false(p.again:IsShown())
         assert.are.equal("", p.noteEdit:GetText())
         click(p.holders[2])
-        assert.are.equal("Correction: " .. LINK .. " → Bo Marsh (soft reserve), not disenchant/bank",
+        assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not disenchant/bank",
           p.preview:GetText():match("^(.-) <BF1;R;"))
       end)
 
@@ -1383,7 +1383,7 @@ describe("the Awards tab's Undo", function()
           local sent = #wow.sent
           click(p.post)
           assert.are.same({ text = line, channel = "RAID" }, wow.sent[sent + 1])
-          assert.is_truthy(line:find("→ Bo Marsh (soft reserve), not Ana Vale", 1, true))
+          assert.is_truthy(line:find("-> Bo Marsh (soft reserve), not Ana Vale", 1, true))
           assert.is_false(p:IsShown())
           assert.are.equal("2 awards", tab.summary:GetText())
           assert.are.same({}, needsRows(tab))
@@ -1435,7 +1435,7 @@ describe("the Awards tab's Undo", function()
           assert.are.equal("Type their roll, 1 to 100.", p.post.tip)
           typeInto(p.rollEdit, "92")
           assert.are.same(WHITE, p.rollEdit.textColor)
-          assert.are.equal("Correction: " .. LINK .. " → Eli Park (open roll, 92), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Eli Park (open roll, 92), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
           assert.is_true(p.post:IsEnabled())
           assert.is_nil(p.post.tip)
@@ -1464,7 +1464,7 @@ describe("the Awards tab's Undo", function()
           -- The choices still work, and the line shows.
           click(p.holders[2])
           assert.is_true(seen(p.holders[2])[4])
-          assert.are.equal("Correction: " .. LINK .. " → Bo Marsh (soft reserve), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
           assert.is_false(p.post:IsEnabled())
           wow.bossFight(false)
@@ -1489,7 +1489,7 @@ describe("the Awards tab's Undo", function()
         local p = tab.picker
         click(p.holders[2])
         local line = p.preview:GetText()
-        assert.are.equal("[Practice] Correction: " .. LINK .. " → Bo Marsh (soft reserve), not Ana Vale",
+        assert.are.equal("[Practice] Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Ana Vale",
           line:match("^(.-) <BF1P;R;"))
         assert.is_true(p.post:IsEnabled())
         local sent = #wow.sent
@@ -1543,7 +1543,7 @@ describe("the Awards tab's Undo", function()
           -- A scrolled-to holder can be picked.
           p.holders[1].scripts.OnMouseWheel(p.holders[1], -4)
           click(p.holders[6])
-          assert.are.equal("Correction: " .. LINK .. " → Raider 10 (soft reserve), not Ana Vale",
+          assert.are.equal("Correction: " .. LINK .. " -> Raider 10 (soft reserve), not Ana Vale",
             p.preview:GetText():match("^(.-) <BF1;R;"))
         end)
 

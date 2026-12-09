@@ -1,4 +1,5 @@
 local wow = require("spec.support.wow")
+local ARROW = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 
 local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
 
@@ -101,7 +102,7 @@ describe("Popup", function()
       assert.are.equal("Hard reserve", hr.label)
       assert.are.equal(1, hr.item)
       assert.are.equal("Ashla Brightwater", hr.text)
-      assert.are.same({ "Give to Ashla Brightwater", "D/B: choose ▾" },
+      assert.are.same({ "Give to Ashla Brightwater", "D/B: choose " .. ARROW },
         { hr.buttons[1].text, hr.buttons[2].text })
       assert.are.equal("Soft reserve", sr.label)
       assert.are.equal("Give to Doran Vale", sr.buttons[1].text)
@@ -274,7 +275,7 @@ describe("Popup", function()
         { id = "mag", name = "Magmadar", selected = false, killed = killed },
         { id = "tra", name = "Trash", selected = true } }, m.boss.menu)
       local give = m.rows[1].buttons
-      assert.are.same({ "Give to Ashla Brightwater", false, "D/B: choose ▾", false },
+      assert.are.same({ "Give to Ashla Brightwater", false, "D/B: choose " .. ARROW, false },
         { give[1].text, give[1].enabled, give[2].text, give[2].enabled })
       assert.is_true(m.rows[2].buttons[1].enabled) -- calling a roll needs no boss
     end)
@@ -391,7 +392,7 @@ describe("Popup", function()
       assert.are.same({ "announced", "lb_lucifron", 1, "Ashla Brightwater", "ashlabrightwater", "HR",
         "Masterlooter" }, { award.state, award.boss, award.item, award.char, award.user, award.method,
         award.sender })
-      assert.are.same({ { channel = "RAID", text = link(1) .. " → Ashla Brightwater (hard reserve) "
+      assert.are.same({ { channel = "RAID", text = link(1) .. " -> Ashla Brightwater (hard reserve) "
         .. "<BF1;A;SA0001;" .. attempt.awardKey .. ";1;ifron;HR;;Ashla Brightwater>" } }, wow.sent)
       assert.are.same({}, wow.blocked)
       confirm(1, "Ashla Brightwater")
@@ -405,7 +406,7 @@ describe("Popup", function()
       drop({ { id = 2 } })
       local attempt = assert(give(1))
       assert.are.equal("PARTY", wow.sent[1].channel)
-      assert.is_truthy(wow.sent[1].text:find("→ Doran Vale (soft reserve) <BF1;A;SA0001;", 1, true))
+      assert.is_truthy(wow.sent[1].text:find("-> Doran Vale (soft reserve) <BF1;A;SA0001;", 1, true))
       assert.are.equal("SR", ns.Records.Get(attempt.awardKey).method)
     end)
 
@@ -424,7 +425,7 @@ describe("Popup", function()
       drop({ { id = 1 }, { id = 2 } })
       give(1)
       local row = ns.Popup.Build().rows[1]
-      assert.are.same({ { text = "Handing out to Ashla Brightwater…", note = ANNOUNCED }, {} },
+      assert.are.same({ { text = "Handing out to Ashla Brightwater...", note = ANNOUNCED }, {} },
         { row.handout, row.buttons })
       -- Its own award, just saved, doesn't turn the row into "already received".
       assert.are.same({ "hr", "Ashla Brightwater" }, { row.mode, row.text })
@@ -580,7 +581,8 @@ describe("Popup", function()
             { name = "Mirel Stone", selected = false }, { name = "Tovin Hale", selected = false },
           } }, m.dbMenu)
         local db = m.rows[1].buttons[2]
-        assert.are.same({ "D/B: choose ▾", "db", true, "Disenchant/bank: choose the character to give to." },
+        assert.are.same({ "D/B: choose " .. ARROW, "db", true,
+          "Disenchant/bank: choose the character to give to." },
           { db.text, db.action, db.enabled, db.tooltip })
         assert.is_nil(db.pick)
       end)
@@ -608,7 +610,7 @@ describe("Popup", function()
         end
         assert.are.same({ "Doran Vale" }, ticked)
         local db = m.rows[1].buttons[2]
-        assert.are.same({ "D/B: Doran ▾", "Doran Vale", true }, { db.text, db.pick, db.enabled })
+        assert.are.same({ "D/B: Doran " .. ARROW, "Doran Vale", true }, { db.text, db.pick, db.enabled })
         assert.are.equal("Disenchant/bank: give to Doran Vale. Right-click or Shift-click to choose someone"
           .. " else.", db.tooltip)
         assert.are.same({ nil, "not in raid" }, { ns.Popup.SetDBPick("Nobody Here") })
@@ -640,11 +642,11 @@ describe("Popup", function()
           { award.state, award.boss, award.item, award.method, award.sender })
         assert.is_nil(award.char)
         assert.is_nil(award.user)
-        assert.are.same({ { channel = "RAID", text = link(1) .. " → disenchant/bank "
+        assert.are.same({ { channel = "RAID", text = link(1) .. " -> disenchant/bank "
           .. "<BF1;A;SA0001;" .. attempt.awardKey .. ";1;ifron;DISENCHANT_BANK;;>" } }, wow.sent)
         assert.is_falsy(wow.sent[1].text:find("Bram", 1, true))
         local row = ns.Popup.Build().rows[1]
-        assert.are.same({ { text = "Handing out to Bram Ironvein…", note = ANNOUNCED }, {} },
+        assert.are.same({ { text = "Handing out to Bram Ironvein...", note = ANNOUNCED }, {} },
           { row.handout, row.buttons })
         assert.are.same({ nil, "not ready" }, { giveDB(1) })
         confirm(1, "Bram Ironvein")
@@ -779,7 +781,7 @@ describe("Popup", function()
         assert.is_true(ns.Popup.SetDBPick("Doran Vale"))
         assert.is_nil(ns.db.dbPick)
         local m = ns.Popup.Build()
-        assert.are.same({ "D/B: Doran ▾", "Remembered until you close the game." },
+        assert.are.same({ "D/B: Doran " .. ARROW, "Remembered until you close the game." },
           { m.rows[1].buttons[2].text, m.dbMenu.note })
       end)
     end)
@@ -867,7 +869,7 @@ describe("Popup", function()
           end)())
           assert.is_nil(list.empty)
           assert.are.equal("Posts one correction line: Correction: " .. link(1)
-            .. " → their name, not Ashla Brightwater.", list.hint)
+            .. " -> their name, not Ashla Brightwater.", list.hint)
         end)
 
         it("says so when nobody else reserved it, and draws no open roll line", function()
@@ -1000,7 +1002,7 @@ describe("Popup", function()
         it("gives it to a reserve holder instead, correcting disenchant/bank", function()
           local key = unconfirmedDB()
           local attempt = assert(click(ns.Popup.GiveElse, key, "Ashla Brightwater"))
-          assert.is_truthy(wow.sent[2].text:find("→ Ashla Brightwater (hard reserve), not disenchant/bank <",
+          assert.is_truthy(wow.sent[2].text:find("-> Ashla Brightwater (hard reserve), not disenchant/bank <",
             1, true))
           assert.are.equal("HR", ns.Records.Get(attempt.awardKey).method)
         end)
@@ -1051,7 +1053,7 @@ describe("Popup", function()
         assert.are.same({ slot = 1, candidate = 2 }, wow.gives[2])
         assert.are.equal(1, #wow.sent)
         assert.are.equal(2, #ns.Records.Ops("raid00001"))
-        assert.are.equal("Handing out to Ashla Brightwater…", ns.Popup.Build().rows[1].handout.text)
+        assert.are.equal("Handing out to Ashla Brightwater...", ns.Popup.Build().rows[1].handout.text)
         confirm(1, "Ashla Brightwater")
         assert.are.equal("confirmed", ns.Records.Get(key).state)
       end)
@@ -1180,7 +1182,7 @@ describe("Popup", function()
           local replace = ns.Records.Ops("raid00001")[3]
           assert.are.equal("replace", replace.type)
           assert.are.same({ channel = "RAID", text = "Correction: " .. link(1)
-            .. " → Doran Vale (soft reserve), not Ashla Brightwater <BF1;R;SA0001;" .. replace.id .. ";"
+            .. " -> Doran Vale (soft reserve), not Ashla Brightwater <BF1;R;SA0001;" .. replace.id .. ";"
             .. key .. ";" .. attempt.awardKey .. ";1;ifron;SR;;Doran Vale>" }, wow.sent[2])
           assert.is_true(attempt.announced)
           confirm(1, "Doran Vale")
@@ -1281,7 +1283,7 @@ describe("Popup", function()
           assert.are.equal("replace", replace.type)
           assert.are.equal(2, #wow.sent)
           assert.are.equal("RAID", wow.sent[2].channel)
-          assert.are.equal("Correction: " .. link(1) .. " → disenchant/bank, not Ashla Brightwater"
+          assert.are.equal("Correction: " .. link(1) .. " -> disenchant/bank, not Ashla Brightwater"
             .. " <BF1;R;SA0001;" .. replace.id .. ";" .. key .. ";" .. attempt.awardKey
             .. ";1;ifron;DISENCHANT_BANK;;>",
             wow.sent[2].text)
@@ -1469,7 +1471,8 @@ describe("Popup", function()
           local ops = ns.Records.Ops("raid00001")
           assert.are.same({ 3, "replace" }, { #ops, ops[3].type })
           assert.are.equal(3, #wow.sent)
-          assert.are.equal("Correction: " .. link(1) .. " → Doran Vale (open roll, 87), not Ashla Brightwater"
+          assert.are.equal("Correction: " .. link(1) .. " -> Doran Vale (open roll, 87), not"
+            .. " Ashla Brightwater"
             .. " <BF1;R;SA0001;" .. ops[3].id .. ";" .. key .. ";" .. attempt.awardKey
             .. ";1;ifron;OPEN_ROLL;87;Doran Vale>", wow.sent[3].text)
           assert.is_true(attempt.announced)
@@ -1742,7 +1745,7 @@ describe("Popup", function()
           drop({ { id = 1 } })
           local attempt = assert(give(1))
           assert.is_true(ns.Records.Get(attempt.awardKey).practice)
-          assert.are.equal("[Practice] " .. link(1) .. " → Masterlooter (hard reserve) <BF1P;A;SA0001;"
+          assert.are.equal("[Practice] " .. link(1) .. " -> Masterlooter (hard reserve) <BF1P;A;SA0001;"
             .. attempt.awardKey .. ";1;ifron;HR;;Masterlooter>", wow.sent[1].text)
           confirm(1, "Masterlooter")
           assert.are.same({ true, true }, practiceOps())
@@ -2632,7 +2635,7 @@ describe("Pick winner (#126)", function()
       local p = pick({ kind = "holder", char = "Doran Vale" })
       local model = ns.Popup.Picker(key, p)
       assert.are.same({ enabled = true }, model.post)
-      assert.are.equal("Correction: " .. LINK .. " → Doran Vale (soft reserve), not Ashla Brightwater"
+      assert.are.equal("Correction: " .. LINK .. " -> Doran Vale (soft reserve), not Ashla Brightwater"
         .. " <BF1;R;SA0001;" .. p.id .. ";" .. key .. ";" .. p.newKey .. ";1;ifron;SR;;Doran Vale>",
         model.line)
       correct(key, p)
@@ -2725,7 +2728,7 @@ describe("Pick winner (#126)", function()
       local _, new = after(key)
       assert.are.same({ "Bram Ironvein", "OPEN_ROLL", 92, "confirmed" },
         { new.char, new.method, new.roll, new.state })
-      assert.are.equal("Correction: " .. LINK .. " → Bram Ironvein (open roll, 92), not Ashla Brightwater",
+      assert.are.equal("Correction: " .. LINK .. " -> Bram Ironvein (open roll, 92), not Ashla Brightwater",
         wow.sent[1].text:match("^(.-) <BF1;"))
     end)
 
@@ -2735,7 +2738,7 @@ describe("Pick winner (#126)", function()
       local _, new = after(key)
       assert.are.same({ "DISENCHANT_BANK", "confirmed" }, { new.method, new.state })
       assert.is_nil(new.char)
-      assert.are.equal("Correction: " .. LINK .. " → disenchant/bank, not Ashla Brightwater",
+      assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Ashla Brightwater",
         wow.sent[1].text:match("^(.-) <BF1;"))
     end)
 
@@ -2746,7 +2749,8 @@ describe("Pick winner (#126)", function()
       assert.are.same({ "Ashla Brightwater", "ashlabrightwater", "HR", "confirmed" },
         { new.char, new.user, new.method, new.state })
       assert.is_nil(new.note)
-      assert.are.equal("Correction: " .. LINK .. " → Ashla Brightwater (hard reserve), not Ashla Brightwater",
+      assert.are.equal("Correction: " .. LINK .. " -> Ashla Brightwater (hard reserve), not"
+        .. " Ashla Brightwater",
         wow.sent[1].text:match("^(.-) <BF1;"))
     end)
 

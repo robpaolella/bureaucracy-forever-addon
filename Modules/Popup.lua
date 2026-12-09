@@ -24,6 +24,12 @@ local _, ns = ...
 local Popup = {}
 ns.Popup = Popup
 
+-- Drawn marks, as game textures: the game's fonts have no arrow or dot characters (#191). Shared by
+-- the frames that load after this file.
+ns.ARROW_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
+ns.DOT_ON = "|TInterface\\COMMON\\Indicator-Yellow:12:12|t"
+ns.DOT_OFF = "|TInterface\\COMMON\\Indicator-Gray:12:12|t"
+
 local MAX_CANDIDATES = 40
 local REASONS = {
   ["cannot receive"] = "the game won't let them receive this item (usually: not nearby when the boss died)",
@@ -498,7 +504,8 @@ local function addButtons(row, boss, locked, result)
   end
   if locked then primary.enabled, primary.tooltip = false, FIGHT_TOOLTIP end
   local pick = Popup.DBPick()
-  local db = { text = "D/B: " .. (pick and pick:match("^%S+") or "choose") .. " ▾", action = "db",
+  local db = { text = "D/B: " .. (pick and pick:match("^%S+") or "choose") .. " " .. ns.ARROW_DOWN,
+    action = "db",
     pick = pick, enabled = boss.resolved and not locked }
   if locked then
     db.tooltip = FIGHT_TOOLTIP
@@ -631,7 +638,7 @@ function Popup.Build()
       end
     end
     if handout then
-      row.handout = { text = "Handing out to " .. handout.winner .. "…",
+      row.handout = { text = "Handing out to " .. handout.winner .. "...",
         note = (handout.announced and ANNOUNCED or NOT_ANNOUNCED):format(handout.postedIn
           or Popup.ChatName()) }
     end
@@ -1431,7 +1438,7 @@ function Popup.Choices(key)
     end
   end
   list.refusal = refusals[key]
-  list.hint = "Posts one correction line: Correction: " .. link .. " → their name, not "
+  list.hint = "Posts one correction line: Correction: " .. link .. " -> their name, not "
     .. (award.char or "disenchant/bank") .. "."
   return { key = key, refusal = refusals[key], list = list,
     buttons = {

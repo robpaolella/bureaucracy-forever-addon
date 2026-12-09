@@ -196,7 +196,7 @@ local function draw()
     y = y + 6
     place(frame.bossLabel, y + 4, 40)
     place(frame.boss, y, 84)
-    frame.boss.label:SetText((bossName(shown.boss) or "Choose") .. " ▾")
+    frame.boss.label:SetText((bossName(shown.boss) or "Choose") .. " " .. ns.ARROW_DOWN)
     drawMenu()
     y = y + 30
   end

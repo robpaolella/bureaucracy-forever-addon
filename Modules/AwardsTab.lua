@@ -39,7 +39,7 @@ local GOLD_SMALL = "|cffffd100%s|r"
 local NOTE_LABEL = GOLD_SMALL:format("Note for the guild site") .. " "
   .. GREY:format("(optional, never posted in chat)")
 local BADGE_DB = { 0.5, 0.3, 0.7 }
-local ARROW_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
+local ARROW_DOWN = ns.ARROW_DOWN
 local ARROW_UP = "|TInterface\\Buttons\\Arrow-Up-Up:12:12|t"
 
 local tab = {} -- the tab's pieces
