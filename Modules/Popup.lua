@@ -1186,7 +1186,10 @@ function Popup.GiveElse(key, char)
   if not pick.available then return nil, pick.reason end
   local index = candidateIndex(slot, char)
   if not index then return nil, "not a candidate" end
-  return replaceWith(key, award, slot, index, { char = pick.char, user = pick.user, method = pick.method },
+  -- A loot council award re-given stays Loot council: the officers still chose the winner.
+  local council = award.method == "LOOT_COUNCIL"
+  return replaceWith(key, award, slot, index, { char = pick.char, user = not council and pick.user or nil,
+    method = council and "LOOT_COUNCIL" or pick.method },
     " is being handed to " .. pick.char .. " instead of " .. (award.char or "disenchant/bank"))
 end
 
@@ -1338,6 +1341,7 @@ local function pickedAward(key, award, pick)
     if not holder then return nil, "not a contender" end
     if not holder.available then return nil, "not in raid" end
     new.char, new.user, new.method = holder.char, holder.user, holder.method
+    if award.method == "LOOT_COUNCIL" then new.user, new.method = nil, "LOOT_COUNCIL" end
   elseif pick.kind == "roll" then
     if not pick.member then return nil, "member" end
     local inRaid

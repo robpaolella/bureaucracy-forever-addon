@@ -1019,6 +1019,42 @@ describe("Popup", function()
         end)
       end)
 
+      describe("a Loot council award (#193)", function()
+        local RESERVES = { [1] = { holder("Ashla Brightwater", "HR"), holder("Doran Vale", "SR") } }
+
+        -- Gives item 1 to Bram Ironvein as Loot council and lets the wait run out. Returns the key.
+        local function unconfirmedCouncil()
+          raid({ reserves = RESERVES })
+          drop({ { id = 1 } })
+          local attempt
+          wow.click(function() attempt = assert(ns.Popup.GiveCouncil(1, 1, "Bram Ironvein")) end)
+          wow.advance(ns.Tracking.confirmWait)
+          assert.are.equal("not-confirmed", ns.Records.Get(attempt.awardKey).state)
+          return attempt.awardKey
+        end
+
+        it("tries again to the same character, keeping the one award", function()
+          local key = unconfirmedCouncil()
+          local attempt = assert(click(ns.Popup.TryAgain, key))
+          assert.are.equal("Bram Ironvein", attempt.winner)
+          assert.are.equal(1, #wow.sent)
+          confirm(1, "Bram Ironvein")
+          assert.are.same({ "confirmed", "LOOT_COUNCIL" },
+            { ns.Records.Get(key).state, ns.Records.Get(key).method })
+        end)
+
+        it("gives it to a reserve holder instead, and the replacement stays Loot council", function()
+          local key = unconfirmedCouncil()
+          local attempt = assert(click(ns.Popup.GiveElse, key, "Ashla Brightwater"))
+          assert.is_truthy(wow.sent[2].text:find("-> Ashla Brightwater (loot council), not Bram Ironvein <",
+            1, true))
+          local new = ns.Records.Get(attempt.awardKey)
+          assert.are.same({ "LOOT_COUNCIL", "Ashla Brightwater" }, { new.method, new.char })
+          assert.is_nil(new.user)
+          assert.is_nil(new.roll)
+        end)
+      end)
+
       describe("a Disenchant/bank award (#39)", function()
         -- Gives item 1 to the D/B pick and lets the wait run out. Returns the award key.
         local function unconfirmedDB(fields)
@@ -2718,6 +2754,14 @@ describe("Pick winner (#126)", function()
         model.line)
       correct(key, p)
       assert.are.same({ text = model.line, channel = "RAID" }, wow.sent[#wow.sent])
+    end)
+
+    it("keeps Loot council when a loot council award goes to a reserve holder", function()
+      local key = undone({ method = "LOOT_COUNCIL", user = false })
+      local p = pick({ kind = "holder", char = "Doran Vale" })
+      assert.are.equal("Correction: " .. LINK .. " -> Doran Vale (loot council), not Ashla Brightwater"
+        .. " <BF1;R;SA0001;" .. p.id .. ";" .. key .. ";" .. p.newKey .. ";1;ifron;LOOT_COUNCIL;;Doran Vale>",
+        ns.Popup.Picker(key, p).line)
     end)
 
     it("says nobody else reserved it, and gives a disenchant/bank award no previous-winner choice", function()
