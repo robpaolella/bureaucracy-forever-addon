@@ -1120,7 +1120,9 @@ otherHolders = function(key, award, atCorpse)
   for _, kind in ipairs({ "HR", "SR" }) do
     local same = {}
     for _, h in ipairs(holders) do
-      if h.kind == kind and h.user ~= award.user then same[#same + 1] = h end
+      -- A loot council award has no user: its winner is left out by character.
+      local winner = h.user == award.user or (award.user == nil and h.char == award.char)
+      if h.kind == kind and not winner then same[#same + 1] = h end
     end
     local resolved = ns.Rules.Resolve({ item = award.item, reserves = { [award.item] = same },
       awards = awards, roster = made and made.roster or Popup.Roster(), candidates = cands })
