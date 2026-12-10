@@ -3,8 +3,10 @@
 -- optional. A notice raised during a boss fight waits and shows when the fight ends, so it never
 -- covers the loot pop-up. The update notice (#109) is raised when a loaded snapshot's `addon`
 -- record names a newer version; the handover notice (#110) uses the same window. Its decisions are
--- functions that return data and draw nothing: Notice.View(view) (the view to draw, with a Close
--- button when it has none) and Notice.State() ({ showing = key, held = key }, nil for none).
+-- functions that return data and draw nothing: Notice.View(key) (the view to draw for the notice
+-- showing or held under that key, with a Close button when it has none; nil for any other key),
+-- Notice.Drawable(view) (the same for a raised view) and Notice.State() ({ showing = key, held = key },
+-- nil for none).
 local _, ns = ...
 
 local Notice = {}
@@ -27,11 +29,18 @@ local function hide()
 end
 
 -- The view to draw: as raised, with a Close button when it has no buttons.
-function Notice.View(view)
+function Notice.Drawable(view)
   local drawn = {}
   for k, v in pairs(view) do drawn[k] = v end
   drawn.buttons = view.buttons or { { label = "Close" } }
   return drawn
+end
+
+-- The view to draw for the notice showing or held under key.
+function Notice.View(key)
+  for _, notice in ipairs({ shown or false, pending or false }) do
+    if notice and notice.key == key then return Notice.Drawable(notice.view) end
+  end
 end
 
 -- Which notice is on screen and which is held (for a fight or the window), by key.
@@ -40,7 +49,7 @@ function Notice.State()
 end
 
 local function draw()
-  local view = Notice.View(shown.view)
+  local view = Notice.Drawable(shown.view)
   for _, b in ipairs(frame.buttons) do b:Hide() end
   local y = 18
   frame.icon:Hide()

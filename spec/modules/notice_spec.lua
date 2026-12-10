@@ -351,7 +351,7 @@ describe("the notice's decisions as data (no frames read)", function()
 
   it("adds a Close button to a view with no buttons, leaving the raised view alone", function()
     local raised = { lead = "Hello" }
-    local view = N.View(raised)
+    local view = N.Drawable(raised)
     assert.are.same({ { label = "Close" } }, view.buttons)
     assert.are.equal("Hello", view.lead)
     assert.is_nil(raised.buttons)
@@ -359,7 +359,7 @@ describe("the notice's decisions as data (no frames read)", function()
 
   it("keeps the buttons a view has", function()
     local buttons = { { label = "OK" } }
-    assert.are.equal(buttons, N.View({ lead = "x", buttons = buttons }).buttons)
+    assert.are.equal(buttons, N.Drawable({ lead = "x", buttons = buttons }).buttons)
   end)
 
   it("says which notice is showing and which is held", function()
@@ -381,12 +381,22 @@ describe("the notice's decisions as data (no frames read)", function()
     assert.are.equal("second", N.Pending().view.lead)
   end)
 
+  it("gives the view to draw for the showing or held key, and nothing for another", function()
+    N.Raise("a", { lead = "A" })
+    wow.bossFight(true)
+    N.Raise("b", { lead = "B", buttons = { { label = "OK" } } })
+    assert.are.same({ { label = "Close" } }, N.View("a").buttons)
+    assert.are.equal("B", N.View("b").lead)
+    assert.are.same({ { label = "OK" } }, N.View("b").buttons)
+    assert.is_nil(N.View("c"))
+  end)
+
   it("builds the update notice as a view with the link and no buttons", function()
     N.CheckUpdate({ version = "9.0.0", url = "https://example.invalid/a" })
     local shown = N.Shown()
     assert.are.equal("update", shown.key)
     assert.are.equal("https://example.invalid/a", shown.view.link)
-    assert.are.same({ { label = "Close" } }, N.View(shown.view).buttons)
+    assert.are.same({ { label = "Close" } }, N.View("update").buttons)
   end)
 
   it("builds the handover notice with its two buttons", function()
