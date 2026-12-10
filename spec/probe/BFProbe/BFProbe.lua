@@ -1,6 +1,8 @@
 -- luacheck: ignore
--- BF Probe v6: a throwaway test add-on, posted on issues #3, #33 and #196, not part of the add-on.
--- It is kept here only so its tests can run it. It is not in the .toc and not in the release zip.
+-- BF Probe v7: a throwaway test add-on, posted on issues #3, #33, #196 and #206, not part of the add-on.
+-- It is kept here as a folder (BFProbe.toc, this file, Look.lua and Media) so its tests can run it and
+-- Robert can copy it into Interface\AddOns. It is not in the add-on's .toc and not in the release zip.
+-- v7 adds the look test (Look.lua): /bfprobe look.
 -- BF Probe: a one-off test of what WoW Forever lets a loot add-on see and do.
 -- It writes what it sees to BFProbeDB, which the game saves on logout or /reload.
 -- It acts only when asked: a test line in chat, a hidden ping, a master loot hand-out, or the
@@ -10,7 +12,8 @@
 -- At each login or /reload it also reports what BFProbeInbox.lua says.
 -- Delete the BFProbe folder when the tests are done.
 
-local ADDON_NAME = ...
+local ADDON_NAME, ns = ...
+ns = ns or {}
 local PREFIX = "BFProbe"
 local MAX_LOG = 500
 -- The paste test text in issue #3 of bureaucracy-forever-addon.
@@ -802,6 +805,7 @@ local function help()
   say("/bfprobe where invite|convert click|timer|event [name] - invite or convert from a click, a timer or an event")
   say("/bfprobe many click|timer <name>, <name>, <name> - several invites")
   say("/bfprobe convert [party|global] [name] - convert to a raid, then invite the name right after")
+  say("/bfprobe look [panel number] - the look test: fonts, images and the window (v7)")
 end
 
 local function runCommand(command, raw)
@@ -817,6 +821,8 @@ local function runCommand(command, raw)
     manyTest(rest)
   elseif word == "convert" then
     convertTest(rest)
+  elseif word == "look" then
+    if ns.Look then ns.Look.Open(rest) else say("Look.lua didn't load. Is it in the BFProbe folder?") end
   elseif command == "check" then
     check()
   elseif command == "paste" then
@@ -842,6 +848,9 @@ local function runCommand(command, raw)
     help()
   end
 end
+
+-- What Look.lua uses.
+ns.log, ns.say, ns.show = log, say, show
 
 SLASH_BFPROBE1 = "/bfprobe"
 SlashCmdList.BFPROBE = function(input)
