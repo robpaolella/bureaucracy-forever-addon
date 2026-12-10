@@ -7,4 +7,5 @@
 
 BFProbe.lua
 Look.lua
+Panels.lua
 BFProbeInbox.lua

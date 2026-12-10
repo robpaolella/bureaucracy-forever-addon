@@ -3,7 +3,7 @@
 -- It shows, in WoW Forever itself, which drawing pieces the redesigned add-on can use. Robert takes
 -- screenshots; the probe logs what it can measure. A step that errors is logged with its error,
 -- never raised; a call the game lacks is logged as missing. Part one: 1 fonts, 2 images, 7 window.
--- The other panels (3, 4, 5, 6, 8, 9) are added with Look.AddPanel from other files.
+-- The other panels (3, 4, 5, 6, 8, 9) are in Panels.lua, added with Look.AddPanel.
 local ADDON_NAME, ns = ...
 ns = ns or {}
 local Look = {}
@@ -89,6 +89,8 @@ local function text(parent, size, r, g, b)
   Look.call("text", fs, "SetJustifyH", "LEFT")
   return fs
 end
+
+Look.text, Look.MEDIA, Look.WIDTH = text, MEDIA, WIDTH
 
 -- Panel 1: fonts -------------------------------------------------------------------------------
 
@@ -384,11 +386,12 @@ local function buildWindow()
   frame.buttons = {}
   for _, panel in ipairs(panels) do
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    b:SetSize(110, 22)
+    local w = math.floor((WIDTH - 24) / #panels) - 2
+    b:SetSize(w, 22)
     b:SetText(("%d %s"):format(panel.number, panel.name))
     b:SetPoint("TOPLEFT", x, -30)
     b:SetScript("OnClick", function() showPanel(panel.number) end)
-    x = x + 114
+    x = x + w + 2
   end
 
   frame.heading = text(frame, 14)

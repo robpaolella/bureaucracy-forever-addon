@@ -34,3 +34,6 @@ magick "$site/public/brand/mark.png" -resize 128x128 -background none -gravity c
 # A white rounded square (radius 12 of 64) for the nine-piece test.
 magick -size 64x64 xc:none -fill white -draw "roundrectangle 0,0 63,63 12,12" \
   -alpha on -compress none "TGA:$out/RoundedSquare.tga"
+# A white circle (the mask for the round item icon, panel 3).
+magick -size 64x64 xc:none -fill white -draw "circle 31.5,31.5 31.5,0" \
+  -alpha on -compress none "TGA:$out/Circle.tga"
