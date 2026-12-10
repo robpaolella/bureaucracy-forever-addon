@@ -72,6 +72,24 @@ function Look.call(step, object, method, ...)
   return Look.try(step .. " " .. method, object[method], object, ...)
 end
 
+-- Calls a game function by its global path ("Settings.OpenToCategory"); one the game lacks is
+-- logged as missing once, not as an error.
+function Look.callGlobal(step, path, ...)
+  local value = _G
+  for part in path:gmatch("[^.]+") do
+    value = type(value) == "table" and value[part] or nil
+  end
+  if type(value) ~= "function" then
+    local key = step .. path
+    if not reportedMissing[key] then
+      reportedMissing[key] = true
+      log("LOOK_MISSING", step .. ": " .. path .. " is missing on this client")
+    end
+    return false
+  end
+  return Look.try(step .. " " .. path, value, ...)
+end
+
 function Look.AddPanel(number, name, tests, build)
   panels[#panels + 1] = { number = number, name = name, tests = tests, build = build }
   table.sort(panels, function(a, b) return a.number < b.number end)
@@ -249,13 +267,7 @@ local function buildImages(content)
       show(effective), show(type(effective) == "number" and type(high) == "number" and high * effective or nil))
     x = x + 150
   end
-  local width, screenHeight
-  if GetPhysicalScreenSize then
-    local _
-    _, width, screenHeight = Look.try("lines GetPhysicalScreenSize", GetPhysicalScreenSize)
-  else
-    log("LOOK_MISSING", "lines: GetPhysicalScreenSize is missing on this client")
-  end
+  local _, width, screenHeight = Look.callGlobal("lines", "GetPhysicalScreenSize")
   log("LOOK_LINES", table.concat(measured, "; ") .. "; UIParent scale " ..
     show(UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or nil) .. "; screen " ..
     show(width) .. "x" .. show(screenHeight))

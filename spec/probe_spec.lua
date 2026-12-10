@@ -638,9 +638,9 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.matches("OpenToCategory from code called", logged())
     end)
 
-    it("logs the settings calls as errors when the game lacks the Settings API", function()
+    it("logs the settings calls as missing when the game lacks the Settings API", function()
       wow.slash("/bfprobe look 5")
-      assert.matches("LOOK_ERROR ; settings RegisterCanvasLayoutCategory", logged())
+      assert.matches("LOOK_MISSING ; settings: Settings.RegisterCanvasLayoutCategory is missing", logged())
       assert.matches("RegisterCanvasLayoutCategory FAILED", logged())
     end)
 
@@ -673,26 +673,43 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.same({ 1, 100 }, rolled)
       assert.matches("click 1: RandomRoll%(1, 100%) call ok true", logged())
       wow.advance(1)
-      wow.fire("CHAT_MSG_SYSTEM", "Konvett rolls 57 (1-100)")
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 57 (1-100)")
       assert.matches("LOOK_ROLL ; arrived: roll line, .-rolls 57 %(1%-100%)", logged())
     end)
 
-    it("logs a blocked roll, and a roll line that arrives hidden", function()
+    it("logs a blocked roll, and doesn't take a later roll line for its result", function()
       _G.RandomRoll = function() end
       wow.slash("/bfprobe look 8")
       find("Button", "Roll 1-100").scripts.OnClick()
       wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "RandomRoll")
       assert.matches("LOOK_ROLL ; blocked: ADDON_ACTION_BLOCKED BFProbe RandomRoll", logged())
-      _G.issecretvalue = function() return true end
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+    end)
+
+    it("ignores another player's roll line", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("CHAT_MSG_SYSTEM", "Bob rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
+    it("logs a roll line that arrives hidden", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
       wow.fire("CHAT_MSG_SYSTEM", setmetatable({}, { __index = function() error("secret") end }))
-      _G.issecretvalue = nil
       assert.matches("LOOK_ROLL ; arrived hidden", logged())
     end)
 
     it("logs a roll call that is missing or errors, never raised", function()
       wow.slash("/bfprobe look 8")
       find("Button", "Roll 1-100").scripts.OnClick()
-      assert.matches("call ok false RandomRoll is missing", logged())
+      assert.matches("LOOK_MISSING ; roll: RandomRoll is missing", logged())
+      assert.matches("call ok false", logged())
       _G.RandomRoll = function() error("protected") end
       find("Button", "Roll 1-100").scripts.OnClick()
       assert.matches("call ok false .-protected", logged())
@@ -708,6 +725,17 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.matches("LOOK_WORN ; 2 of 17 slots have a link; equip location fits the slot for 2 of 2", entries)
       assert.matches("1 Head: !cff!Hitem:1:!h%[Thing%]!h!r equip INVTYPE_HEAD", entries)
       assert.matches("5 Chest: empty", entries)
+    end)
+
+    it("logs the calls the panels use as missing, once each, when the game lacks them", function()
+      wow.slash("/bfprobe look")
+      for _, call in ipairs({ "C_Item.GetItemInfoInstant", "GetInventoryItemLink", "CreateScrollBoxListLinearView",
+        "C_ClassColor.GetClassColor", "RandomRoll", "Settings.RegisterCanvasLayoutCategory" }) do
+        local _, count = logged():gsub(call:gsub("%.", "%%.") .. " is missing", "")
+        assert.is_true(count <= 1, call)
+      end
+      assert.matches("worn: GetInventoryItemLink is missing", logged())
+      assert.matches("icons: C_Item.GetItemInfoInstant is missing", logged())
     end)
 
     it("logs the worn call erroring, never raised", function()

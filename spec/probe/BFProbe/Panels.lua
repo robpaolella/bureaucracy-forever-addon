@@ -10,7 +10,7 @@ if not Look then return end
 
 local MEDIA = Look.MEDIA
 local text = Look.text
-local call, try = Look.call, Look.try
+local call, try, callGlobal = Look.call, Look.try, Look.callGlobal
 local WIDTH = Look.WIDTH
 
 local function log(event, detail)
@@ -30,11 +30,7 @@ local function heading(content, y, label)
 end
 
 local function colour(r, g, b, a)
-  if not CreateColor then
-    log("LOOK_MISSING", "colour: CreateColor is missing on this client")
-    return nil
-  end
-  local ok, c = try("CreateColor", CreateColor, r, g, b, a or 1)
+  local ok, c = callGlobal("colour", "CreateColor", r, g, b, a or 1)
   return ok and c or nil
 end
 
@@ -130,7 +126,7 @@ local function buildLists(content)
     box:SetPoint("BOTTOMRIGHT", -16, 0)
     bar:SetPoint("TOPRIGHT", 0, 0)
     bar:SetPoint("BOTTOMRIGHT", 0, 0)
-    local okView, view = try("lists view", function() return CreateScrollBoxListLinearView() end)
+    local okView, view = callGlobal("lists", "CreateScrollBoxListLinearView")
     step("CreateScrollBoxListLinearView", okView and view)
     if okView and view then
       call("lists view", view, "SetElementInitializer", "Button", function(row, data)
@@ -142,13 +138,15 @@ local function buildLists(content)
         end
         row.label:SetText(data.text)
       end)
-      local okUtil = try("lists ScrollUtil", function() ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view) end)
+      local okUtil = callGlobal("lists", "ScrollUtil.InitScrollBoxListWithScrollBar", box, bar, view)
       step("ScrollUtil.InitScrollBoxListWithScrollBar", okUtil)
-      local okData, provider = try("lists data", function()
-        local p = CreateDataProvider()
-        for i = 1, ROWS do p:Insert({ text = ("Row %d of %d"):format(i, ROWS) }) end
-        return p
-      end)
+      local okData, provider = callGlobal("lists", "CreateDataProvider")
+      if okData and provider then
+        local filled = try("lists data", function()
+          for i = 1, ROWS do provider:Insert({ text = ("Row %d of %d"):format(i, ROWS) }) end
+        end)
+        okData = filled
+      end
       step("CreateDataProvider (" .. ROWS .. " rows)", okData and provider)
       if okData and provider then
         step("SetDataProvider", call("lists data", box, "SetDataProvider", provider))
@@ -187,13 +185,11 @@ local function buildSettings(content)
     local fs = text(canvas, 16)
     fs:SetPoint("TOPLEFT", 16, -16)
     fs:SetText("BF Probe settings page: it opened from Options.")
-    local ok, category = try("settings RegisterCanvasLayoutCategory", function()
-      return Settings.RegisterCanvasLayoutCategory(canvas, "BF Probe")
-    end)
+    local ok, category = callGlobal("settings", "Settings.RegisterCanvasLayoutCategory", canvas, "BF Probe")
     result[#result + 1] = "RegisterCanvasLayoutCategory " .. (ok and "ok" or "FAILED")
     if ok and category then
       result[#result + 1] = "RegisterAddOnCategory " ..
-        (try("settings RegisterAddOnCategory", function() Settings.RegisterAddOnCategory(category) end) and "ok" or "FAILED")
+        (callGlobal("settings", "Settings.RegisterAddOnCategory", category) and "ok" or "FAILED")
       settingsCategory = category
     end
   else
@@ -206,10 +202,9 @@ local function buildSettings(content)
   open:SetText("Open the page from code")
   open:SetPoint("TOPLEFT", 4, y - 40)
   open:SetScript("OnClick", function()
-    local ok = try("settings OpenToCategory", function()
-      local id = settingsCategory.GetID and settingsCategory:GetID() or settingsCategory
-      Settings.OpenToCategory(id)
-    end)
+    local id = settingsCategory
+    if type(id) == "table" and id.GetID then id = id:GetID() end
+    local ok = settingsCategory and callGlobal("settings", "Settings.OpenToCategory", id)
     log("LOOK_SETTINGS", "OpenToCategory from code " .. (ok and "called" or "FAILED"))
   end)
   content:SetHeight(160)
@@ -261,14 +256,9 @@ local function buildIcons(content)
   local items = {}
   x = 4
   for _, id in ipairs(ITEMS) do
-    local ok, _, _, _, equip, iconId = try("icons GetItemInfoInstant", function()
-      return C_Item.GetItemInfoInstant(id)
-    end)
-    local quality
-    if C_Item and C_Item.GetItemQualityByID then
-      local qok, q = pcall(C_Item.GetItemQualityByID, id)
-      quality = qok and q or nil
-    end
+    local ok, _, _, _, equip, iconId = callGlobal("icons", "C_Item.GetItemInfoInstant", id)
+    local qok, quality = callGlobal("icons", "C_Item.GetItemQualityByID", id)
+    if not qok then quality = nil end
     local t = content:CreateTexture(nil, "ARTWORK")
     t:SetSize(32, 32)
     t:SetPoint("TOPLEFT", x, y)
@@ -276,8 +266,8 @@ local function buildIcons(content)
     local label = text(content, 11)
     label:SetPoint("TOPLEFT", x, y - 36)
     local r, g, b = 1, 1, 1
-    if quality and C_Item and C_Item.GetItemQualityColor then
-      local cok, cr, cg, cb = pcall(C_Item.GetItemQualityColor, quality)
+    if quality then
+      local cok, cr, cg, cb = callGlobal("icons", "C_Item.GetItemQualityColor", quality)
       if cok and cr then r, g, b = cr, cg, cb end
     end
     label:SetTextColor(r, g, b)
@@ -293,10 +283,8 @@ local function buildIcons(content)
   local qualities = {}
   for q = 0, 5 do
     local r, g, b
-    if C_Item and C_Item.GetItemQualityColor then
-      local ok, cr, cg, cb = pcall(C_Item.GetItemQualityColor, q)
-      if ok then r, g, b = cr, cg, cb end
-    end
+    local ok, cr, cg, cb = callGlobal("quality", "C_Item.GetItemQualityColor", q)
+    if ok then r, g, b = cr, cg, cb end
     local source = "C_Item"
     if not r and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q] then
       r, g, b, source = ITEM_QUALITY_COLORS[q].r, ITEM_QUALITY_COLORS[q].g, ITEM_QUALITY_COLORS[q].b, "ITEM_QUALITY_COLORS"
@@ -317,10 +305,8 @@ local function buildIcons(content)
   local line = 0
   for i, class in ipairs(CLASSES) do
     local c, source
-    if C_ClassColor and C_ClassColor.GetClassColor then
-      local ok, color = pcall(C_ClassColor.GetClassColor, class)
-      if ok and color then c, source = color, "C_ClassColor" end
-    end
+    local ok, color = callGlobal("class colours", "C_ClassColor.GetClassColor", class)
+    if ok and color then c, source = color, "C_ClassColor" end
     if not c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class] then
       c, source = RAID_CLASS_COLORS[class], "RAID_CLASS_COLORS"
     end
@@ -367,14 +353,10 @@ local function buildRoll(content)
   button:SetScript("OnClick", function()
     rollState.calls = rollState.calls + 1
     rollState.clickedAt = GetTime and GetTime() or 0
-    local ok, err
-    if RandomRoll then
-      ok, err = pcall(RandomRoll, 1, 100)
-    else
-      ok, err = false, "RandomRoll is missing on this client"
-    end
-    log("LOOK_ROLL", ("click %d: RandomRoll(1, 100) call ok %s %s"):format(rollState.calls, show(ok),
-      ok and "" or show(err)))
+    rollState.waiting = true
+    local ok = callGlobal("roll", "RandomRoll", 1, 100)
+    log("LOOK_ROLL", ("click %d: RandomRoll(1, 100) call ok %s"):format(rollState.calls, show(ok)))
+    if not ok then rollState.waiting = false end
     status:SetText(("click %d: called (ok %s); waiting for the roll line..."):format(rollState.calls, show(ok)))
   end)
   if not rollWatcher then
@@ -383,20 +365,27 @@ local function buildRoll(content)
       try("roll register " .. event, rollWatcher.RegisterEvent, rollWatcher, event)
     end
     rollWatcher:SetScript("OnEvent", function(_, event, ...)
-      if not rollState.clickedAt then return end
+      if not rollState.waiting then return end
       local since = (GetTime and GetTime() or 0) - rollState.clickedAt
       if event == "ADDON_ACTION_BLOCKED" then
         local addon, fn = ...
+        rollState.waiting = false
         log("LOOK_ROLL", ("blocked: ADDON_ACTION_BLOCKED %s %s, %.1fs after the click"):format(show(addon), show(fn), since))
         if rollState.status then rollState.status:SetText("BLOCKED: " .. show(fn)) end
         return
       end
       local message = ...
-      local ok, isRoll = pcall(function() return message:find("%d+ %(%d+%-%d+%)") ~= nil end)
+      -- Only the player's own roll counts, not another player's line.
+      local ok, isRoll = pcall(function()
+        local name = UnitName and UnitName("player")
+        return message:find("%d+ %(1%-100%)") ~= nil and (not name or message:find(name, 1, true) ~= nil)
+      end)
       if ok and isRoll then
+        rollState.waiting = false
         log("LOOK_ROLL", ("arrived: roll line, %.1fs after the click: %s"):format(since, show(message)))
         if rollState.status then rollState.status:SetText("arrived: " .. show(message)) end
       elseif not ok then
+        rollState.waiting = false
         -- A hidden (secret) message can't be read, but that it arrived is the answer.
         log("LOOK_ROLL", ("arrived hidden: system message %.1fs after the click: %s"):format(since, show(message)))
         if rollState.status then rollState.status:SetText("arrived hidden (secret)") end
@@ -425,10 +414,10 @@ local function buildWorn(content)
   local entries = {}
   for _, slot in ipairs(SLOTS) do
     local id, label = slot[1], slot[2]
-    local okLink, link = try("worn GetInventoryItemLink", function() return GetInventoryItemLink("player", id) end)
+    local okLink, link = callGlobal("worn", "GetInventoryItemLink", "player", id)
     local equip
-    if okLink and link and C_Item and C_Item.GetItemInfoInstant then
-      local ok, _, _, _, loc = pcall(C_Item.GetItemInfoInstant, link)
+    if okLink and link then
+      local ok, _, _, _, loc = callGlobal("worn", "C_Item.GetItemInfoInstant", link)
       equip = ok and loc or nil
     end
     local line = text(content, 12)
