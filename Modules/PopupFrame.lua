@@ -16,6 +16,7 @@ local ROW_MIN, RECHECK_SECONDS = 46, 1
 local BOX_WIDTH = WIDTH - 2 * PAD - 40 -- the hand-out box, from the text column to the row's right
 local BADGE_COLORS = {
   hr = { 0.85, 0.4, 0.1 }, sr = { 0.2, 0.55, 0.85 }, open = { 0.45, 0.45, 0.45 },
+  council = { 0.45, 0.45, 0.45 },
 }
 local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 local SPINNER = "Interface\\COMMON\\StreamCircle"
@@ -35,7 +36,8 @@ local DB_SHOWN = 12 -- names the D/B list shows at once; the wheel scrolls the r
 
 local frame, menu, dbList
 local rows, entries, dbEntries = {}, {}, {} -- widgets reused from one draw to the next
-local dbRow, dbOffset = nil, 0 -- the row whose D/B list is open, and how far it is scrolled
+local dbRow, dbOffset = nil, 0 -- the row whose D/B or Council list is open, and how far it is scrolled
+local dbMode = "db" -- which button's list is open: "db" or "council"
 local generation = 0 -- bumped by every LOOT_OPENED and LOOT_CLOSED, so a stale wait does nothing
 local open = false -- the loot window is open and the pop-up belongs to it
 local elseOpen -- the award key whose Give to someone else list is open
@@ -181,12 +183,12 @@ local function build()
   end)
 end
 
--- Opens the D/B list under a row's D/B button, or closes it when it is open there already.
-local function toggleDBList(row)
-  if dbList:IsShown() and dbRow == row then
+-- Opens the D/B (or Council) list under a row's button, or closes it when it is open there already.
+local function toggleDBList(row, mode)
+  if dbList:IsShown() and dbRow == row and dbMode == mode then
     dbList:Hide()
   else
-    dbRow, dbOffset = row, 0
+    dbRow, dbOffset, dbMode = row, 0, mode
     dbList:Show()
   end
   PopupFrame.Refresh()
@@ -438,13 +440,28 @@ local function newRow()
     local button = row.data and row.data.buttons[2]
     if not (button and button.enabled) then return end
     if not button.pick or mouseButton == "RightButton" or IsShiftKeyDown() then
-      toggleDBList(row)
+      toggleDBList(row, "db")
       return
     end
     dbList:Hide()
     local ok, why = ns.Popup.GiveDB(row.data.slot, row.data.item, button.pick)
     if not ok then ns.Log("D/B for " .. row.data.link .. " refused: " .. tostring(why)) end
     PopupFrame.Refresh()
+  end)
+  row.council = newButton(row, 100, 20)
+  row.council:SetPoint("TOPRIGHT", row.db, "TOPLEFT", -4, 0)
+  if row.council.SetMotionScriptsWhileDisabled then row.council:SetMotionScriptsWhileDisabled(true) end
+  row.council:SetScript("OnEnter", function(self)
+    local tip = tipWithCut(self, row.data and row.data.buttons[3])
+    if not tip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(tip, 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  row.council:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  row.council:SetScript("OnClick", function()
+    local button = row.data and row.data.buttons[3]
+    if button and button.enabled then toggleDBList(row, "council") end
   end)
   return row
 end
@@ -914,7 +931,7 @@ local function drawRow(row, data, y)
   local height = math.max(ROW_MIN, below + 4)
   row:SetHeight(height)
   row.data = data
-  for i, button in ipairs({ row.primary, row.db }) do
+  for i, button in ipairs({ row.primary, row.db, row.council }) do
     local b = data.buttons[i]
     if b and not b.hidden then
       setButton(button, b.text, b.enabled)
@@ -963,7 +980,7 @@ local function drawDBList(list)
   local members = list.members
   dbOffset = math.max(0, math.min(dbOffset, #members - DB_SHOWN))
   dbList:ClearAllPoints()
-  dbList:SetPoint("TOPRIGHT", dbRow.db, "BOTTOMRIGHT", 0, -2)
+  dbList:SetPoint("TOPRIGHT", dbMode == "council" and dbRow.council or dbRow.db, "BOTTOMRIGHT", 0, -2)
   dbList.title:SetText(list.title)
   local y, shown = 26, math.min(DB_SHOWN, #members)
   for i = 1, shown do
@@ -987,8 +1004,15 @@ local function drawDBList(list)
     entry.background:SetColorTexture(0.08, 0.08, 0.08, 1)
     entry.member = member
     entry:SetScript("OnClick", function()
-      ns.Popup.SetDBPick(member.name)
-      dbList:Hide()
+      if dbMode == "council" then
+        local row = dbRow
+        dbList:Hide()
+        local ok, why = ns.Popup.GiveCouncil(row.data.slot, row.data.item, member.name)
+        if not ok then ns.Log("Council for " .. row.data.link .. " refused: " .. tostring(why)) end
+      else
+        ns.Popup.SetDBPick(member.name)
+        dbList:Hide()
+      end
       PopupFrame.Refresh()
     end)
     entry:Show()
@@ -1085,8 +1109,12 @@ function PopupFrame.Refresh()
   for i = #model.rows + 1, #rows do rows[i]:Hide() end
   -- The open D/B list stays only while its row still offers an enabled D/B button.
   if dbList:IsShown() then
-    local button = dbRow and dbRow:IsShown() and dbRow.data.buttons[2]
-    if button and button.enabled then drawDBList(model.dbMenu) else dbList:Hide() end
+    local button = dbRow and dbRow:IsShown() and dbRow.data.buttons[dbMode == "council" and 3 or 2]
+    if button and button.enabled then
+      drawDBList(dbMode == "council" and model.councilMenu or model.dbMenu)
+    else
+      dbList:Hide()
+    end
   end
   frame.foot:ClearAllPoints()
   frame.foot:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)

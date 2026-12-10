@@ -291,12 +291,16 @@ end
 local awardFields = record({
   { "key", str }, { "boss", str }, { "item", integer }, { "char", str, true },
   { "user", str, true },
-  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK") },
+  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK",
+    "LOOT_COUNCIL") },
   { "roll", function(v) return integer(v) and v >= 1 and v <= 100 end, true }, { "voided", boolean },
 })
 local function award(v, where)
   local out = awardFields(v, where)
   if out.char == nil and out.method ~= "DISENCHANT_BANK" then bad(where .. ", char", "is missing") end
+  if out.method == "LOOT_COUNCIL" and out.roll ~= nil then
+    bad(where .. ", roll", "isn't allowed with loot council")
+  end
   return out
 end
 

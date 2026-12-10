@@ -128,7 +128,7 @@ describe("the outside hand-out question", function()
     assert.are.same({
       lead = LEAD:format(link(1), "Ashla Brightwater"),
       choices = { { true, "Hard reserve |cff808080(they hard-reserved it)|r" }, { false, "Soft reserve" },
-        { false, "Open roll, roll:" }, { false, "Disenchant/bank" } },
+        { false, "Open roll, roll:" }, { false, "Disenchant/bank" }, { false, "Loot council" } },
       roll = "", hint = "Recording it posts the award line in raid chat.",
       buttons = { { "Record and announce", true }, { "Later", true } },
     }, view())
@@ -148,8 +148,10 @@ describe("the outside hand-out question", function()
   it("pre-fills Soft reserve for a soft reserve holder", function()
     drop({ 2 })
     giveFromMenu(1, "Doran Vale")
-    assert.are.same({ { false, "Hard reserve" }, { true, "Soft reserve |cff808080(they soft-reserved it)|r" },
-      { false, "Open roll, roll:" }, { false, "Disenchant/bank" } }, view().choices)
+    assert.are.same({ { false, "Hard reserve" },
+      { true, "Soft reserve |cff808080(they soft-reserved it)|r" },
+      { false, "Open roll, roll:" }, { false, "Disenchant/bank" }, { false, "Loot council" } },
+      view().choices)
     assert.is_true(recordEnabled())
   end)
 
@@ -158,7 +160,7 @@ describe("the outside hand-out question", function()
     giveFromMenu(1, "Bram Ironvein")
     local v = view()
     assert.are.same({ { false, "Hard reserve" }, { false, "Soft reserve" }, { true, "Open roll, roll:" },
-      { false, "Disenchant/bank" } }, v.choices)
+      { false, "Disenchant/bank" }, { false, "Loot council" } }, v.choices)
     assert.are.equal("", v.roll)
     assert.is_false(recordEnabled())
   end)
@@ -253,6 +255,21 @@ describe("the outside hand-out question", function()
     assert.are.same({ "DISENCHANT_BANK", nil, nil }, { list[2].method, list[2].roll, list[2].char })
     assert.matches("(open roll, 87)", wow.sent[1].text, 1, true)
     assert.matches("-> disenchant", wow.sent[2].text:lower(), 1, true)
+  end)
+
+  it("records Loot council with the winner and no roll, and posts its line", function()
+    drop({ 3 })
+    giveFromMenu(1, "Bram Ironvein")
+    assert.are.equal("Loot council", view().choices[5][2])
+    choose(5)
+    assert.is_true(recordEnabled())
+    record()
+    local award = awards()[1]
+    assert.are.same({ "LOOT_COUNCIL", "Bram Ironvein", "confirmed" },
+      { award.method, award.char, award.state })
+    assert.is_nil(award.roll)
+    assert.matches("-> Bram Ironvein (loot council) <BF1;A;", wow.sent[1].text, 1, true)
+    assert.matches(";LOOT_COUNCIL;;Bram Ironvein>", wow.sent[1].text, 1, true)
   end)
 
   it("records in the raid of the hand-out, though another raid is chosen before the answer", function()

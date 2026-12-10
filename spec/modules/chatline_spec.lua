@@ -63,6 +63,12 @@ describe("OpText.BuildLine", function()
         build("award", award({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
+    it("award, loot council with a winner and no roll", function()
+      assert.are.equal(LINK .. " -> Bo Marsh (loot council) "
+        .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;LOOT_COUNCIL;;Bo Marsh>",
+        build("award", award({ method = "LOOT_COUNCIL", roll = NONE, winner = "Bo Marsh" })))
+    end)
+
     it("a practice line starts [Practice] and uses BF1P", function()
       assert.are.equal("[Practice] " .. LINK .. " -> Zoé Brûlé (hard reserve) "
         .. "<BF1P;A;SA0001;aw-9d2f6h1j;16805;ifron;HR;91;Zoé Brûlé>",
@@ -151,6 +157,8 @@ describe("OpText.BuildLine", function()
       refused("award", award({ item = 99 }), "does not match")
       refused("award", award({ roll = 101 }), "roll")
       refused("award", award({ winner = NONE }), "winner is missing")
+      refused("award", award({ method = "LOOT_COUNCIL", roll = 50 }), "no roll")
+      refused("award", award({ method = "LOOT_COUNCIL", roll = NONE, winner = NONE }), "winner is missing")
       refused("award", award({ method = "DISENCHANT_BANK", roll = NONE }), "no winner")
       refused("award", award({ boss = "abc" }), "boss")
       refused("award", award({ link = NONE }), "link")

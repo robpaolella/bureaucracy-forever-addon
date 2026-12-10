@@ -285,6 +285,17 @@ describe("Hub", function()
     assert.are.same({}, wow.printed)
   end)
 
+  it("records a loot council award from another officer, and refuses one with a roll", function()
+    local council = award({ method = "LOOT_COUNCIL" })
+    council.roll = nil
+    send(council)
+    assert.are.same({ "LOOT_COUNCIL", "Ana Vale" }, { Records.Get("aw-9d2f6h1j").method,
+      Records.Get("aw-9d2f6h1j").char })
+    send(award({ id = "aw-8d3c5n2a", method = "LOOT_COUNCIL", roll = 40 }))
+    assert.is_nil(Records.Get("aw-8d3c5n2a"))
+    assert.is_true(logged("Loot council has no roll."))
+  end)
+
   it("saves no via for a direct message", function()
     send(award())
     assert.is_nil(ns.db.via)

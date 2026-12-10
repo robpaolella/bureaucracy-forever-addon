@@ -211,6 +211,19 @@ describe("Sync.ReadPasted", function()
         method = "DISENCHANT_BANK", voided = false }, snapshot.awards[1])
     end)
 
+    it("accepts a loot council award, which has a character and no roll", function()
+      local snapshot = Sync.ReadPasted(paste(edit('method = "OPEN_ROLL", roll = 64,',
+        'method = "LOOT_COUNCIL",')))
+      assert.are.same({ key = "site-0001abcd", boss = "lb_trash", item = 18861, char = "Dee Holt",
+        user = "u_dee", method = "LOOT_COUNCIL", voided = false }, snapshot.awards[1])
+    end)
+
+    it("refuses a loot council award with a roll", function()
+      local snapshot, err = Sync.ReadPasted(paste(edit('method = "OPEN_ROLL",', 'method = "LOOT_COUNCIL",')))
+      assert.is_nil(snapshot)
+      assert.is_truthy(tostring(err):find("roll", 1, true))
+    end)
+
     it("accepts a raid with no loot table", function()
       local text = edit(EXAMPLE:match("bosses = %b{}"), "bosses = {}")
       text = text:gsub("reserves = %b{}", "reserves = {}"):gsub("awards = %b{}", "awards = {}")

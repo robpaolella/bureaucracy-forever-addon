@@ -56,6 +56,8 @@ local TEST_DROP_NOTICE = "Test drop: no corpse, reserves are made up, nothing is
   .. " site."
 local NO_RESERVES_NOTICE = "No reserves loaded, so every item is an open roll."
 local DB_TITLE = "Disenchant/bank: give to"
+local COUNCIL_TITLE = "Loot council: give to"
+local COUNCIL_TIP = "Loot council: choose the character the council picked. The item is given to them."
 local DB_CHOOSE_TIP = "Disenchant/bank: choose the character to give to."
 local NC_HINT = "Try again posts nothing. Give to someone else posts one correction line, and Not handed"
   .. " out posts an undo line. If you close this, it waits in the Awards tab as \"not confirmed\"."
@@ -514,7 +516,9 @@ local function addButtons(row, boss, locked, result)
   else
     db.tooltip = DB_CHOOSE_TIP
   end
-  row.buttons = { primary, db }
+  local council = { text = "Council " .. ns.ARROW_DOWN, action = "council",
+    enabled = boss.resolved and not locked, tooltip = locked and FIGHT_TOOLTIP or COUNCIL_TIP }
+  row.buttons = { primary, db, council }
 end
 
 -- The D/B list: the group's members by name, the pick ticked. members: { { name, selected } }.
@@ -526,6 +530,14 @@ local function dbMenu(raidId)
   end
   return { title = DB_TITLE, members = members,
     note = raidId and "Remembered for this raid." or "Remembered until you close the game." }
+end
+
+-- The Council list: the group's members by name, none ticked: the choice hands the item over.
+local function councilMenu()
+  local names, members = Popup.Roster(), {}
+  table.sort(names, function(a, b) return bare(a):lower() < bare(b):lower() end)
+  for i, name in ipairs(names) do members[i] = { name = name } end
+  return { title = COUNCIL_TITLE, members = members, note = "Gives it to them as the council's pick." }
 end
 
 local function footLine(raidId, snapshot)
@@ -658,6 +670,7 @@ function Popup.Build()
   end
   if locked then model.fight = FIGHT_NOTICE end
   model.dbMenu = dbMenu(raidId)
+  model.councilMenu = councilMenu()
   return model
 end
 
@@ -988,6 +1001,51 @@ function Popup.GiveDB(slot, item, pick)
   return attempt
 end
 
+-- The officer chose a name in a row's Council list: hands the item to them, found by name among
+-- this corpse's candidates, records the award as Loot council with no roll and posts its line, as
+-- GiveDB does. item is what the clicked row showed. Returns the hand-out (Tracking's attempt, with
+-- awardKey and announced), or nil and why: "fight", "not ready" (no Council button enabled for the
+-- slot), "changed", "not in raid", "not a candidate" or Tracking.Give's reasons.
+function Popup.GiveCouncil(slot, item, name)
+  if Popup.ChatLocked() then return nil, "fight" end
+  local model = Popup.Build()
+  local row
+  for _, r in ipairs(model and model.rows or {}) do
+    if r.slot == slot then row = r end
+  end
+  local button = row and row.buttons[3]
+  if not (button and button.enabled) then return nil, "not ready" end
+  if row.item ~= item then return nil, "changed" end
+  local chosen
+  for _, member in ipairs(Popup.Roster()) do
+    if name and bare(member) == bare(name) then chosen = member end
+  end
+  if not chosen then return nil, "not in raid" end
+  local index = candidateIndex(slot, chosen)
+  if not index then
+    dbNotes[slot] = chosen .. " can't be given it: the game won't let them receive it (usually: not"
+      .. " nearby when the boss died). Choose someone else."
+    return nil, "not a candidate"
+  end
+  local attempt, reason = ns.Tracking.Give(slot, index)
+  if not attempt then return nil, reason end
+  dbNotes[slot] = nil
+  ns.Rolls.End(slot, item)
+  local op, why = ns.Records.Award({ boss = model.boss.id, item = row.item, char = chosen,
+    method = "LOOT_COUNCIL", practice = ns.Practice(), noRaid = testDrop() })
+  ns.Hub.SendOwn(op, why)
+  local data
+  if op then
+    attempt.awardKey = op.id
+    if testDrop() then testKeys[#testKeys + 1] = op.id end
+    data = { raid = lineRaid(activeRaid(), op.practice), key = op.id, item = row.item, link = row.link,
+      boss = model.boss.id, method = "LOOT_COUNCIL", winner = chosen, practice = op.practice }
+  end
+  attempt.announced, attempt.postedIn = post("award", data, why, "Award line for " .. row.link,
+    row.link .. " is being handed to " .. chosen .. ", but its {chat} line couldn't be posted.")
+  return attempt
+end
+
 -- The checks every hand-out choice shares. Returns the award and the slot, or nil and why.
 handoutCheck = function(key)
   local award, why = unconfirmedAward(key)
@@ -1062,7 +1120,9 @@ otherHolders = function(key, award, atCorpse)
   for _, kind in ipairs({ "HR", "SR" }) do
     local same = {}
     for _, h in ipairs(holders) do
-      if h.kind == kind and h.user ~= award.user then same[#same + 1] = h end
+      -- A loot council award has no user: its winner is left out by character.
+      local winner = h.user == award.user or (award.user == nil and h.char == award.char)
+      if h.kind == kind and not winner then same[#same + 1] = h end
     end
     local resolved = ns.Rules.Resolve({ item = award.item, reserves = { [award.item] = same },
       awards = awards, roster = made and made.roster or Popup.Roster(), candidates = cands })
@@ -1128,7 +1188,10 @@ function Popup.GiveElse(key, char)
   if not pick.available then return nil, pick.reason end
   local index = candidateIndex(slot, char)
   if not index then return nil, "not a candidate" end
-  return replaceWith(key, award, slot, index, { char = pick.char, user = pick.user, method = pick.method },
+  -- A loot council award re-given stays Loot council: the officers still chose the winner.
+  local council = award.method == "LOOT_COUNCIL"
+  return replaceWith(key, award, slot, index, { char = pick.char, user = not council and pick.user or nil,
+    method = council and "LOOT_COUNCIL" or pick.method },
     " is being handed to " .. pick.char .. " instead of " .. (award.char or "disenchant/bank"))
 end
 
@@ -1280,6 +1343,7 @@ local function pickedAward(key, award, pick)
     if not holder then return nil, "not a contender" end
     if not holder.available then return nil, "not in raid" end
     new.char, new.user, new.method = holder.char, holder.user, holder.method
+    if award.method == "LOOT_COUNCIL" then new.user, new.method = nil, "LOOT_COUNCIL" end
   elseif pick.kind == "roll" then
     if not pick.member then return nil, "member" end
     local inRaid
@@ -1343,8 +1407,11 @@ function Popup.Picker(key, pick)
   model.db = { selected = pick.kind == "db" }
   if award.method ~= "DISENCHANT_BANK" then
     local hard = award.method == "HR"
-    model.again = { char = award.char, kind = hard and "hr" or award.method == "SR" and "sr" or "open",
-      method = hard and LABELS["hr-single"] or award.method == "SR" and LABELS.sr or LABELS.open,
+    local council = award.method == "LOOT_COUNCIL"
+    model.again = { char = award.char, kind = hard and "hr" or award.method == "SR" and "sr"
+        or council and "council" or "open",
+      method = hard and LABELS["hr-single"] or award.method == "SR" and LABELS.sr
+        or council and "Loot council" or LABELS.open,
       selected = pick.kind == "again" }
   end
   local new, why = pickedAward(key, award, pick)

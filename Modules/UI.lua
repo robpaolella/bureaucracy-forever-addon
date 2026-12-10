@@ -984,6 +984,7 @@ local NO_RAID_COLUMNS = { -- x and width
 }
 local METHODS = {
   HR = "Hard reserve", SR = "Soft reserve", OPEN_ROLL = "Open roll", DISENCHANT_BANK = "Disenchant/bank",
+  LOOT_COUNCIL = "Loot council",
 }
 
 -- A boss's name from the loaded raids, else its id as saved.

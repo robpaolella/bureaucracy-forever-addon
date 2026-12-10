@@ -232,6 +232,7 @@ end
 -- kind is given only for an operation's own fields, which may name the target raid.
 local function refusal(fields, kind, held, testDrop)
   if kind and quiet(kind, held, testDrop) then return "quiet" end
+  if fields.method == "LOOT_COUNCIL" and fields.roll ~= nil then return "Loot council has no roll." end
   if kind and fields.raid ~= nil and not ns.Raids.Get(fields.raid) then return "not loaded" end
   if fields.id ~= nil and not Records.ValidId(fields.id) then return "bad id" end
   for _, field in ipairs({ "note", "reason" }) do

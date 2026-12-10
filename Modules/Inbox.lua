@@ -99,7 +99,7 @@ end
 local AWARD = {
   { "key", ns.Records.ValidId }, { "boss", isString }, { "item", isInteger },
   { "char", isString, true }, { "user", isString, true },
-  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK") },
+  { "method", oneOf("HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "DISENCHANT_BANK", "LOOT_COUNCIL") },
   { "roll", isRoll, true }, { "voided", isBoolean },
   { "state", oneOf("announced", "confirmed", "not-confirmed", "manual") },
   { "at", isInteger }, { "practice", isBoolean, true },
@@ -137,6 +137,9 @@ local function clean(fields, v, where)
   -- A DISENCHANT_BANK award has no `char` (spec 4).
   if fields == AWARD and out.char == nil and out.method ~= "DISENCHANT_BANK" then
     return nil, where .. "char is missing"
+  end
+  if fields == AWARD and out.method == "LOOT_COUNCIL" and out.roll ~= nil then
+    return nil, where .. "roll isn't allowed with loot council"
   end
   return out
 end
