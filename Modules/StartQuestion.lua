@@ -6,11 +6,12 @@
 -- guild run" last. A raid already selected is asked about again only in a different instance
 -- (ask-again). The question only draws: the answer goes through Selection, which shares it with the
 -- group (an S message). Its decisions are functions that return data and draw nothing, for any
--- screen to call: Q.Due(id) (the kind due, "entry" or "again", and why; nil when none), Q.Question(kind,
--- id, name, raid) (that kind's view and the raid to pre-select; "gone" needs no instance), Q.Choices(view)
--- (the rows to pick from, "No, not a guild run" last), Q.Buttons(view, pick) (each button with `enabled`,
--- and `reason` when it isn't: Start waits for a pick), Q.Picked() and Q.Showing() (the question on
--- screen: its pick, its kind). Saved beside the selection: questionKept, the instance where the officer
+-- screen to call: Q.Due(id) (the kind due, "entry" or "again", and why; nil when none),
+-- Q.Question(kind, id, name, raid) (that kind's view and the raid to pre-select; "gone" needs no
+-- instance), Q.Choices(view, pick) (the rows to pick from, "No, not a guild run" last, each with
+-- `picked`), Q.Buttons(view, pick) (each button with `enabled`, and `reason` when it isn't: Start
+-- waits for a pick), Q.Picked() and Q.Showing() (the question on screen: its pick, its kind).
+-- Saved beside the selection: questionKept, the instance where the officer
 -- answered Keep to ask-again.
 local _, ns = ...
 
@@ -73,12 +74,14 @@ end
 
 function Q.Due(id) return due(id) end
 
--- The rows to pick from: the view's raids, then "No, not a guild run". Nil for a view without rows.
-function Q.Choices(view)
+-- The rows to pick from: the view's raids, then "No, not a guild run", each with `picked` (whether
+-- it is the pick). Nil for a view without rows.
+function Q.Choices(view, pick)
   if not view.rows then return nil end
   local choices = {}
   for _, raid in ipairs(view.rows) do choices[#choices + 1] = raid end
   choices[#choices + 1] = { choice = "off", name = "No, not a guild run", facts = OFF_FACTS }
+  for _, c in ipairs(choices) do c.picked = c.choice == pick end
   return choices
 end
 
@@ -189,8 +192,8 @@ draw = function()
     place(frame.note, y, 20)
     y = y + frame.note:GetHeight() + 6
   end
-  for i, c in ipairs(Q.Choices(view) or {}) do
-    local r, on = row(i), c.choice == Q.Picked()
+  for i, c in ipairs(Q.Choices(view, Q.Picked()) or {}) do
+    local r, on = row(i), c.picked
     r.choice = c.choice
     r.radio:SetText(p.RADIO[on])
     r.name:SetText(p.WHITE:format(c.name))
