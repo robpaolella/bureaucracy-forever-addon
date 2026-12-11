@@ -645,8 +645,10 @@ end
 -- Who asks the raid question (spec 2.1): the loot master if master loot is on and they run the
 -- add-on, else the raid leader if they run it, else the add-on user who comes first by name, byte
 -- by byte. An officer who is offline doesn't count. It runs on the online P roster and the game's
--- loot master and leader, so every add-on with the same roster gives the same name.
+-- loot master and leader, so every add-on with the same roster gives the same name. A copy in
+-- members' mode is never the chooser and names none (nil): it takes no P, so it can't know (#220).
 function Hub.Chooser()
+  if not ns.Roles.IsOfficerMode() then return nil end
   local users = { [bare(ns.PlayerName())] = true }
   for _, name in ipairs(Hub.Roster()) do users[name] = true end
   local master, lead = ns.Roles.LootMaster(), leader()

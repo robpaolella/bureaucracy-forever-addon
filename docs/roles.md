@@ -28,7 +28,7 @@ A raid's officers are its snapshot's `officers` list. The sender of a message is
 | Role | Sees | Sends | Accepts |
 | --- | --- | --- | --- |
 | Officer's copy (officer mode) | The window, the pop-up, the Awards, Reserves and Sync tabs for its loaded raids; the loot master's status when they aren't on the list | `P;1` and `H` at login, `/reload` and on joining a group; `O` for its own operations; `C`, `D`, `Q`, `P;0`, `H` and `S` in answer to accepted messages; `S` for its own choice | Each message only from a sender the raid's list names (below) |
-| Member's copy (members' mode) | What it shows with no raid loaded | Nothing: no `O`, `H`, `C`, `D`, `P`, `Q` or `S` | Nothing: every sync message is ignored, logged once until a snapshot loads |
+| Member's copy (members' mode) | What it shows with no raid loaded; never the raid question: it is never the chooser (`Hub.Chooser()` gives nil), as it takes no `P` (Robert's decision on #220; a "load a raid first" prompt for officers is #248) | Nothing: no `O`, `H`, `C`, `D`, `P`, `Q` or `S` | Nothing: every sync message is ignored, logged once until a snapshot loads |
 | Loot master | Their copy's mode, plus handing out loot (see Overlaps) | As their copy's mode | As their copy's mode |
 | Council member | (The council tasks add this row: they vote; votes from a member taken off the council stop counting.) | | |
 
