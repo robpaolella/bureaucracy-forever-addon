@@ -19,6 +19,13 @@
 -- Practice mode (#135): a Test drop's made-up menu hand-out is asked too ({ practice = true, kind, user,
 -- boss = the Test drop's }): "[Practice] " leads the question, it has no raid, is kept in memory only,
 -- is not stopped by "not a guild run", and goes when Practice mode goes off (DropPractice).
+-- What the question shows is data, for any screen to draw: OutsideHandout.Question() returns nil when none
+-- is on screen (none asked, or held through a boss fight), else { lead (the text, "[Practice] " first for a
+-- practice one), choices ({ method, label (with the grey reserve note when the winner holds it), marked }
+-- in order), rollBox (the roll box shows, beside Open roll), roll (its text), askBoss (the boss is asked),
+-- boss ({ id, name, label (the name, or "Choose") } when asked, else nil), menu (the boss list,
+-- { title, menu }, when asked), hint (naming party or raid chat), record ({ label, enabled, reason when
+-- not enabled: no roll for an open roll, or no boss }), later ({ label, enabled }) }.
 local _, ns = ...
 
 local OutsideHandout = {}
@@ -107,10 +114,12 @@ local function rollOf(text)
   return roll and roll >= 1 and roll <= 100 and roll or nil
 end
 
--- Whether Record and announce can be clicked: a choice made, an open roll's roll typed, a boss picked.
-local function ready()
-  return shown.method ~= nil and (shown.method ~= "OPEN_ROLL" or rollOf(shown.roll) ~= nil)
-    and (not shown.askBoss or shown.boss ~= nil)
+-- Why Record and announce can't be clicked, or nil when it can: a choice made, an open roll's roll
+-- typed, a boss picked.
+local function notReady()
+  if shown.method == nil then return "Choose how it was won" end
+  if shown.method == "OPEN_ROLL" and rollOf(shown.roll) == nil then return "Type the roll, 1 to 100" end
+  if shown.askBoss and shown.boss == nil then return "Choose the boss" end
 end
 
 local function setButton(b, label, enabled)
@@ -140,9 +149,34 @@ local function bossName(id)
   end
 end
 
+-- The question on screen as data (see the header), or nil with none.
+function OutsideHandout.Question()
+  if not shown then return nil end
+  local h = shown.handout
+  local choices = {}
+  for i, c in ipairs(CHOICES) do
+    local note = shown.held == c.method and c.held and (" " .. GREY:format(c.held)) or ""
+    choices[i] = { method = c.method, label = c.label .. note, marked = shown.method == c.method }
+  end
+  local reason = notReady()
+  local question = {
+    lead = (h.practice and "[Practice] " or "") .. "You gave " .. h.link .. " to "
+      .. p.WHITE:format(plain(h.winner)) .. " from the game's loot menu. How was it won?",
+    choices = choices, rollBox = true, roll = shown.roll, askBoss = shown.askBoss,
+    hint = HINT:format(ns.Popup.ChatName()),
+    record = { label = "Record and announce", enabled = reason == nil, reason = reason },
+    later = { label = "Later", enabled = true },
+  }
+  if shown.askBoss then
+    local name = bossName(shown.boss)
+    question.boss = { id = shown.boss, name = name, label = name or "Choose" }
+    question.menu = ns.Popup.BossMenu(shown.boss, h.raid)
+  end
+  return question
+end
+
 -- The boss list under the boss button: the pop-up's, with the picked boss marked.
-local function drawMenu()
-  local list = ns.Popup.BossMenu(shown.boss, shown.handout.raid)
+local function drawMenu(list)
   local menu = frame.menu
   menu.title:SetText(list.title)
   local y = 26
@@ -171,19 +205,17 @@ end
 -- Draws the question in shown: the lead, the four choices (the roll box on Open roll), the boss when
 -- it is asked, the hint and the two buttons, top to bottom.
 local function draw()
-  local h = shown.handout
+  local q = OutsideHandout.Question()
   local y = 18
-  frame.lead:SetText((h.practice and "[Practice] " or "") .. "You gave " .. h.link .. " to "
-    .. p.WHITE:format(plain(h.winner)) .. " from the game's loot menu. How was it won?")
+  frame.lead:SetText(q.lead)
   place(frame.lead, y)
   y = y + frame.lead:GetStringHeight() + 12
-  for i, c in ipairs(CHOICES) do
+  for i, c in ipairs(q.choices) do
     local r = frame.rows[i]
-    r.radio:SetText(p.RADIO[shown.method == c.method])
-    local note = shown.held == c.method and c.held and (" " .. GREY:format(c.held)) or ""
-    r.label:SetText(c.label .. note)
+    r.radio:SetText(p.RADIO[c.marked])
+    r.label:SetText(c.label)
     place(r, y, 40)
-    if c.method == "OPEN_ROLL" then
+    if q.rollBox and c.method == "OPEN_ROLL" then
       frame.roll:ClearAllPoints()
       frame.roll:SetPoint("LEFT", r, "LEFT", 28 + r.label:GetStringWidth() + 8, 0)
       frame.roll:Show()
@@ -193,20 +225,20 @@ local function draw()
   frame.bossLabel:Hide()
   frame.boss:Hide()
   frame.menu:Hide()
-  if shown.askBoss then
+  if q.boss then
     y = y + 6
     place(frame.bossLabel, y + 4, 40)
     place(frame.boss, y, 84)
-    frame.boss.label:SetText((bossName(shown.boss) or "Choose") .. " " .. ns.ARROW_DOWN)
-    drawMenu()
+    frame.boss.label:SetText(q.boss.label .. " " .. ns.ARROW_DOWN)
+    drawMenu(q.menu)
     y = y + 30
   end
   y = y + 6
-  frame.hint:SetText(HINT:format(ns.Popup.ChatName()))
+  frame.hint:SetText(q.hint)
   place(frame.hint, y)
   y = y + frame.hint:GetStringHeight() + 12
-  setButton(frame.record, "Record and announce", ready())
-  setButton(frame.later, "Later", true)
+  setButton(frame.record, q.record.label, q.record.enabled)
+  setButton(frame.later, q.later.label, q.later.enabled)
   local left = (WIDTH - frame.record:GetWidth() - frame.later:GetWidth() - 10) / 2
   place(frame.record, y, left)
   place(frame.later, y, left + frame.record:GetWidth() + 10)
@@ -330,7 +362,7 @@ end
 -- "fight" (chat is locked) or Records.Award's reasons ("not loaded": the hand-out's raid was taken
 -- off the list), when the question stays open and the officer is told nothing was recorded.
 function OutsideHandout.Record()
-  if not (shown and ready()) then return nil, "not ready" end
+  if not (shown and not notReady()) then return nil, "not ready" end
   if ns.Popup.ChatLocked() then return nil, "fight" end
   if quiet(shown.handout) then
     hide()
