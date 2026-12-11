@@ -16,6 +16,10 @@ read_globals = {
   "GetItemInfo", "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsConnected", "ItemRefTooltip",
   "TooltipDataProcessor", "UnitIsGroupLeader", "UnitIsGroupAssistant", "issecretvalue", "Enum", "C_PartyInfo", "C_RestrictedActions",
   "IsShiftKeyDown",
+  -- The throwaway probe (spec/probe/BFProbe) calls these.
+  "RandomRoll", "GetInventoryItemLink", "C_Texture", "C_ClassColor", "ITEM_QUALITY_COLORS", "RAID_CLASS_COLORS",
+  "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",
+  "GetPhysicalScreenSize", "GetBuildInfo", "tinsert",
   -- The desktop helper's inbox (Inbox.lua), read at load.
   "BureaucracyLootInbox",
 }

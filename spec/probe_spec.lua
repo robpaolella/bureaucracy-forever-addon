@@ -698,6 +698,27 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.matches("arrived: roll line", logged())
     end)
 
+    it("tells apart two players with the same first name", function()
+      wow.state.player = "Ana Vale"
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("CHAT_MSG_SYSTEM", "Ana Smith rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+      wow.fire("CHAT_MSG_SYSTEM", "Ana Vale rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
+    it("says in the panel when the roll call was not made", function()
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      local found
+      for _, frame in ipairs(made) do
+        if frame.text and frame.text:match("the roll call was not made") then found = true end
+      end
+      assert.is_true(found)
+    end)
+
     it("ignores another player's roll line", function()
       _G.RandomRoll = function() end
       wow.slash("/bfprobe look 8")
@@ -733,9 +754,11 @@ describe("BF Probe v7 /bfprobe look", function()
       end }
       wow.slash("/bfprobe look 9")
       local entries = logged()
-      assert.matches("LOOK_WORN ; 2 of 17 slots have a link; equip location fits the slot for 2 of 2", entries)
+      assert.matches("LOOK_WORN ; 2 of 19 slots have a link; equip location fits the slot for 2 of 2", entries)
       assert.matches("1 Head: !cff!Hitem:1:!h%[Thing%]!h!r equip INVTYPE_HEAD", entries)
       assert.matches("5 Chest: empty", entries)
+      assert.matches("4 Shirt: empty", entries)
+      assert.matches("19 Tabard: empty", entries)
     end)
 
     it("logs the calls the panels use as missing, once each, when the game lacks them", function()

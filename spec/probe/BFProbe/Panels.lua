@@ -356,8 +356,12 @@ local function buildRoll(content)
     rollState.waiting = true
     local ok = callGlobal("roll", "RandomRoll", 1, 100)
     log("LOOK_ROLL", ("click %d: RandomRoll(1, 100) call ok %s"):format(rollState.calls, show(ok)))
-    if not ok then rollState.waiting = false end
-    status:SetText(("click %d: called (ok %s); waiting for the roll line..."):format(rollState.calls, show(ok)))
+    if not ok then
+      rollState.waiting = false
+      status:SetText(("click %d: the roll call was not made (see the log)"):format(rollState.calls))
+      return
+    end
+    status:SetText(("click %d: called; waiting for the roll line..."):format(rollState.calls))
   end)
   if not rollWatcher then
     rollWatcher = CreateFrame("Frame")
@@ -379,7 +383,8 @@ local function buildRoll(content)
       local message = ...
       -- Only the player's own roll counts, not another player's line.
       local ok, isRoll = pcall(function()
-        local name = UnitName and UnitName("player")
+        -- The game's UnitName is the first name alone; the full name tells two players apart.
+        local name = GetUnitName and GetUnitName("player", true)
         return message:find("%d+ %(1%-100%)") ~= nil and (not name or message:find(name, 1, true) ~= nil)
       end)
       if ok and isRoll then
@@ -402,12 +407,12 @@ end
 
 local SLOTS = {
   { 1, "Head", "INVTYPE_HEAD" }, { 2, "Neck", "INVTYPE_NECK" }, { 3, "Shoulder", "INVTYPE_SHOULDER" },
-  { 5, "Chest", "INVTYPE_CHEST" }, { 6, "Waist", "INVTYPE_WAIST" }, { 7, "Legs", "INVTYPE_LEGS" },
+  { 4, "Shirt", "INVTYPE_BODY" }, { 5, "Chest", "INVTYPE_CHEST" }, { 6, "Waist", "INVTYPE_WAIST" }, { 7, "Legs", "INVTYPE_LEGS" },
   { 8, "Feet", "INVTYPE_FEET" }, { 9, "Wrist", "INVTYPE_WRIST" }, { 10, "Hands", "INVTYPE_HAND" },
   { 11, "Finger 1", "INVTYPE_FINGER" }, { 12, "Finger 2", "INVTYPE_FINGER" },
   { 13, "Trinket 1", "INVTYPE_TRINKET" }, { 14, "Trinket 2", "INVTYPE_TRINKET" },
   { 15, "Back", "INVTYPE_CLOAK" }, { 16, "Main hand", "INVTYPE_WEAPON" }, { 17, "Off hand", "INVTYPE_SHIELD" },
-  { 18, "Ranged", "INVTYPE_RANGED" },
+  { 18, "Ranged", "INVTYPE_RANGED" }, { 19, "Tabard", "INVTYPE_TABARD" },
 }
 
 local function buildWorn(content)
