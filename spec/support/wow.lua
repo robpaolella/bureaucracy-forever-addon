@@ -284,6 +284,13 @@ local function installGlobals(metadata)
   _G.GiveMasterLoot = function(i, index)
     wow.gives[#wow.gives + 1] = { slot = i, candidate = index }
   end
+  -- The game's named error texts for a failed master-loot give (UI_ERROR_MESSAGE). The stand-in's own
+  -- words: the add-on matches the names, never the texts (#222).
+  _G.ERR_INV_FULL = "Inventory is full."
+  _G.ERR_LOOT_MASTER_INV_FULL = "That player's inventory is full."
+  _G.ERR_ITEM_MAX_COUNT = "You can't carry any more of these items."
+  _G.ERR_LOOT_MASTER_UNIQUE_ITEM = "That player has too many of that item already."
+  _G.ERR_LOOT_CANT_LOOT_THAT_NOW = "You can't loot that now."
   -- Whether two units (a token or a name) are the same character.
   _G.UnitIsUnit = function(a, b)
     local function nameOf(u)
@@ -558,6 +565,11 @@ function wow.bossFight(on)
     wow.fire("ADDON_RESTRICTION_STATE_CHANGED", _G.Enum.AddOnRestrictionType[name], on and 1 or 0)
   end
   if not on then wow.fire("ENCOUNTER_END", 1, "Boss", 0, 5, 1) end
+end
+
+-- The game's error line for a failed action: UI_ERROR_MESSAGE with a code and the text.
+function wow.uiError(text)
+  wow.fire("UI_ERROR_MESSAGE", 0, text)
 end
 
 function wow.closeLoot()

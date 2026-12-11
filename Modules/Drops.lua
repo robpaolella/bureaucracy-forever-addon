@@ -2,8 +2,8 @@
 -- logout (#221; plan #206, Q4). The loot master takes every drop at the kill and awards it later,
 -- so taking an item is not awarding it. Saved as BureaucracyForeverDB.drops = { next, items }:
 -- items[id] = { id, n (its number), raid, boss, item, link, corpse, index, seen, taken, delivered,
--- state, copy (the bag copy's id), bag, slot, before (the copies' ids in the bags when taken, nil
--- if the bags couldn't be read), key
+-- state, marked (before was noted before the take), copy (the bag copy's id), bag, slot, before (the
+-- copies' ids in the bags when taken, nil if the bags couldn't be read), key
 -- and char (its award), practice, tradeUntil (when its trade time runs out), noTrade (no trade line:
 -- not tradeable), why (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete }:
 -- the group at each boss kill, the first capture of each kill only.
@@ -11,7 +11,8 @@
 -- trade time or no kills table is as it was too).
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
 --   corpse --Take--> taken --(found in the bags)--> held --Award--> owed --Deliver--> delivered
--- with unresolved where the bags can't tell (Pick leaves it). Nothing here is ever sent: a practice
+-- (Untake puts a taken drop back on the corpse, when its give failed), with unresolved where the bags
+-- can't tell (Pick leaves it). Nothing here is ever sent: a practice
 -- drop (practice mode or a Test drop) is marked practice and, like every drop, stays in the add-on.
 --
 -- Assumptions (Robert, 2026-12-11, #221: BF Probe v7 part two's loot tests pass; not yet checked
@@ -265,14 +266,16 @@ local function checkNow()
 end
 
 local waiting = false
-ns.On("BAG_UPDATE", function()
+-- A check after the next quiet moment; one is enough for a burst of calls.
+local function schedule()
   if waiting then return end
   waiting = true
   C_Timer.After(Drops.checkWait, function()
     waiting = false
     checkNow()
   end)
-end)
+end
+ns.On("BAG_UPDATE", schedule)
 
 -- The first PLAYER_ENTERING_WORLD of a session is the login or the /reload.
 local entered = false
@@ -362,9 +365,37 @@ end
 
 local function get(id) return ns.db.drops and ns.db.drops.items[id] end
 
+-- The copies of the drop's item in the bags now, as ids, or nil when a copy has no id or the bags
+-- can't be read.
+local function copiesNow(drop)
+  local bags = readBags()
+  if not bags then return nil end
+  local before = {}
+  for _, c in ipairs(bags) do
+    if c.item == drop.item then
+      -- A copy already here with no id can't be told from a new one later: the take is unknown.
+      if not c.guid then return nil end
+      before[#before + 1] = c.guid
+    end
+  end
+  table.sort(before)
+  return before
+end
+
+-- Notes the bags before a corpse drop's item may reach them, so a copy that arrives before the take
+-- is recorded (a hand-out's copy can come before the slot clears) is still told apart as new. Take
+-- keeps it. Marking the drops of one item together gives them one batch. Only for a drop on the corpse.
+function Drops.Mark(id)
+  local drop = get(id)
+  if not drop then return nil, "unknown" end
+  if drop.state ~= CORPSE then return nil, "refused" end
+  drop.before, drop.marked = copiesNow(drop), true
+  return true
+end
+
 -- The item left the corpse for the loot master's bags. The copies of it already in the bags are
--- noted, so the check tells the new one apart; with the bags unread, or a copy there with no id,
--- none are (before stays nil).
+-- noted (unless Mark did, earlier), so the check tells the new one apart; with the bags unread, or a
+-- copy there with no id, none are (before stays nil).
 function Drops.Take(id)
   local drop = get(id)
   if not drop then return nil, "unknown" end
@@ -372,21 +403,24 @@ function Drops.Take(id)
   -- Earlier takes first claim the copies that have arrived since, so this take's own is told apart.
   Drops.Check(false)
   drop.state, drop.taken = TAKEN, time()
-  local bags = readBags()
-  if bags then
-    drop.before = {}
-    for _, c in ipairs(bags) do
-      if c.item == drop.item then
-        -- A copy already here with no id can't be told from a new one later: the take is unknown.
-        if not c.guid then
-          drop.before = nil
-          break
-        end
-        drop.before[#drop.before + 1] = c.guid
-      end
-    end
-    if drop.before then table.sort(drop.before) end
+  if drop.marked then
+    drop.marked = nil
+  else
+    drop.before = copiesNow(drop)
   end
+  schedule() -- the copy may be in the bags already (it can come before the take is recorded)
+  return true
+end
+
+-- A take that didn't happen (the game refused the give, or never answered): the drop is on the corpse
+-- again. Refused once a copy has been found for it.
+function Drops.Untake(id)
+  local drop = get(id)
+  if not drop then return nil, "unknown" end
+  if drop.state == CORPSE then return true, "already" end
+  if drop.state ~= TAKEN then return nil, "refused" end
+  -- The bags noted at the take stay, as a Mark: a copy that arrives anyway is still told apart.
+  drop.state, drop.taken, drop.marked = CORPSE, nil, true
   return true
 end
 
