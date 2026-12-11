@@ -210,22 +210,7 @@ local function reservedGroups(snapshot)
   return groups
 end
 
-local function plural(count, one, many)
-  return count .. " " .. (count == 1 and one or many)
-end
-
--- How many players reserved in a raid, and how many reserves they hold.
-local function reserveCounts(snapshot)
-  local users, players, total = {}, 0, 0
-  for _, holders in pairs(snapshot.reserves) do
-    for _, h in ipairs(holders) do
-      if not users[h.user] then players = players + 1 end
-      users[h.user] = true
-      total = total + 1
-    end
-  end
-  return players, total
-end
+local plural, reserveCounts = ns.Sync.Plural, ns.Sync.ReserveCounts
 
 -- What the Reserves tab shows. { empty = "no-raid" } with no selected raid loaded;
 -- { empty = "no-reserves", raid = name } for a raid nobody reserved in; otherwise the header
@@ -460,49 +445,16 @@ local RAID_HEADINGS = {
   name = "Raid event", when = "When", instance = "Instance", counts = "Players · reserves", awards = "Awards",
 }
 
-local function plain(text) return (text:gsub("|", "||")) end
-local function clock(at) return date("%H:%M", at) end
-local function raidName(raid) return plain(ns.Raids.Label(raid.name, raid.startsAt)) end
--- The name for a table cell: the name, and the day in grey when the name doesn't hold it.
-local function raidCell(raid)
-  local label = ns.Raids.Label(raid.name, raid.startsAt)
-  return plain(raid.name) .. (label ~= raid.name and " " .. GREY:format(label:sub(#raid.name + 2)) or "")
-end
--- The raid that left the list, by name and day, or by its code for a choice saved without them.
-local function goneName(gone)
-  return gone.name and raidName(gone) or "The selected raid (" .. plain(gone.code or gone.raid) .. ")"
-end
+local plain, clock, raidName, goneName = ns.Sync.Plain, ns.Sync.Clock, ns.Sync.RaidName, ns.Sync.GoneName
 
 local function agree(count, one, many) return count == 1 and one or many end
 
 -- The game's radio button art, drawn in text: its texture holds the unchecked and checked looks.
 local RADIO = { [false] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:0:16:0:16|t",
   [true] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:16:32:0:16|t" }
-local OFF_LABEL = "Not a guild run " .. GREY:format("· the add-on stays off until you leave the group")
-
--- The loot master's name, or nil when master loot is off.
-local function lootMaster()
-  if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return nil end
-  local method, partyIndex, raidIndex = C_PartyInfo.GetLootMethod()
-  if method ~= "master" and not (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) then
-    return nil
-  end
-  if partyIndex == 0 then return ns.PlayerName() end
-  if IsInRaid() then return raidIndex and raidIndex > 0 and (GetRaidRosterInfo(raidIndex)) or nil end
-  return partyIndex and ns.UnitName("party" .. partyIndex)
-end
 
 -- The pieces the Awards tab (AwardsTab.lua) draws with.
-UI.parts = { newText = newText, newButton = newButton, itemText = itemText, lootMaster = lootMaster }
-
--- Who chose: "you", or the officer's name, marked when they are the loot master.
-local function chooser(name)
-  if name == ns.PlayerName() then return "you" end
-  if not name then return "an officer" end
-  local master = lootMaster()
-  local tag = master and bare(master) == bare(name) and " (loot master)" or ""
-  return plain(name) .. tag
-end
+UI.parts = { newText = newText, newButton = newButton, itemText = itemText, lootMaster = ns.Sync.LootMaster }
 -- A note bar: a tinted strip of text, green (good), amber (warn) or red (bad).
 -- A raid picker: a button whose name is kept to one line inside its width, then the arrow.
 local function newPicker(parent, width)
@@ -545,68 +497,7 @@ local function setNote(note, kind, text)
 end
 
 -- The status bar's kind and text: the selected raid and who chose it, or why there is none.
-function UI.SyncStatus()
-  local raids, status = ns.Raids.Status()
-  local snapshot = ns.Raids.Get(status.activeRaid)
-  if snapshot then
-    local players, total = reserveCounts(snapshot)
-    local awards = #ns.Raids.Awards(status.activeRaid)
-    local how
-    if sync.pasted and sync.pasted.raid == status.activeRaid and sync.pasted.at == status.at then
-      how = "Chosen when you pasted its reserves at " .. clock(status.at) .. "."
-    else
-      how = "Chosen by " .. chooser(status.chosenBy) .. " at " .. clock(status.at)
-        .. ". Awards from this group go to this raid."
-    end
-    return "good", WHITE:format(raidName(snapshot)) .. " · " .. plural(players, "player", "players") .. " · "
-      .. plural(total, "reserve", "reserves") .. " · " .. plural(awards, "award", "awards")
-      .. "\n" .. how
-  end
-  if status.activeBy == "off" then
-    local by = chooser(status.chosenBy)
-    return "warn", "Not a guild run. The add-on is off for this group: no loot pop-up, no chat lines, "
-      .. "nothing recorded. It turns back on when you leave the group.\n"
-      .. (by == "you" and "You chose" or by .. " chose") .. " this at " .. clock(status.at) .. "."
-  end
-  if status.waiting then
-    return "warn", "The chosen raid (" .. plain(status.code) .. ") isn't loaded here yet. Awards are held as "
-      .. "\"no raid\" until it loads.\nChosen by " .. chooser(status.chosenBy) .. " at " .. clock(status.at)
-      .. ". It applies here once the raid loads: from the helper at login or /reload, or by pasting its "
-      .. "reserves below."
-  end
-  local gone = ns.Selection.Gone()
-  if gone then
-    return "warn", "No raid chosen. " .. goneName(gone) .. " has left the helper's list. Awards are held as "
-      .. "\"no raid\" until a raid is chosen."
-  end
-  if #raids == 0 then
-    return "warn", "No raids loaded. The pop-up still works, but every item is an open roll."
-  end
-  return "warn", "No raid chosen yet. Awards are held as \"no raid\" until you choose one."
-end
-
-local function whenText(raid)
-  local now, ends = time(), raid.startsAt + raid.durationMin * 60
-  if now < raid.startsAt then return "Starts " .. clock(raid.startsAt) end
-  if now < ends then return "Under way since " .. clock(raid.startsAt) end
-  return "Ended " .. clock(ends)
-end
-
-local function helperText(inbox)
-  if inbox.present then
-    return "|TInterface\\COMMON\\Indicator-Green:12|t Desktop helper in use: raid events read at "
-      .. clock(inbox.readAt) .. " (they update at login or /reload), and awards go to the site live."
-  end
-  return "|TInterface\\COMMON\\Indicator-Gray:12|t Desktop helper not running: paste reserves in and copy "
-    .. "awards out below."
-end
-
--- Where the player is, under the raid table.
-local function whereText()
-  local name, kind, _, _, _, _, _, id = GetInstanceInfo()
-  if kind == nil or kind == "none" then return "You're not in an instance." end
-  return "You're in " .. plain(name) .. " (instance " .. tostring(id) .. ")."
-end
+function UI.SyncStatus() return ns.Sync.Status(sync.pasted) end
 
 local dialog
 
@@ -764,7 +655,7 @@ local function at(piece, y, x)
 end
 
 -- The click target over a row of the raid table: choosing it chooses that row's raid (or off),
--- and hovering it shows tip, the row's full text. Choosing the selected row again changes nothing.
+-- and hovering it shows tip, the row's tooltip lines. Choosing the selected row again changes nothing.
 local function drawPick(index, choice, y, height, tip)
   local b = sync.picks[index]
   if not b then
@@ -774,28 +665,18 @@ local function drawPick(index, choice, y, height, tip)
     tipOn(b)
     sync.picks[index] = b
   end
-  b.choice, b.tip = choice, tip
+  b.choice, b.tip = choice, table.concat(tip, "\n")
   b:SetSize(CONTENT_WIDTH, height)
   at(b, y - 4)
   return b
 end
 
--- One row of the raid table: its choice, cells by column, and Remove for a pasted raid.
-local function drawRaid(index, raid, y, on)
-  local snapshot = ns.Raids.Get(raid.id)
-  local players, total = reserveCounts(snapshot)
-  local awards = #ns.Raids.Awards(raid.id)
-  local pastedAt = raid.origin == "pasted" and "Pasted " .. clock(raid.loadedAt) or "Pasted"
+-- One row of the raid table (Sync.RaidList): its choice, cells by column, and Remove for a pasted raid.
+local function drawRaid(index, data, y)
   local row = {}
-  for column, value in pairs({
-    radio = RADIO[on],
-    name = raidCell(raid),
-    when = whenText(raid),
-    instance = raid.instance and tostring(raid.instance) or AMBER:format("None"),
-    counts = players .. " · " .. total,
-    awards = awards > 0 and tostring(awards) or GREY:format("-"),
-    pasted = raid.pasted and GREY:format(pastedAt) or "",
-  }) do
+  local values = { radio = RADIO[data.selected] }
+  for column, value in pairs(data.cells) do values[column] = value end
+  for column, value in pairs(values) do
     sync.cells[column] = sync.cells[column] or {}
     local text = cell(index, sync.cells[column], sync.child, "GameFontHighlightSmall")
     at(text, y, RAID_COLUMNS[column][1])
@@ -803,7 +684,7 @@ local function drawRaid(index, raid, y, on)
     text:SetText(value)
     row[column] = text
   end
-  if raid.pasted then
+  if data.removable then
     local b = sync.removes[index]
     if not b then
       b = newButton(sync.child, "Remove", 60, 18)
@@ -811,12 +692,12 @@ local function drawRaid(index, raid, y, on)
       b:SetScript("OnClick", function(self) remove(self.raidId) end)
       sync.removes[index] = b
     end
-    b.raidId = raid.id
+    b.raidId = data.choice
     at(b, y - 3, CONTENT_WIDTH - 62)
     row.remove = b
   end
   local height = 22
-  row.pick = drawPick(index, raid.id, y, height, raidName(raid) .. "\n" .. whenText(raid))
+  row.pick = drawPick(index, data.choice, y, height, data.tip)
   return row, height
 end
 
@@ -1079,7 +960,8 @@ end
 function UI.RefreshSync()
   if ns.StartQuestion then ns.StartQuestion.Recheck() end
   if not sync.child or not window:IsShown() or not UI.tabs.Sync:IsShown() then return end
-  local raids, status, inbox = ns.Raids.Status()
+  local raids, status = ns.Raids.Status()
+  local list = ns.Sync.RaidList()
   for _, pool in pairs(sync.cells) do
     for _, text in ipairs(pool) do text:Hide() end
   end
@@ -1105,13 +987,12 @@ function UI.RefreshSync()
   at(sync.raidsHeading, y)
   y = y + 18
   sync.rows = {}
-  if #raids > 0 then
+  if list.off then
     at(sync.columns, y)
     y = y + 18
-    for i, raid in ipairs(raids) do
-      local on = raid.id == status.activeRaid
-      local row, height = drawRaid(i, raid, y, on)
-      if on then
+    for i, data in ipairs(list.rows) do
+      local row, height = drawRaid(i, data, y)
+      if data.selected then
         at(sync.selected, y - 4)
         sync.selected:SetHeight(height)
         row.selected = true
@@ -1120,25 +1001,25 @@ function UI.RefreshSync()
       y = y + height
     end
     -- Not a guild run, as the table's last row.
-    local off = status.activeBy == "off"
+    local off = list.off
     at(sync.offRadio, y, RAID_COLUMNS.radio[1])
-    sync.offRadio:SetText(RADIO[off])
+    sync.offRadio:SetText(RADIO[off.selected])
     at(sync.offLabel, y, RAID_COLUMNS.name[1])
-    sync.offPick = drawPick(#raids + 1, "off", y, 22,
-      "Not a guild run: the add-on stays off until you leave the group")
-    if off then
+    sync.offLabel:SetText(off.text)
+    sync.offPick = drawPick(#list.rows + 1, off.choice, y, 22, off.tip)
+    if off.selected then
       at(sync.selected, y - 4)
       sync.selected:SetHeight(22)
     end
     y = y + 22
     at(sync.where, y)
-    sync.where:SetText(whereText())
+    sync.where:SetText(ns.Sync.WhereLine())
     y = y + sync.where:GetStringHeight() + 4
     at(sync.whereHint, y)
     y = y + sync.whereHint:GetStringHeight() + 6
   end
   at(sync.helper, y + 2)
-  sync.helper:SetText(helperText(inbox))
+  sync.helper:SetText(ns.Sync.HelperLine())
   y = y + math.max(24, sync.helper:GetStringHeight() + 10)
   at(sync.inHeading, y)
   y = y + 18
@@ -1204,7 +1085,7 @@ local function buildSync(content)
     return piece
   end
   sync.offRadio = newText(sync.child, "GameFontHighlightSmall")
-  sync.offLabel = line("GameFontHighlightSmall", OFF_LABEL)
+  sync.offLabel = line("GameFontHighlightSmall", "")
   sync.offLabel:SetWidth(CONTENT_WIDTH - RAID_COLUMNS.name[1])
   sync.where = line("GameFontHighlightSmall")
   sync.whereHint = line("GameFontHighlightSmall",
@@ -1448,30 +1329,10 @@ function UI.Toggle()
 end
 
 -- The tooltip's raid line: the selected raid's name, or why there is none.
-function UI.RaidLine()
-  local raids, status = ns.Raids.Status()
-  local snapshot = ns.Raids.Get(status.activeRaid)
-  if snapshot then return raidName(snapshot) end
-  if status.activeBy == "off" then return "Not a guild run." end
-  if #raids == 0 then return "No raids loaded." end
-  return "No raid chosen yet."
-end
+function UI.RaidLine() return ns.Sync.RaidLine() end
 
 -- The tooltip's lines: { text, kind } with kind "title", "text", "warning" or "hint".
-function UI.TooltipLines()
-  local lines = {
-    { "Bureaucracy Forever", "title" },
-    { UI.RaidLine(), "text" },
-  }
-  local count = #ns.Tracking.Pending()
-  if count > 0 then
-    local noun = count == 1 and " hand-out" or " hand-outs"
-    lines[#lines + 1] = { count .. noun .. " not confirmed", "warning" }
-  end
-  lines[#lines + 1] = { "Click: open the window", "hint" }
-  lines[#lines + 1] = { "Drag: move the button", "hint" }
-  return lines
-end
+function UI.TooltipLines() return ns.Sync.TooltipLines() end
 
 local COLORS = {
   title = { 1, 1, 1 }, text = { 1, 1, 1 }, warning = { 1, 0.6, 0.1 }, hint = { 0.7, 0.7, 0.7 },
@@ -1574,7 +1435,7 @@ local function buildButton()
 end
 
 -- The pieces the raid question (StartQuestion.lua) draws with.
-for key, value in pairs({ plain = plain, raidName = raidName, goneName = goneName, whenText = whenText,
+for key, value in pairs({ plain = plain, raidName = raidName, goneName = goneName, whenText = ns.Sync.When,
   reserveCounts = reserveCounts, plural = plural, newNote = newNote, setNote = setNote, RADIO = RADIO,
   WHITE = WHITE }) do
   UI.parts[key] = value
