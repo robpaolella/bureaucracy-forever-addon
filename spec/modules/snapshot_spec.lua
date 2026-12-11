@@ -230,6 +230,17 @@ describe("Sync.ReadPasted", function()
       assert.is_table(Sync.ReadPasted(paste(text)))
     end)
 
+    it("keeps a boss whose items list is empty beside bosses with items and Trash", function()
+      local text = edit('{ id = "lb_magmadar", name = "Magmadar", trash = false, items = { 16796, 16805 } }',
+        '{ id = "lb_magmadar", name = "Magmadar", trash = false, items = {} }')
+      local snapshot = Sync.ReadPasted(paste(text))
+      assert.is_table(snapshot)
+      assert.are.equal(3, #snapshot.bosses)
+      assert.are.equal("lb_magmadar", snapshot.bosses[2].id)
+      assert.are.same({}, snapshot.bosses[2].items)
+      assert.are.same({ 16800, 16805 }, snapshot.bosses[1].items)
+    end)
+
     it("refuses a missing required field, naming it", function()
       refused(paste(edit("durationMin = 240, ", "")), "durationMin is missing")
       refused(paste(edit('char = "Dee Holt", ', "")), "awards 1, char is missing")
