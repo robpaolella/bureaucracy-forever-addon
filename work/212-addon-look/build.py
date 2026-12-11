@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Builds design/212-addon-look/versions/*.html from src/. Run from anywhere: python3 work/212-addon-look/build.py"""
+import base64, pathlib, subprocess
+here = pathlib.Path(__file__).resolve().parent
+repo = here.parents[1]
+media = repo / "spec/probe/BFProbe/Media"
+out = repo / "design/212-addon-look/versions"
+site = pathlib.Path("/git/bureaucracy-forever")
+def b64(p): return base64.b64encode(pathlib.Path(p).read_bytes()).decode()
+def site_file(path):
+    return subprocess.run(["git", "-C", str(site), "show", "origin/main:" + path], capture_output=True, check=True).stdout
+logo = subprocess.run(["magick", str(repo / "Media/Logo.tga"), "png:-"], capture_output=True, check=True).stdout
+subs = {
+    "ARCHIVO400": b64(media / "Archivo-Regular.ttf"), "ARCHIVO500": b64(media / "Archivo-Medium.ttf"),
+    "ARCHIVO600": b64(media / "Archivo-SemiBold.ttf"), "NEWS400": b64(media / "Newsreader-Regular.ttf"),
+    "NEWS600": b64(media / "Newsreader-SemiBold.ttf"), "CINZEL600": b64(media / "Cinzel-SemiBold.ttf"),
+    "WORDMARK": base64.b64encode(site_file("public/brand/wordmark.png")).decode(),
+    "MARK": base64.b64encode(site_file("public/brand/mark.png")).decode(),
+    "LOGO": base64.b64encode(logo).decode(),
+    "CSS": (here / "src/style.css").read_text() + (here / "src/shell.css").read_text(),
+    "JS": (here / "src/app.js").read_text(),
+}
+names = {"a": "the site's header", "b": "a side rail"}
+out.mkdir(parents=True, exist_ok=True)
+tpl = (here / "src/page.html").read_text()
+for v, n in names.items():
+    html = tpl
+    for k, val in {**subs, "V": v, "VU": v.upper(), "VNAME": n}.items():
+        html = html.replace("{{" + k + "}}", val)
+    (out / f"{v}.html").write_text(html)
+    print(out / f"{v}.html", len(html))

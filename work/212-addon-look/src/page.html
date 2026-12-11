@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design #212, version {{V}}: the add-on's look, window and Settings</title>
+<style>
+/* The fonts the add-on ships (BF Probe v7's static TTFs, made from the site's fonts; OFL). */
+@font-face{font-family:"Archivo";font-weight:400;src:url(data:font/ttf;base64,{{ARCHIVO400}}) format("truetype");}
+@font-face{font-family:"Archivo";font-weight:500;src:url(data:font/ttf;base64,{{ARCHIVO500}}) format("truetype");}
+@font-face{font-family:"Archivo";font-weight:600;src:url(data:font/ttf;base64,{{ARCHIVO600}}) format("truetype");}
+@font-face{font-family:"Newsreader";font-weight:400;src:url(data:font/ttf;base64,{{NEWS400}}) format("truetype");}
+@font-face{font-family:"Newsreader";font-weight:600;src:url(data:font/ttf;base64,{{NEWS600}}) format("truetype");}
+@font-face{font-family:"Cinzel";font-weight:600;src:url(data:font/ttf;base64,{{CINZEL600}}) format("truetype");}
+{{CSS}}
+</style></head>
+<body>
+<div class="proto" role="region" aria-label="Prototype controls">
+  <b>Prototype controls, not part of the add-on.</b>
+  <span>Version {{VU}}: {{VNAME}}</span>
+  <label for="pick">State</label><select id="pick"></select>
+  <button type="button" id="reset">Reset state</button>
+  <span class="hint">In the window: click the sections, toggles and window size; × or Esc closes it, the minimap button opens it. One game unit = one pixel at window size 100%.</span>
+</div>
+<div class="viewport" id="viewport"><div class="screen" id="screen"></div></div>
+<script>window.BF_VERSION="{{V}}";window.BF_IMG={wordmark:"data:image/png;base64,{{WORDMARK}}",mark:"data:image/png;base64,{{MARK}}",logo:"data:image/png;base64,{{LOGO}}"};</script>
+<script>{{JS}}</script>
+</body></html>
