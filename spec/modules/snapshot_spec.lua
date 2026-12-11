@@ -389,3 +389,143 @@ describe("Sync.ReadPasted", function()
     assert.are.same({}, BureaucracyForeverDB)
   end)
 end)
+
+describe("roster, stand-by, officers and class (ADDON-SPEC 3.1)", function()
+  local ns, Sync
+
+  before_each(function()
+    ns = wow.start()
+    ns.version = "0.1.0"
+    Sync = ns.Sync
+  end)
+
+  -- The example with a text added after its awards.
+  local function withTail(tail) return edit("awards = {", tail .. " awards = {") end
+  local function load(tail) return Sync.ReadPasted(paste(withTail(tail))) end
+  local function refused(tail, pattern)
+    local snapshot, err = load(tail)
+    assert.is_nil(snapshot)
+    assert.is_truthy(err:find(pattern, 1, true), err)
+  end
+  local function member(char, role, extra)
+    return string.format('{ user = "u_%s", char = "%s", role = "%s"%s }', char:sub(1, 2), char, role,
+      extra or "")
+  end
+
+  describe("roster and stand-by", function()
+    it("keeps filled lists, with their class", function()
+      local snapshot = load("roster = { " .. member("Ana Vale", "tank", ', class = "paladin"') .. ", "
+        .. member("Bo Marsh", "dps") .. " }, standby = { " .. member("Cy Orchard", "healer") .. " },")
+      assert.are.same({
+        { user = "u_An", char = "Ana Vale", role = "tank", class = "paladin" },
+        { user = "u_Bo", char = "Bo Marsh", role = "dps" },
+      }, snapshot.roster)
+      assert.are.same({ { user = "u_Cy", char = "Cy Orchard", role = "healer" } }, snapshot.standby)
+    end)
+
+    it("keeps an empty list empty and an absent list absent", function()
+      local snapshot = load("roster = {},")
+      assert.are.same({}, snapshot.roster)
+      assert.is_nil(snapshot.standby)
+      local plain = Sync.ReadPasted(paste(EXAMPLE))
+      assert.is_nil(plain.roster)
+      assert.is_nil(plain.standby)
+    end)
+
+    it("refuses a list that isn't a list, an entry with no char and a role outside the three", function()
+      refused('roster = "Ana Vale",', "roster should be a list")
+      refused('standby = { user = "u", char = "Ana Vale", role = "tank" },', "standby should be a list")
+      refused('roster = { { user = "u_an", role = "tank" } },', "roster 1, char is missing")
+      refused('roster = { { user = "u_an", char = "Ana Vale", role = "bard" } },', "role has the wrong type")
+      refused('roster = { { user = "u_an", char = "Ana Vale" } },', "role is missing")
+    end)
+
+    it("keeps a repeated name once, at its first place, within a list and across both", function()
+      local snapshot = load("roster = { " .. member("Ana Vale", "tank") .. ", " .. member("Bo Marsh", "dps")
+        .. ", " .. member("Ana Vale", "healer") .. " }, standby = { " .. member("Bo Marsh", "tank") .. ", "
+        .. member("Cy Orchard", "dps") .. " },")
+      assert.are.same({ "Ana Vale", "Bo Marsh" }, { snapshot.roster[1].char, snapshot.roster[2].char })
+      assert.are.equal(2, #snapshot.roster)
+      assert.are.equal("tank", snapshot.roster[1].role)
+      assert.are.same({ "Cy Orchard" }, { snapshot.standby[1].char })
+      assert.are.equal(1, #snapshot.standby)
+    end)
+
+    it("compares names exactly", function()
+      local snapshot = load("roster = { " .. member("Ana Vale", "tank") .. ", " .. member("ana vale", "dps")
+        .. " },")
+      assert.are.equal(2, #snapshot.roster)
+    end)
+  end)
+
+  describe("officers", function()
+    it("keeps a valid list, an empty list and an absent list", function()
+      assert.are.same({ "Ana Vale", "Bo Marsh" }, load('officers = { "Ana Vale", "Bo Marsh" },').officers)
+      assert.are.same({}, load("officers = {},").officers)
+      assert.is_nil(load("").officers)
+    end)
+
+    it("keeps a repeated name once, at its first place", function()
+      assert.are.same({ "Bo Marsh", "Ana Vale" },
+        load('officers = { "Bo Marsh", "Ana Vale", "Bo Marsh" },').officers)
+    end)
+
+    it("passes an accented name", function()
+      -- "Zoë Vale", with the ë as its UTF-8 bytes escaped as the site writes it.
+      assert.are.same({ "Zo\195\171 Vale" }, load('officers = { "Zo\\195\\171 Vale" },').officers)
+    end)
+
+    it("refuses what isn't a list of strings", function()
+      refused('officers = "Ana Vale",', "officers should be a list")
+      refused('officers = { "Ana Vale", 5 },', "officers 2 has the wrong type")
+    end)
+
+    it("refuses a name that isn't First Last", function()
+      for _, name in ipairs({ "Ana", "Ana Vale Jr", "A Vale", "Ana V", "Abcdefghijklm Vale",
+        "Ana Abcdefghijklm", "Ana  Vale", " Ana Vale", "Ana Vale ", "Ana V4le", "Ana-Lee Vale",
+        "Ana Va\\195\\151e" }) do
+        refused('officers = { "' .. name .. '" },', "isn't a name like")
+      end
+    end)
+
+    it("accepts the letter limits", function()
+      local twelve = "Abcdefghijkl"
+      assert.are.same({ "Ab " .. twelve }, load('officers = { "Ab ' .. twelve .. '" },').officers)
+    end)
+  end)
+
+  describe("class", function()
+    it("is kept on holders, roster and stand-by entries", function()
+      local snapshot = load("roster = { " .. member("Ana Vale", "tank", ', class = "druid"')
+        .. " }, standby = { " .. member("Bo Marsh", "dps", ', class = "mage"') .. " },")
+      assert.are.equal("druid", snapshot.roster[1].class)
+      assert.are.equal("mage", snapshot.standby[1].class)
+      local holders = Sync.ReadPasted(paste(edit('char = "Ana Vale", kind = "HR", trial = false }',
+        'char = "Ana Vale", kind = "HR", trial = false, class = "paladin" }'))).reserves[16805]
+      assert.are.equal("paladin", holders[1].class)
+      assert.is_nil(holders[2].class)
+    end)
+
+    it("is dropped and logged when unknown or not a string, and the snapshot loads", function()
+      for _, value in ipairs({ '"monk"', "7", '"Paladin"', "true", "{}" }) do
+        ns.log = {}
+        local snapshot = load("roster = { " .. member("Ana Vale", "tank", ", class = " .. value) .. " },")
+        assert.is_table(snapshot, value)
+        assert.is_nil(snapshot.roster[1].class)
+        assert.are.equal(1, #ns.log)
+      end
+    end)
+  end)
+
+  it("reads pasted text with all four fields end to end", function()
+    local text = edit('trial = false }', 'trial = false, class = "paladin" }')
+    local extra = ' officers = { "Ana Vale", "Bo Marsh" }, roster = {}, standby = {}, awards = {'
+    text = text:gsub("awards = {", extra)
+    local tree = assert(ns.Snapshot.Parse(assert(ns.Snapshot.Assemble(paste(text)))))
+    local snapshot = assert(ns.Snapshot.Validate(tree, "0.1.0"))
+    assert.are.same({ "Ana Vale", "Bo Marsh" }, snapshot.officers)
+    assert.are.same({}, snapshot.roster)
+    assert.are.same({}, snapshot.standby)
+    assert.are.equal("paladin", snapshot.reserves[16805][1].class)
+  end)
+end)
