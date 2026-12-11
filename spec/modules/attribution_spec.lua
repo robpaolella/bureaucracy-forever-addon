@@ -84,6 +84,17 @@ describe("Attribution", function()
     assert.are.equal("luc", A.Suggest(3, "c1"))
   end)
 
+  it("copes with a boss whose items list is empty: an item no boss lists still gets Trash", function()
+    choose({ bosses = {
+      { id = "luc", name = "Lucifron", trash = false, items = { 1 } },
+      { id = "emp", name = "Ragnaros", trash = false, items = {} },
+      { id = "tra", name = "Trash", trash = true, items = {} } } })
+    assert.are.equal("luc", A.Suggest(1, "c1"))
+    assert.are.same({ "tra", "unlisted" }, { A.Suggest(99, "c1") })
+    choose({ bosses = { { id = "emp", name = "Ragnaros", trash = false, items = {} } } })
+    assert.are.same({ nil, "unlisted" }, { A.Suggest(99, "c1") })
+  end)
+
   it("gives an unlisted item the Trash row, or none without one, and says it is unlisted", function()
     choose()
     assert.are.same({ "tra", "unlisted" }, { A.Suggest(99, "c1") })

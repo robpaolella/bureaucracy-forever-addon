@@ -2,7 +2,11 @@
 -- draws one: an icon, a lead, a hint, a download link in a copyable box and buttons, each part
 -- optional. A notice raised during a boss fight waits and shows when the fight ends, so it never
 -- covers the loot pop-up. The update notice (#109) is raised when a loaded snapshot's `addon`
--- record names a newer version; the handover notice (#110) uses the same window.
+-- record names a newer version; the handover notice (#110) uses the same window. Its decisions are
+-- functions that return data and draw nothing: Notice.View(key) (the view to draw for the notice
+-- showing or held under that key, with a Close button when it has none; nil for any other key),
+-- Notice.Drawable(view) (the same for a raised view) and Notice.State() ({ showing = key, held = key },
+-- nil for none).
 local _, ns = ...
 
 local Notice = {}
@@ -24,8 +28,28 @@ local function hide()
   frame:Hide()
 end
 
+-- The view to draw: as raised, with a Close button when it has no buttons.
+function Notice.Drawable(view)
+  local drawn = {}
+  for k, v in pairs(view) do drawn[k] = v end
+  drawn.buttons = view.buttons or { { label = "Close" } }
+  return drawn
+end
+
+-- The view to draw for the notice showing or held under key.
+function Notice.View(key)
+  for _, notice in ipairs({ shown or false, pending or false }) do
+    if notice and notice.key == key then return Notice.Drawable(notice.view) end
+  end
+end
+
+-- Which notice is on screen and which is held (for a fight or the window), by key.
+function Notice.State()
+  return { showing = shown and shown.key or nil, held = pending and pending.key or nil }
+end
+
 local function draw()
-  local view = shown.view
+  local view = Notice.Drawable(shown.view)
   for _, b in ipairs(frame.buttons) do b:Hide() end
   local y = 18
   frame.icon:Hide()
@@ -58,7 +82,7 @@ local function draw()
     frame.link:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
     y = y + 30
   end
-  local buttons = view.buttons or { { label = "Close" } }
+  local buttons = view.buttons
   local width = 0
   for i, b in ipairs(buttons) do
     local button = frame.buttons[i]
