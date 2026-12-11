@@ -165,7 +165,31 @@ describe("Drops", function()
       wow.state.bagsUnread = false
       wow.fire("BAG_UPDATE", 0)
       wow.advance(1)
-      assert.same({ "unresolved", "bags unread when taken" }, { state(id), D.Get(id).why })
+      assert.same({ "unresolved", "bags not fully read when taken" }, { state(id), D.Get(id).why })
+    end)
+
+    it("lets no later take claim a copy an unresolved take may own", function()
+      local a, b = record(1, "c1"), record(1, "c2")
+      assert(D.Take(a))
+      assert(D.Take(b))
+      bag(1, copy(1, "g1")) -- a's copy, which either could own
+      assert.same({ "unresolved", "unresolved" }, { state(a), state(b) })
+      local c = record(1, "c3")
+      assert(D.Take(c))
+      bag(2, copy(1, "g2")) -- b's late copy
+      assert.same({ "unresolved", "a copy another take could own" }, { state(c), D.Get(c).why })
+      assert.is_nil(D.Find("g2"))
+    end)
+
+    it("leaves a take unresolved when a copy already in the bags had no id", function()
+      bag(1, copy(1, nil))
+      local id = record(1)
+      assert(D.Take(id))
+      wow.state.bags[0][1].guid = "old" -- its id reads now
+      wow.fire("BAG_UPDATE", 0)
+      wow.advance(1)
+      assert.same({ "unresolved", "bags not fully read when taken" }, { state(id), D.Get(id).why })
+      assert.is_nil(D.Find("old"))
     end)
 
     it("leaves both unresolved when two copies show the same id", function()

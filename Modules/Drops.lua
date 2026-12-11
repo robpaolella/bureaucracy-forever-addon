@@ -115,17 +115,21 @@ end
 -- unresolved, when a new copy has no id or a shared id, when another batch could own a new copy
 -- too, when there are more new copies than drops, or when the bags couldn't be read at the take and
 -- a copy of the item turns up. Fewer: the rest wait, or on the check at login are unresolved.
+-- An unresolved take with no copy picked still guards the copies new to it, which may be its own:
+-- it makes a later take that sees them unresolved too, until the loot master picks.
 local function match(bags, count, full)
   local claimed = {}
   for _, drop in pairs(store(false).items) do
     if drop.copy and drop.state ~= TAKEN then claimed[drop.copy] = true end
   end
   local batches, order = {}, {}
-  for _, drop in ipairs(sorted(function(d) return d.state == TAKEN end)) do
+  local function pending(d) return d.state == TAKEN or (d.state == UNRESOLVED and not d.copy and d.taken) end
+  for _, drop in ipairs(sorted(pending)) do
+    local guard = drop.state == UNRESOLVED
     local seen = drop.before and table.concat(drop.before, ",") or "unread"
-    local sig = table.concat({ drop.item, tostring(drop.corpse), seen }, ";")
+    local sig = table.concat({ guard and "guard" or "take", drop.item, tostring(drop.corpse), seen }, ";")
     if not batches[sig] then
-      batches[sig] = { item = drop.item, unread = drop.before == nil, before = {}, drops = {} }
+      batches[sig] = { item = drop.item, unread = drop.before == nil, guard = guard, before = {}, drops = {} }
       for _, guid in ipairs(drop.before or {}) do batches[sig].before[guid] = true end
       order[#order + 1] = batches[sig]
     end
@@ -143,11 +147,12 @@ local function match(bags, count, full)
     end
   end
   for _, batch in ipairs(order) do
+    if batch.guard then batch.drops = {} end -- already unresolved: it only guards
     local new = batch.new
     for _, c in ipairs(new) do
       if c.guid and owners[c.guid] > 1 then batch.why = batch.why or "a copy another take could own" end
     end
-    if #new > 0 and batch.unread then batch.why = batch.why or "bags unread when taken" end
+    if #new > 0 and batch.unread then batch.why = batch.why or "bags not fully read when taken" end
     if #new > #batch.drops then batch.why = batch.why or "more copies than drops" end
     for i, drop in ipairs(batch.drops) do
       if batch.why then
@@ -238,7 +243,8 @@ end
 local function get(id) return ns.db.drops and ns.db.drops.items[id] end
 
 -- The item left the corpse for the loot master's bags. The copies of it already in the bags are
--- noted, so the check tells the new one apart; with the bags unread, none are (before stays nil).
+-- noted, so the check tells the new one apart; with the bags unread, or a copy there with no id,
+-- none are (before stays nil).
 function Drops.Take(id)
   local drop = get(id)
   if not drop then return nil, "unknown" end
@@ -250,9 +256,16 @@ function Drops.Take(id)
   if bags then
     drop.before = {}
     for _, c in ipairs(bags) do
-      if c.item == drop.item and c.guid then drop.before[#drop.before + 1] = c.guid end
+      if c.item == drop.item then
+        -- A copy already here with no id can't be told from a new one later: the take is unknown.
+        if not c.guid then
+          drop.before = nil
+          break
+        end
+        drop.before[#drop.before + 1] = c.guid
+      end
     end
-    table.sort(drop.before)
+    if drop.before then table.sort(drop.before) end
   end
   return true
 end
