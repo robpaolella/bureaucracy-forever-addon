@@ -324,9 +324,15 @@ end)
 -- a Take all run is its own, settled above.
 local function byHand(link, slot)
   keepLive()
+  -- A cleared one is the one that left (the earliest first), else the one in the slot, else the first.
   local pick
   for _, e in ipairs(entries) do
-    if e.link == link and (not pick or (e.slot == slot and e.open)) then pick = e end
+    if e.link == link then
+      local better = not pick
+        or (e.cleared and (not pick.cleared or e.cleared < pick.cleared))
+        or (not pick.cleared and not e.cleared and e.slot == slot and e.open)
+      if better then pick = e end
+    end
   end
   if pick then
     pick.done = true

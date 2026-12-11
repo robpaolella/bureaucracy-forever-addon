@@ -266,14 +266,16 @@ local function checkNow()
 end
 
 local waiting = false
-ns.On("BAG_UPDATE", function()
+-- A check after the next quiet moment; one is enough for a burst of calls.
+local function schedule()
   if waiting then return end
   waiting = true
   C_Timer.After(Drops.checkWait, function()
     waiting = false
     checkNow()
   end)
-end)
+end
+ns.On("BAG_UPDATE", schedule)
 
 -- The first PLAYER_ENTERING_WORLD of a session is the login or the /reload.
 local entered = false
@@ -406,6 +408,7 @@ function Drops.Take(id)
   else
     drop.before = copiesNow(drop)
   end
+  schedule() -- the copy may be in the bags already (it can come before the take is recorded)
   return true
 end
 
