@@ -284,6 +284,13 @@ local function installGlobals(metadata)
   _G.GiveMasterLoot = function(i, index)
     wow.gives[#wow.gives + 1] = { slot = i, candidate = index }
   end
+  -- The game's named error texts for a failed master-loot give (UI_ERROR_MESSAGE). The stand-in's own
+  -- words: the add-on matches the names, never the texts (#222).
+  _G.ERR_INV_FULL = "Inventory is full."
+  _G.ERR_LOOT_MASTER_INV_FULL = "That player's inventory is full."
+  _G.ERR_ITEM_MAX_COUNT = "You can't carry any more of these items."
+  _G.ERR_LOOT_MASTER_UNIQUE_ITEM = "That player has too many of that item already."
+  _G.ERR_LOOT_CANT_LOOT_THAT_NOW = "You can't loot that now."
   -- Whether two units (a token or a name) are the same character.
   _G.UnitIsUnit = function(a, b)
     local function nameOf(u)
@@ -342,6 +349,43 @@ local function installGlobals(metadata)
       if not item then return nil end
       return item.name, item.link, 4, 0, 0, "", "", 1, "", item.icon
     end,
+    -- A bag copy's own id, from an item location (as assumed for WoW Forever, #221).
+    GetItemGUID = function(location)
+      local item = wow.bagItem(location.bag, location.slot)
+      return item and item.guid or nil
+    end,
+  }
+
+  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines } }
+  -- (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its trade-time
+  -- tooltip line (nil for none), lines any other tooltip lines; wow.state.noTooltip makes the
+  -- tooltip call give nothing. wow.state.bagsUnread makes every bag read
+  -- as size 0, as the game's may at login before the bags have loaded.
+  _G.NUM_BAG_SLOTS = 4
+  _G.C_Container = {
+    GetContainerNumSlots = function(bag)
+      if wow.state.bagsUnread then return 0 end
+      return (wow.state.bags[bag] or {}).size or 0
+    end,
+    GetContainerItemInfo = function(bag, index)
+      local item = wow.bagItem(bag, index)
+      if item then return { itemID = item.id, hyperlink = item.link, stackCount = 1 } end
+    end,
+  }
+  _G.BIND_TRADE_TIME_REMAINING =
+    "You may trade this item with players that were also eligible to loot this item for the next %s."
+  _G.C_TooltipInfo = {
+    GetBagItem = function(bag, index)
+      local item = wow.bagItem(bag, index)
+      if not item or wow.state.noTooltip then return nil end
+      local lines = { { leftText = item.link } }
+      for _, text in ipairs(item.lines or {}) do lines[#lines + 1] = { leftText = text } end
+      if item.trade then lines[#lines + 1] = { leftText = item.trade } end
+      return { lines = lines }
+    end,
+  }
+  _G.ItemLocation = {
+    CreateFromBagAndSlot = function(_, bag, index) return { bag = bag, slot = index } end,
   }
   _G.GetLootThreshold = function() return wow.state.lootThreshold end
   -- The loot method, as wow.state.lootMethod = { method, partyIndex, raidIndex } (index 0: the player).
@@ -423,7 +467,8 @@ function wow.start(options)
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},
     items = {}, screen = options.screen or { width = 1920, height = 1080 }, cursor = { 0, 0 },
-    time = 1792000000, instance = { name = "Eastern Kingdoms", type = "none", id = 0 } }
+    time = 1792000000, instance = { name = "Eastern Kingdoms", type = "none", id = 0 },
+    bags = { [0] = { size = 16 } } }
   local metadata, files = wow.readToc()
   wow.addonName = TOC:gsub("%.toc$", "")
   installGlobals(metadata)
@@ -442,6 +487,20 @@ function wow.start(options)
   end
   wow.fire("ADDON_LOADED", wow.addonName)
   return wow.ns
+end
+
+-- The item in a bag slot, or nil.
+function wow.bagItem(bag, slot)
+  if wow.state.bagsUnread then return nil end
+  local item = (wow.state.bags[bag] or {})[slot]
+  if type(item) == "table" then return item end
+end
+
+-- Puts an item in a bag slot (nil empties it) and fires BAG_UPDATE for the bag.
+function wow.setBag(bag, slot, item)
+  wow.state.bags[bag] = wow.state.bags[bag] or { size = 16 }
+  wow.state.bags[bag][slot] = item
+  wow.fire("BAG_UPDATE", bag)
 end
 
 function wow.fire(event, ...)
@@ -506,6 +565,11 @@ function wow.bossFight(on)
     wow.fire("ADDON_RESTRICTION_STATE_CHANGED", _G.Enum.AddOnRestrictionType[name], on and 1 or 0)
   end
   if not on then wow.fire("ENCOUNTER_END", 1, "Boss", 0, 5, 1) end
+end
+
+-- The game's error line for a failed action: UI_ERROR_MESSAGE with a code and the text.
+function wow.uiError(text)
+  wow.fire("UI_ERROR_MESSAGE", 0, text)
 end
 
 function wow.closeLoot()

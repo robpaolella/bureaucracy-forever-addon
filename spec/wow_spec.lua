@@ -59,4 +59,17 @@ describe("the game stand-in", function()
     wow.closeLoot()
     assert.are.equal(0, GetNumLootItems())
   end)
+  it("fakes the game's error line for a failed give, with its named texts", function()
+    wow.start()
+    local heard
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("UI_ERROR_MESSAGE")
+    frame:SetScript("OnEvent", function(_, event, code, text) heard = { event, code, text } end)
+    wow.uiError(_G.ERR_INV_FULL)
+    assert.are.same({ "UI_ERROR_MESSAGE", 0, _G.ERR_INV_FULL }, heard)
+    for _, name in ipairs({ "ERR_INV_FULL", "ERR_LOOT_MASTER_INV_FULL", "ERR_ITEM_MAX_COUNT",
+      "ERR_LOOT_MASTER_UNIQUE_ITEM", "ERR_LOOT_CANT_LOOT_THAT_NOW" }) do
+      assert.are.equal("string", type(_G[name]), name)
+    end
+  end)
 end)

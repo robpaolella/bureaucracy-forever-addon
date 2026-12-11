@@ -13,6 +13,7 @@ Modules\Snapshot.lua
 Modules\Raids.lua
 Modules\Selection.lua
 Modules\Attribution.lua
+Modules\Drops.lua
 Modules\OpText.lua
 Modules\Digest.lua
 Modules\Sync.lua
@@ -28,4 +29,5 @@ Modules\AwardsTab.lua
 Modules\StartQuestion.lua
 Modules\Notice.lua
 Modules\OutsideHandout.lua
+Modules\TakeAll.lua
 Inbox.lua

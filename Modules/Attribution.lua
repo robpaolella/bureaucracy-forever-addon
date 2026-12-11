@@ -64,6 +64,18 @@ ns.On("ENCOUNTER_END", function(id, name, _, _, success)
   ns.UI.RefreshReserves() -- the heading gains its "· killed" mark if the tab is open
 end)
 
+-- The selected loaded raid's id, or nil with none or on a run that is not a guild run.
+function Attribution.Raid() return (current()) end
+
+-- The selected raid's id and the boss row id of the game's kill (encounter id and name), or nil for
+-- both with no raid selected or no one row matching.
+function Attribution.Boss(id, name)
+  local raidId, snapshot = current()
+  if not raidId then return nil end
+  local bossId = match(snapshot, id, name)
+  if bossId then return raidId, bossId end
+end
+
 -- True when this boss row is recorded as killed in the selected raid.
 function Attribution.Killed(bossId)
   local raidId = current()
