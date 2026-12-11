@@ -24,8 +24,9 @@
 -- practice one), choices ({ method, label (with the grey reserve note when the winner holds it), marked }
 -- in order), rollBox (the roll box shows, beside Open roll), roll (its text), askBoss (the boss is asked),
 -- boss ({ id, name, label (the name, or "Choose") } when asked, else nil), menu (the boss list,
--- { title, menu }, when asked), hint (naming party or raid chat), record ({ label, enabled, reason when
--- not enabled: no roll for an open roll, or no boss }), later ({ label, enabled }) }.
+-- { title, menu = { { id, name, selected, killed, text (the row's text) } } }, when asked),
+-- hint (naming party or raid chat), record ({ label, enabled, reason when not enabled: no roll for an
+-- open roll, or no boss }), later ({ label, enabled }) }.
 local _, ns = ...
 
 local OutsideHandout = {}
@@ -170,7 +171,12 @@ function OutsideHandout.Question()
   if shown.askBoss then
     local name = bossName(shown.boss)
     question.boss = { id = shown.boss, name = name, label = name or "Choose" }
-    question.menu = ns.Popup.BossMenu(shown.boss, h.raid)
+    local list = ns.Popup.BossMenu(shown.boss, h.raid)
+    for _, item in ipairs(list.menu) do
+      item.text = (item.selected and "> " or "   ") .. item.name
+        .. (item.killed and ("  · killed " .. item.killed) or "")
+    end
+    question.menu = list
   end
   return question
 end
@@ -190,8 +196,7 @@ local function drawMenu(list)
       menu.entries[i] = entry
     end
     entry.bossId = item.id
-    entry.label:SetText((item.selected and "> " or "   ") .. item.name
-      .. (item.killed and ("  · killed " .. item.killed) or ""))
+    entry.label:SetText(item.text)
     entry.background:SetColorTexture(0.08, 0.08, 0.08, 1)
     entry:ClearAllPoints()
     entry:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
