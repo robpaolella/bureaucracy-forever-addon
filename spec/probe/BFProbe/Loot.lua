@@ -383,6 +383,7 @@ local function tradeTest(rest)
       withTrade = withTrade + 1
       log("LOOT_TRADE", ("%s; bag %d slot %d %s; trade line: %s; lines: %s"):format(clock(), e.bag, e.slot,
         show(e.link), trade, table.concat(lines, " | ")))
+      say(("bag %d slot %d %s: %s"):format(e.bag, e.slot, show(e.link), trade))
     else
       without = without + 1
       -- Epic or better items with no trade line: what a non-tradeable or expired item shows.

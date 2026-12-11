@@ -260,6 +260,10 @@ end
 local function messageTest(rest)
   local sub, arg = rest:match("^(%S*)%s*(.-)$")
   sub = sub:lower()
+  -- A name alone ("loot 6 Ana Vale") sends to the group and whispers that name.
+  if sub ~= "" and sub ~= "group" and sub ~= "whisper" and sub ~= "burst" then
+    sub, arg = "", rest
+  end
   local channel = groupChannel()
   local where = ("%s; %s"):format(clock(), combatText())
   if sub == "burst" then
@@ -362,7 +366,7 @@ end
 
 Loot.AddTest(4, tradeTest, "/bfprobe loot 4 - the trade window: a button; set <bag> <slot>, place [use], auto [use], off, state")
 Loot.AddTest(5, receiveTest, "/bfprobe loot 5 [note] - who can receive: logs the partner, offer and last error after a trade")
-Loot.AddTest(6, messageTest, "/bfprobe loot 6 [group|whisper <name>|burst] - hidden messages in a boss fight; burst sends 20 out of combat")
+Loot.AddTest(6, messageTest, "/bfprobe loot 6 [<name>|group|whisper <name>|burst] - hidden messages in a boss fight; burst sends 20 out of combat")
 Loot.AddTest(7, rollTest, "/bfprobe loot 7 [now] - a Roll 1-100 button for a member")
 Loot.AddTest(8, inviteTest, "/bfprobe loot 8 - invites: v6's tests, unchanged")
 
