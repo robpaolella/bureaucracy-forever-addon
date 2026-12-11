@@ -119,9 +119,15 @@
     if (S.practice) h += note("warn", '<span class="w">Practice mode.</span> Reserves are made up from your group. Nothing is recorded or sent to the site.', btn("quiet", "Turn off", { sm: true, act: "practice-off" }));
     return h;
   }
+  // Version A: the run (officers) and the loot master sit under Loot's and Group's titles, not on every section.
+  function runMeta() {
+    if (V !== "a") return "";
+    var st = statusBits();
+    return '<div class="run-meta">' + (st.run ? "<div>" + st.run + "</div>" : "") + "<div>" + st.lm + "</div></div>";
+  }
   function lootBody() {
     var officer = S.role === "officer";
-    var h = head(officer ? RAID : "", "Loot") + banners();
+    var h = head(officer ? RAID : "", "Loot", runMeta()) + banners();
     if (S.role === "council") h += note("info", "You're on the loot council tonight. Items the loot master sends to the council show here for your vote.");
     h += officer
       ? empty("No loot yet tonight", "Loot a boss and its drops show here, each with who should get it.")
@@ -129,7 +135,7 @@
     return h;
   }
   function groupBody() {
-    return head(RAID, "Group") + banners() +
+    return head(RAID, "Group", runMeta()) + banners() +
       empty("No group yet", "Form or join a raid group. Who's in it, and who signed up for the raid, show here.");
   }
 
@@ -239,6 +245,7 @@
   function rolePills() {
     var h = S.role === "officer" ? pill("officer", "Officer") : S.role === "council" ? pill("council", "Council") : pill("neutral", "Member");
     if (S.practice) h = pill("warn", "Practice", true) + h;
+    if (S.fight && V === "a") h = pill("warn", "Boss fight", true) + h;
     return h;
   }
   function sections() { return S.role === "officer" ? ["loot", "group", "settings"] : ["loot", "settings"]; }
@@ -247,18 +254,16 @@
   function statusBits() {
     var lm = who("Ashla Brightwater", "priest") + (S.role === "officer" ? " (you)" : "");
     return {
-      raid: S.role === "officer" ? (S.notGuild ? "Not a guild run" : "<b>" + RAID + "</b>, Thu 11 Dec · chosen by " + who("Corwin Ashdown", "warrior")) : "",
-      lm: "Loot master: " + lm
+      lm: "Loot master: " + lm,
+      run: S.role === "officer" && !S.notGuild ? "Thu 11 Dec 20:00 · chosen by " + who("Corwin Ashdown", "warrior") : ""
     };
   }
   function shellA() {
-    var st = statusBits();
     return '<div class="win va" role="dialog" aria-label="Bureaucracy Forever" style="--s:' + (S.scale || 100) / 100 + '">' +
       '<div class="hdr"><div class="brand"><img class="wordmark" src="' + IMG.wordmark + '" alt="Bureaucracy"></div><nav>' +
       sections().map(function (s) { return '<a tabindex="0" data-sec="' + s + '" class="' + (S.sec === s ? "sel" : "") + '">' + NAMES[s] + "</a>"; }).join("") +
       '</nav><div class="right">' + rolePills() + '<button class="xbtn" data-act="close" aria-label="Close">×</button></div></div>' +
-      '<div class="content"><div class="scroll">' + body() + '</div><div class="sbar"><i></i></div></div>' +
-      '<div class="ftr"><span class="l">' + (st.raid || st.lm) + '</span><span class="r">' + (S.fight ? pill("warn", "Boss fight", true) : st.raid ? st.lm : "") + "</span></div></div>";
+      '<div class="content"><div class="scroll">' + body() + '</div><div class="sbar"><i></i></div></div></div>';
   }
   function shellB() {
     var st = statusBits();

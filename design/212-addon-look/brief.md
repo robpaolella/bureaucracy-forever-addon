@@ -46,12 +46,12 @@ One theme, `default`. Every state works in both versions.
 
 | State slug | Role / situation | Content and wording | Actions / feedback |
 | --- | --- | --- | --- |
-| loot-officer | Officer, raid chosen | Empty Loot: "No loot yet tonight" | Section links, ×, Esc |
+| loot-officer | Officer, raid chosen | Empty Loot: "No loot yet tonight"; under the title, the run (Thu 11 Dec 20:00 · chosen by Corwin Ashdown) and the loot master | Section links, ×, Esc |
 | group-officer | Officer | Empty Group: "No group yet" | — |
 | loot-member | Member (no reserves loaded) | Loot and Settings only; Group hidden | — |
 | loot-council | Council member | Note: on the loot council tonight | — |
 | practice | Officer, practice on | Practice pill in the header; warn note with Turn off | Turn off |
-| boss-fight | Officer, boss fight | Warn note: messages wait until it ends; Boss fight pill in the status | — |
+| boss-fight | Officer, boss fight | Warn note: messages wait until it ends; Boss fight pill in the header | — |
 | scale-60, scale-140 | Officer, window size 60% / 140% | Same window scaled whole (528 × 348, 1232 × 812) | — |
 | closed | Window closed | Minimap button with its tooltip | Click opens the window |
 | update-notice | Member | Notice: "A newer version is out", the download address selected | OK, × |
@@ -108,19 +108,15 @@ Recorded on #212 (comment 7627425551), 2026-12-11:
    practice mode, minimap button, window size and version; each section has a plain
    empty state.
 
+4. Navigation: version A, the site's header (Robert, 2026-12-11: "I like versio A better
+   all around.").
+5. Settings: version A, one scrolling page (same message).
+6. No footer: the run and the loot master sit under Loot's and Group's titles, so a later
+   section that isn't about the raid (professions, say) doesn't carry it (Robert's note at
+   approval, 2026-12-11).
+
 ## Real-site experiment
 None.
 
 ## Open decisions
-For Robert in step 6, each its own question:
-1. Navigation and status: A, the site's header (section links with the sand underline,
-   a footer with this run and the loot master); or B, a side rail (sections down the
-   left, this run and the loot master at its foot). Recommendation: B.
-2. Settings layout: A, one scrolling page of three cards; or B, each card its own page
-   under Settings. Recommendation: A's one page.
-
-The prototypes pair these (A: header and one page; B: rail and own pages). If Robert's
-picks come from different versions, they are combined into one version in `versions/`
-before approval (design-feature, step 6). A header with Settings sub-pages would need a
-sub-navigation that neither version has, so that pairing is a new design point to ask
-about, not a mechanical combination.
+None. Decisions 4 to 6 above settle the two questions the versions differed on.

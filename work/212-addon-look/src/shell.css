@@ -1,5 +1,6 @@
 /* Version A: the site's header. A 52-unit header with the wordmark and the section links
-   (Archivo Medium 14, the selected one with the site's 2-unit sand underline), a 30-unit footer. */
+   (Archivo Medium 14, the selected one with the site's 2-unit sand underline). No footer: Loot and Group
+   show the run and the loot master under their titles (Robert, 2026-12-11). */
 .va .hdr { display:flex; align-items:stretch; height:52px; padding:0 10px 0 18px; background:var(--ink-900); border-bottom:1px solid var(--line); flex:none; }
 .va .hdr .brand { display:flex; align-items:center; margin-right:28px; }
 .va .hdr nav { display:flex; align-items:stretch; gap:4px; }
@@ -8,10 +9,8 @@
 .va .hdr nav a:hover, .va .hdr nav a.hover { color:var(--fg); }
 .va .hdr nav a.sel { color:var(--fg); border-bottom-color:var(--sand); }
 .va .hdr .right { margin-left:auto; display:flex; align-items:center; gap:8px; }
-.va .ftr { display:flex; align-items:center; justify-content:space-between; gap:16px; height:30px; padding:0 16px; flex:none;
-  background:var(--ink-900); border-top:1px solid var(--line); font:400 12px/1 var(--ui); color:var(--fg-3); white-space:nowrap; }
-.va .ftr b { font-weight:500; color:var(--fg-2); }
-.va .ftr .l, .va .ftr .r { display:block; overflow:hidden; text-overflow:ellipsis; }
+.va .run-meta { text-align:right; font:400 12px/1.5 var(--ui); color:var(--fg-3); white-space:nowrap; }
+.va .run-meta b { font-weight:500; color:var(--fg-2); }
 
 /* Version B: OneForAll's organisation in the site's look. A 40-unit title bar with the mark and the wordmark,
    a 176-unit rail of sections (selected: the site's teal-wash menu treatment), this run's status at the rail's foot. */

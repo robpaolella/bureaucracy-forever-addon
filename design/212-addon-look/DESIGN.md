@@ -51,11 +51,11 @@ with `SetColorTexture` for fills and lines, `SetVertexColor` for tinted images, 
 | Token | Hex | Use in the add-on | Site role it keeps |
 | --- | --- | --- | --- |
 | `ink-950` | `#06080B` | The window's ground | page ground |
-| `ink-900` | `#0A0D12` | Header or title bar, side rail, footer, table bodies | header bar, table body |
+| `ink-900` | `#0A0D12` | Header, table bodies | header bar, table body |
 | `ink-850` | `#0E1219` | Cards, table headers, empty states | card surface |
 | `ink-800` | `#141922` | Hover fill; menus, tooltips, notices, pop-ups; read-only fields | raised surface, row hover, popover, modal |
 | `ink-700` | `#1B222E` | Text fields, toggle and checkbox off, disabled buttons, tags | input fill, small button fill |
-| `line` | `#232B38` | Card and section borders, header and footer lines | hairline border |
+| `line` | `#232B38` | Card and section borders, the header's line | hairline border |
 | `line-strong` | `#323C4C` | The window's border, controls' borders, floating parts' borders, scroll thumb | divider, button border, popover border |
 | `line-faint` | `#141922` | Lines between rows | table row separator |
 | `fg` | `#E8EDF7` | Main text | primary text |
@@ -118,7 +118,7 @@ variable Archivo: it draws as semibold (part one).
   **hide them** (Limits). Boxes smaller than 48 × 32 are untested; the toolkit's check in
   game (#227) is the first time they're seen.
 - **A bordered box** is two tinted boxes: the line colour, and the fill inset by 1 unit.
-  Square-cornered lines (rows, header and footer lines) are 1-unit `SetColorTexture` fills
+  Square-cornered lines (rows, the header's line) are 1-unit `SetColorTexture` fills
   (site: borders usually 1px).
 - **The selected header link** has a 2-unit sand line under it (site: Navigation, Sand
   underline).
@@ -174,7 +174,7 @@ immediate: the site's 120 ms fades aren't needed in the game.
   For plain labels such as "Disenchant/bank"; never an action.
 - **Table** (site: `DataTable`): frame `line` at radius 4 on `ink-900`; header `ink-850`
   with 11 upper-case `fg-3` labels; rows 32 with `line-faint` lines; hover `ink-800`;
-  selected `teal-wash`; numbers right-aligned. Long text is cut with `…` at a set width (a raid name at 220, 150 beside a side rail), and hovering it shows the whole text in a tooltip.
+  selected `teal-wash`; numbers right-aligned. Long text is cut with `…` at a set width (a raid name at 220), and hovering it shows the whole text in a tooltip.
 - **A list that scrolls**: the add-on's own scroll frame, with a 4-unit `ink-800` track and
   a `line-strong` thumb, shown only when the content is taller than the list.
 - **Toggle** (site: `Toggle.tsx`): off `ink-700` with a `line-strong` line and an `fg-3`
@@ -220,13 +220,17 @@ immediate: the site's 120 ms fades aren't needed in the game.
   opens or closes it. A 1-unit `line-strong` border on `ink-950`, radius 8, no shadow.
 - Sections: Loot, Group, Settings, with room for more. Members' mode hides Group.
   The header shows the player's role (Officer, Council or Member) and Practice when it's on.
-- **Navigation** (version A or B, Robert's pick; this section is filled in when he picks):
-  - A, the site's header: a 52 `ink-900` header with the wordmark (30 high) and the section
-    links (site: Navigation, 72 header scaled down); this run's raid and the loot master in
-    a 30 footer.
-  - B, a side rail: a 40 title bar with the wordmark (26 high); a 176 rail of sections
-    (selected: `teal-wash`, site: selected menu links), Settings opening its pages under it;
-    this run's raid and the loot master at the rail's foot.
+- **Navigation**, the site's header (Robert's pick, 2026-12-11): a 52 `ink-900` header with
+  the wordmark (30 high) and the section links, Archivo Medium 14, `fg-2`, the selected one
+  `fg` with a 2-unit `sand` underline (site: Navigation, 72 header scaled down). On the
+  right: Boss fight and Practice when on, the role pill, and ×.
+- **No footer.** The run belongs to Loot and Group, not to every section (Robert: a section
+  such as professions may come later): their headings show the raid as the eyebrow and, at
+  the right, a 12 `fg-3` line with its start and who chose it, and the loot master's line.
+  Members and council see the loot master's line only. Settings shows the run inside Raid
+  sync.
+- **Settings** is one scrolling page of cards: Site connection, Raid sync (officers), This
+  add-on.
 
 ## Voice
 
