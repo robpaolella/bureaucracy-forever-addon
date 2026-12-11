@@ -343,6 +343,8 @@ end
 ns.Tracking.On("outside", function(info)
   claim(info.link, nil, ns.IsPlayer(info.winner))
 end)
-ns.Tracking.On("confirmed", function(attempt)
-  claim(attempt.link, attempt.slot, attempt.self and not waitingItem(attempt))
-end)
+for _, name in ipairs({ "confirmed", "late" }) do
+  ns.Tracking.On(name, function(attempt)
+    claim(attempt.link, attempt.slot, attempt.self and not waitingItem(attempt))
+  end)
+end
