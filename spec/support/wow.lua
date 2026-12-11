@@ -342,6 +342,29 @@ local function installGlobals(metadata)
       if not item then return nil end
       return item.name, item.link, 4, 0, 0, "", "", 1, "", item.icon
     end,
+    -- A bag copy's own id, from an item location (as assumed for WoW Forever, #221).
+    GetItemGUID = function(location)
+      local item = wow.bagItem(location.bag, location.slot)
+      return item and item.guid or nil
+    end,
+  }
+
+  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid } } (bags 0 to
+  -- NUM_BAG_SLOTS): guid is the copy's id (nil for none). wow.state.bagsUnread makes every bag read
+  -- as size 0, as the game's may at login before the bags have loaded.
+  _G.NUM_BAG_SLOTS = 4
+  _G.C_Container = {
+    GetContainerNumSlots = function(bag)
+      if wow.state.bagsUnread then return 0 end
+      return (wow.state.bags[bag] or {}).size or 0
+    end,
+    GetContainerItemInfo = function(bag, index)
+      local item = wow.bagItem(bag, index)
+      if item then return { itemID = item.id, hyperlink = item.link, stackCount = 1 } end
+    end,
+  }
+  _G.ItemLocation = {
+    CreateFromBagAndSlot = function(_, bag, index) return { bag = bag, slot = index } end,
   }
   _G.GetLootThreshold = function() return wow.state.lootThreshold end
   -- The loot method, as wow.state.lootMethod = { method, partyIndex, raidIndex } (index 0: the player).
@@ -423,7 +446,8 @@ function wow.start(options)
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},
     items = {}, screen = options.screen or { width = 1920, height = 1080 }, cursor = { 0, 0 },
-    time = 1792000000, instance = { name = "Eastern Kingdoms", type = "none", id = 0 } }
+    time = 1792000000, instance = { name = "Eastern Kingdoms", type = "none", id = 0 },
+    bags = { [0] = { size = 16 } } }
   local metadata, files = wow.readToc()
   wow.addonName = TOC:gsub("%.toc$", "")
   installGlobals(metadata)
@@ -442,6 +466,20 @@ function wow.start(options)
   end
   wow.fire("ADDON_LOADED", wow.addonName)
   return wow.ns
+end
+
+-- The item in a bag slot, or nil.
+function wow.bagItem(bag, slot)
+  if wow.state.bagsUnread then return nil end
+  local item = (wow.state.bags[bag] or {})[slot]
+  if type(item) == "table" then return item end
+end
+
+-- Puts an item in a bag slot (nil empties it) and fires BAG_UPDATE for the bag.
+function wow.setBag(bag, slot, item)
+  wow.state.bags[bag] = wow.state.bags[bag] or { size = 16 }
+  wow.state.bags[bag][slot] = item
+  wow.fire("BAG_UPDATE", bag)
 end
 
 function wow.fire(event, ...)
