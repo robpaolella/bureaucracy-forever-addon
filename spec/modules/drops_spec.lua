@@ -424,6 +424,10 @@ describe("Drops", function()
       bag(2, copy(2, "g2", { trade = TRADE:format("10 min") }))
       wow.state.bags[0][2].trade = nil
       assert.same({ "expired" }, { D.TimeLeft(other) })
+      wow.state.noTooltip = true -- unreadable later, it is still expired, through a /reload too
+      assert.same({ "expired" }, { D.TimeLeft(other) })
+      reload()
+      assert.same({ "expired" }, { D.TimeLeft(other) })
     end)
 
     it("says timer missing when the tooltip or its time can't be read, with no countdown", function()
@@ -434,6 +438,9 @@ describe("Drops", function()
       wow.state.bags[0][1].trade = TRADE:format("soon")
       assert.same({ "missing" }, { D.TimeLeft(id) })
       assert.same({ "missing" }, { D.ReadTradeTime(0, 9) })
+      wow.state.bags[0][1].trade = nil
+      _G.C_TooltipInfo.GetBagItem = function() return { lines = {} } end
+      assert.same({ "missing" }, { D.ReadTradeTime(0, 1) })
       assert.same({ "missing" }, { D.TimeLeft("dr-99") })
     end)
 
@@ -466,6 +473,22 @@ describe("Drops", function()
       bag(1, copy(1, "g1"))
       assert.same(expected, BureaucracyForeverDB)
       assert.same({}, ns.Drops.List())
+    end)
+
+    it("loads drop records from #221, with no kills or trade time, unchanged", function()
+      local drop = { id = "dr-1", n = 1, item = 1, link = "[Item 1]", corpse = "c1", index = 1,
+        seen = 1791999000, state = "held", copy = "g1", bag = 0, slot = 1, raid = "raid00001", boss = "luc" }
+      local saved = { drops = { next = 2, items = { ["dr-1"] = drop } } }
+      wow.state.bags = { [0] = { size = 16, [1] = copy(1, "g1") } }
+      ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
+      wow.state.bags = { [0] = { size = 16, [1] = copy(1, "g1") } }
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      D = ns.Drops
+      assert.is_nil(D.Group("dr-1"))
+      assert.is_nil(D.AtKill("dr-1", "Ana Vale"))
+      assert.is_nil(BureaucracyForeverDB.drops.kills)
+      assert.same({ "untradeable" }, { D.TimeLeft("dr-1") })
+      assert.same({ "held", "g1" }, { D.Get("dr-1").state, D.Get("dr-1").copy })
     end)
 
     it("marks drops in practice mode, and a Test drop's, practice, and sends nothing", function()

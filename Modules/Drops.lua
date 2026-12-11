@@ -128,6 +128,7 @@ function Drops.ReadTradeTime(bag, slot)
   if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return "missing" end
   local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
   if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return "missing" end
+  if #data.lines == 0 then return "missing" end -- nothing read, not even the item's name
   local lineType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.TradeTimeRemaining
   local pattern = tradePattern()
   for _, line in ipairs(data.lines) do
@@ -475,7 +476,10 @@ function Drops.TimeLeft(id)
           return state, left
         end
         if state == "untradeable" then
-          if drop.tradeUntil then return "expired" end
+          if drop.tradeUntil then -- the line went: the time has run out, and stays so
+            drop.tradeUntil = math.min(drop.tradeUntil, time())
+            return "expired"
+          end
           drop.noTrade = true
           return state
         end
