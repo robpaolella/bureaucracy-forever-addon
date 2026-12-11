@@ -11,7 +11,8 @@
 -- trade time or no kills table is as it was too).
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
 --   corpse --Take--> taken --(found in the bags)--> held --Award--> owed --Deliver--> delivered
--- with unresolved where the bags can't tell (Pick leaves it). Nothing here is ever sent: a practice
+-- (Untake puts a taken drop back on the corpse, when its give failed), with unresolved where the bags
+-- can't tell (Pick leaves it). Nothing here is ever sent: a practice
 -- drop (practice mode or a Test drop) is marked practice and, like every drop, stays in the add-on.
 --
 -- Assumptions (Robert, 2026-12-11, #221: BF Probe v7 part two's loot tests pass; not yet checked
@@ -387,6 +388,17 @@ function Drops.Take(id)
     end
     if drop.before then table.sort(drop.before) end
   end
+  return true
+end
+
+-- A take that didn't happen (the game refused the give, or never answered): the drop is on the corpse
+-- again. Refused once a copy has been found for it.
+function Drops.Untake(id)
+  local drop = get(id)
+  if not drop then return nil, "unknown" end
+  if drop.state == CORPSE then return true, "already" end
+  if drop.state ~= TAKEN then return nil, "refused" end
+  drop.state, drop.taken, drop.before = CORPSE, nil, nil
   return true
 end
 

@@ -1,12 +1,13 @@
 -- TakeAll: at a boss kill, every drop goes into the loot master's own bags in one step (#222; plan
 -- #206, Q4), so the window can be closed and the awards made later. Each qualifying slot (at or above
 -- the loot threshold) is recorded as a drop (Drops.Record), given to the loot master through
--- Tracking.Give, and moved to taken (Drops.Take) once the game clears the slot; the bag check then
--- makes it held. The loot list's button (a later task) calls TakeAll.Run.
+-- Tracking.Give, and taken (Drops.Take) as it is given, so the bags are read before its copy can
+-- arrive; a failed give puts it back (Drops.Untake). The bag check makes a taken drop held.
+-- The loot list's button (a later task) calls TakeAll.Run.
 --
 -- Gives are made one at a time: the game's failure messages (UI_ERROR_MESSAGE) name no slot, so
 -- each is read as the answer to the give in flight. A failed item stays on the corpse, its drop
--- stays on the corpse in its record, and Run can be tried again.
+-- goes back on the corpse in its record, and Run can be tried again.
 --
 -- Assumptions (Robert, 2026-12-11, #222: BF Probe v7 part two passes; not yet checked for WoW Forever).
 -- Each is named "ASSUMPTION" where the code relies on it:
@@ -85,18 +86,24 @@ end
 local function itemId(link) return link and tonumber(link:match("item:(%d+)")) end
 
 -- The window's qualifying slots, in order: { slot, item, link, corpse, index } (index: which copy of
--- the item on that corpse this slot is).
+-- the item on that corpse this slot is). A copy already taken keeps its record, so a slot takes the
+-- first index with no drop yet or one still on the corpse, each used once.
 local function slots()
-  local list, seen, threshold = {}, {}, ns.LootWindow.Threshold() or 0
+  local list, used, threshold = {}, {}, ns.LootWindow.Threshold() or 0
+  local taken = {}
+  for _, d in ipairs(ns.Drops.List()) do
+    if d.state ~= "corpse" then taken[tostring(d.corpse) .. ":" .. d.item .. ":" .. d.index] = true end
+  end
   for slot = 1, ns.LootWindow.NumItems() do
     local link = ns.LootWindow.SlotLink(slot)
     local item = itemId(link)
     local quality = select(5, ns.LootWindow.SlotInfo(slot))
     if item and quality and quality >= threshold then
       local corpse = (ns.LootWindow.SourceInfo(slot))
-      local key = tostring(corpse) .. ":" .. item
-      seen[key] = (seen[key] or 0) + 1
-      list[#list + 1] = { slot = slot, item = item, link = link, corpse = corpse, index = seen[key] }
+      local key, index = tostring(corpse) .. ":" .. item .. ":", 1
+      while taken[key .. index] or used[key .. index] do index = index + 1 end
+      used[key .. index] = true
+      list[#list + 1] = { slot = slot, item = item, link = link, corpse = corpse, index = index }
     end
   end
   return list
@@ -146,26 +153,40 @@ end
 
 local advance
 
--- Closes the item in flight: taken or failed (why).
+-- Closes the item in flight. Taken: its drop was taken when the give was made. Failed (why): the drop
+-- goes back on the corpse.
 local function settle(run, item, status, why)
   if item.status ~= "waiting" then return end
   item.status, item.why = status, why
-  if status == "taken" and item.drop then ns.Drops.Take(item.drop) end
+  if status == "failed" and item.drop then ns.Drops.Untake(item.drop) end
   if run.index == item.n then advance(run) end
 end
 
+-- The next give. What allowed the run is checked again first: a boss fight or a change of loot master
+-- since the last give stops the rest, each left on the corpse with the reason.
 function advance(run)
   run.index = run.index + 1
   local item = run.items[run.index]
   if not item then return finish(run) end
+  local stop = refusal()
+  if stop then
+    for n = run.index, #run.items do
+      run.items[n].status, run.items[n].why = "failed", "stopped: " .. REFUSALS[stop]
+    end
+    return finish(run)
+  end
   local index = selfIndex(item.slot)
   if not index then
     item.status, item.why = "failed", "couldn't assign"
     return advance(run)
   end
+  -- The drop is taken before the give, so the bags are read before the copy can arrive (it may come
+  -- before the slot clears); a failure puts it back.
+  if item.drop then ns.Drops.Take(item.drop) end
   -- ASSUMPTION 1: this works from a click and by itself.
   local attempt, why = ns.Tracking.Give(item.slot, index)
   if not attempt then
+    if item.drop then ns.Drops.Untake(item.drop) end
     item.status, item.why = "failed", why == "empty" and "already gone from the corpse" or "couldn't assign"
     return advance(run)
   end
@@ -220,6 +241,8 @@ end)
 ns.Tracking.On("late", function(attempt)
   local run, item = waitingItem(attempt)
   if run and item.status == "failed" then
+    -- The copy may have reached the bags before the drop was taken again, so the check may not match
+    -- it: the loot master picks it then (Drops.Pick).
     item.status, item.why = "taken", nil
     if item.drop then ns.Drops.Take(item.drop) end
   end
@@ -254,17 +277,24 @@ end)
 ns.On("LOOT_CLOSED", function() windowDrops = {} end)
 
 -- The loot master's own hand-out from the window (the game's menu, the pop-up) to themself: taken.
--- A hand-out in a Take all run is its own, settled above.
-local function byHand(slot, link)
-  local entry = windowDrops[slot]
-  if entry and entry.link == link and entry.id then ns.Drops.Take(entry.id) end
+-- Each one takes a different drop of the item (identical copies are separate drops). A hand-out in
+-- a Take all run is its own, settled above.
+local function byHand(link, slot)
+  local pick
+  for s, entry in pairs(windowDrops) do
+    if entry.link == link and entry.id and not entry.done and (not pick or s == slot) then
+      pick = entry
+      if s == slot then break end
+    end
+  end
+  if pick then
+    pick.done = true
+    ns.Drops.Take(pick.id)
+  end
 end
 ns.Tracking.On("outside", function(info)
-  if not ns.IsPlayer(info.winner) then return end
-  for slot, entry in pairs(windowDrops) do
-    if entry.link == info.link then return byHand(slot, info.link) end
-  end
+  if ns.IsPlayer(info.winner) then byHand(info.link) end
 end)
 ns.Tracking.On("confirmed", function(attempt)
-  if attempt.self and not waitingItem(attempt) then byHand(attempt.slot, attempt.link) end
+  if attempt.self and not waitingItem(attempt) then byHand(attempt.link, attempt.slot) end
 end)
