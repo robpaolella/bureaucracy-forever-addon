@@ -558,67 +558,35 @@ local function buildDialog()
   table.insert(UISpecialFrames, "BureaucracyForeverDialog")
 end
 
--- Asks before moving the selection from current, which has awards, to raidId; Switch chooses it
--- (then runs after, if given) and Keep changes nothing.
-local function askSwitch(raidId, current, after)
-  local keep, n = plain(ns.Raids.Get(current).name), #ns.Raids.Awards(current)
-  confirm("Switch the raid to " .. WHITE:format(raidName(ns.Raids.Get(raidId))) .. "?",
-    string.format("You have %s for %s. %s with that raid and %s still sent to the site. Every officer in "
-      .. "the group switches too.", plural(n, "award", "awards"), keep, agree(n, "It stays", "They stay"),
-      agree(n, "is", "are")),
-    "Switch", "Keep " .. keep, function()
-      ns.Selection.ChooseRaid(raidId, true)
-      if after then after() end
-      UI.RefreshSync()
-    end)
+-- Asks question (Sync's), then runs its apply and after (if given), and redraws the tab.
+local function ask(question, after)
+  confirm(question.title, question.text, question.yes, question.no, function()
+    question.apply()
+    if after then after() end
+    UI.RefreshSync()
+  end)
 end
 
 -- A row's choice: a raid id, or "off" for Not a guild run. Leaving a raid with awards asks first.
 local function choose(choice)
-  if choice == "off" then
-    ns.Selection.ChooseOff()
-  else
-    local current = ns.Selection.Status().activeRaid
-    local _, why = ns.Selection.ChooseRaid(choice)
-    if why == "needs confirmation" then askSwitch(choice, current) end
-  end
+  local question = ns.Sync.Choose(choice)
+  if question then ask(question) end
   UI.RefreshSync()
 end
 UI.Choose = choose
 
--- Notes the raid as chosen by this paste when the paste changed the selection to it.
-local function notePasted(raidId, before)
-  local status = ns.Selection.Status()
-  if status.activeRaid == raidId and status.at ~= before then
-    sync.pasted = { raid = raidId, at = status.at }
-  end
-end
-
 -- Load: reads the pasted text, loads the raid and chooses it, asking first when the selected raid
 -- has awards. A refused text changes nothing and stays in the box.
 local function load()
-  local held = ns.Selection.Status()
-  local before, current = held.at, held.activeRaid
-  local raidId, notice, waiting = ns.Selection.Paste(sync.box:GetText())
-  if not raidId then
-    local newer = notice:find("newer version of the add-on", 1, true) ~= nil
-    if newer then
-      notice = "This text needs a newer version of the add-on (you have " .. ns.version .. ")."
-    end
-    sync.result = { kind = "bad", link = newer,
-      text = notice .. " Nothing was loaded; your raids are unchanged." }
-  else
+  local loaded = ns.Sync.Load(sync.box:GetText())
+  sync.result = loaded.result
+  if loaded.raid then
     sync.box:SetText("")
     sync.box:ClearFocus()
-    local snapshot = ns.Raids.Get(raidId)
-    sync.result = { kind = "good", text = "Loaded " .. raidName(snapshot) .. ". Copied from the site "
-      .. clock(snapshot.generated) .. ", loaded " .. clock(time()) .. "."
-      .. (notice and " " .. notice or "") }
-    if waiting then
-      askSwitch(raidId, current, function() notePasted(raidId, before) end)
-    else
-      notePasted(raidId, before)
+    local function notePasted()
+      sync.pasted = ns.Sync.PasteNote(loaded.raid, loaded.before) or sync.pasted
     end
+    if loaded.question then ask(loaded.question, notePasted) else notePasted() end
   end
   UI.RefreshSync()
   if sync.result.link then
@@ -629,17 +597,8 @@ end
 
 -- Remove: drops a pasted raid, asking first when it has awards (they stay saved).
 local function remove(raidId)
-  local snapshot, n = ns.Raids.Get(raidId), #ns.Raids.Awards(raidId)
-  local _, why = ns.Raids.Remove(raidId)
-  if why == "needs confirmation" then
-    confirm("Remove " .. WHITE:format(raidName(snapshot)) .. "?",
-      string.format("Its %s %s saved.", plural(n, "award", "awards"),
-        agree(n, "stays", "stay")), "Remove", "Cancel",
-      function()
-        ns.Raids.Remove(raidId, true)
-        UI.RefreshSync()
-      end)
-  end
+  local question = ns.Sync.Remove(raidId)
+  if question then ask(question) end
   UI.RefreshSync()
 end
 
@@ -701,42 +660,6 @@ local function drawRaid(index, data, y)
   return row, height
 end
 
--- The raids whose awards give copy-out text, with the text: { { raid, text }, ... }. Raids no
--- longer loaded, with their details kept, follow the loaded ones (#187).
-local function copyable(raids)
-  local list = {}
-  local all = {}
-  for _, raid in ipairs(raids) do all[#all + 1] = raid end
-  for _, raid in ipairs(ns.Raids.Unloaded()) do all[#all + 1] = raid end
-  for _, raid in ipairs(all) do
-    local text = ns.Sync.CopyOut(raid.id)
-    if text then list[#list + 1] = { raid = raid, text = text } end
-  end
-  return list
-end
-
--- The count line's numbers from a copy-out text: an award is an A or R line, an undo a V or R
--- line (a replace is both); confirmations are not counted.
-local function copyCounts(text)
-  local awards, undos = 0, 0
-  for kind in text:gmatch("\n(%u);") do
-    if kind == "A" or kind == "R" then awards = awards + 1 end
-    if kind == "V" or kind == "R" then undos = undos + 1 end
-  end
-  return awards, undos
-end
-
--- The raid to copy: the one the officer picked, if it still gives text, else the selected raid if
--- it does, else nothing. Returns its entry in offered.
-local function copyPicked(offered)
-  local selected
-  for _, entry in ipairs(offered) do
-    if entry.raid.id == sync.copyPick then return entry end
-    if entry.raid.id == ns.Selection.Status().activeRaid then selected = entry end
-  end
-  return selected
-end
-
 -- A menu frame with its title, hidden, and its entries (made as drawMenu needs them).
 local function newMenu(title)
   local menu = CreateFrame("Frame", nil, sync.child)
@@ -791,8 +714,8 @@ end
 -- The raid menu of Awards out: one entry per raid that can be copied.
 local function drawCopyMenu(offered, picked)
   local options = {}
-  for i, entry in ipairs(offered) do options[i] = { id = entry.raid.id, text = raidName(entry.raid) } end
-  drawMenu(sync.menu, sync.outPick, options, picked and picked.raid.id, function(id)
+  for i, entry in ipairs(offered) do options[i] = { id = entry.id, text = entry.name } end
+  drawMenu(sync.menu, sync.outPick, options, picked and picked.id, function(id)
     sync.copyPick = id
     UI.RefreshSync()
   end)
@@ -800,19 +723,19 @@ end
 
 -- Copy awards: shows the picked raid's text in the box, selected, for Ctrl+C.
 local function copyOut()
-  local picked = copyPicked(copyable((ns.Raids.Status())))
+  local picked = ns.Sync.AwardsOut(sync.copyPick).picked
   if not picked then return UI.RefreshSync() end
-  sync.copied = picked.raid.id
+  sync.copied = picked.id
   UI.RefreshSync()
   sync.out:SetFocus()
   sync.out:HighlightText()
 end
 
 -- Draws Awards out at y; returns the new y.
-local function drawAwardsOut(y, raids)
-  local offered = copyable(raids)
-  local picked = copyPicked(offered)
-  if sync.copied and not (picked and sync.copied == picked.raid.id) then sync.copied = nil end
+local function drawAwardsOut(y)
+  local out = ns.Sync.AwardsOut(sync.copyPick)
+  local offered, picked = out.offered, out.picked
+  if sync.copied and not (picked and sync.copied == picked.id) then sync.copied = nil end
 
   at(sync.outHeading, y)
   y = y + 18
@@ -838,25 +761,8 @@ local function drawAwardsOut(y, raids)
   at(sync.copy, y, x)
   if picked then sync.copy:Enable() else sync.copy:Disable() end
   at(sync.outCount, y + 5, x + 90)
-  if picked then
-    local awards, undos = copyCounts(picked.text)
-    sync.outCount:SetText(plural(awards, "award", "awards") .. ", " .. plural(undos, "undo", "undos")
-      .. ". Practice awards are never included.")
-  else
-    sync.outCount:SetText(#offered > 0 and "Choose a raid to copy." or "Nothing to copy yet.")
-  end
+  sync.outCount:SetText(out.countText)
   return y + math.max(30, 11 + sync.outCount:GetStringHeight())
-end
-
--- The raid to attach to: the officer's pick while it is still loaded, else the selected raid, else
--- nothing (the officer chooses).
-local function attachPicked(raids, status)
-  for _, raid in ipairs(raids) do
-    if raid.id == sync.attachChoice then return raid end
-  end
-  for _, raid in ipairs(raids) do
-    if raid.id == status.activeRaid then return raid end
-  end
 end
 
 local NO_RAID_COLUMNS = { -- x and width
@@ -881,34 +787,28 @@ end
 -- Attach: moves the no-raid awards to the picked raid, so they copy out with it, and sends their
 -- operations to the other officers.
 local function attach()
-  local raids, status = ns.Raids.Status()
-  local raid = attachPicked(raids, status)
-  if raid then
-    local _, moved = ns.Records.Attach(raid.id)
-    for _, op in ipairs(moved or {}) do ns.Hub.SendOwn(op, "recorded") end
-  end
+  ns.Sync.Attach(sync.attachChoice)
   UI.RefreshSync()
 end
 
 -- Discard: asks first, then throws the no-raid awards away. They were never sent to the site.
 local function discard()
-  local n = #ns.Raids.RealNoRaidAwards()
-  confirm("Discard " .. WHITE:format(plural(n, "award", "awards")) .. " that "
-    .. agree(n, "isn't", "aren't") .. " linked to a raid?",
-    "They were never sent to the site. This can't be undone.", "Discard", "Cancel", function()
-      -- An award made while the question was open was not asked about: ask again.
-      if #ns.Raids.RealNoRaidAwards() ~= n then
-        UI.RefreshSync()
-        return discard()
-      end
-      ns.Records.Discard()
+  local question = ns.Sync.DiscardQuestion()
+  if not question then return UI.RefreshSync() end
+  confirm(question.title, question.text, question.yes, question.no, function()
+    if question.apply() then
       UI.RefreshSync()
-    end)
+    else
+      UI.RefreshSync()
+      discard()
+    end
+  end)
 end
 
 -- Draws the no-raid awards at y with Attach and Discard; returns the new y.
-local function drawNoRaid(y, raids, status)
-  local held = ns.Raids.RealNoRaidAwards()
+local function drawNoRaid(y, raids)
+  local state = ns.Sync.NoRaid(sync.attachChoice)
+  local held = state.awards
   at(sync.noRaidNote, y)
   setNote(sync.noRaidNote, "warn", AMBER:format(plural(#held, "award", "awards") .. " "
     .. agree(#held, "isn't", "aren't") .. " linked to a raid.")
@@ -932,7 +832,7 @@ local function drawNoRaid(y, raids, status)
     end
     y = y + rowHeight
   end
-  local picked = attachPicked(raids, status)
+  local picked = state.picked
   at(sync.attachLabel, y + 4)
   if #raids > 0 then
     at(sync.attachPick, y, 60)
@@ -948,8 +848,7 @@ local function drawNoRaid(y, raids, status)
   end
   local x = #raids > 0 and 310 or 60
   at(sync.attach, y, x)
-  -- Not a guild run records nothing new, so Attach waits; Discard only removes what was never sent.
-  if picked and not ns.Selection.IsQuiet() then sync.attach:Enable() else sync.attach:Disable() end
+  if state.attach then sync.attach:Enable() else sync.attach:Disable() end
   at(sync.discard, y, x + 80)
   y = y + 28
   at(sync.noRaidHint, y)
@@ -960,7 +859,7 @@ end
 function UI.RefreshSync()
   if ns.StartQuestion then ns.StartQuestion.Recheck() end
   if not sync.child or not window:IsShown() or not UI.tabs.Sync:IsShown() then return end
-  local raids, status = ns.Raids.Status()
+  local raids = ns.Raids.Status()
   local list = ns.Sync.RaidList()
   for _, pool in pairs(sync.cells) do
     for _, text in ipairs(pool) do text:Hide() end
@@ -980,7 +879,7 @@ function UI.RefreshSync()
   setNote(sync.status, UI.SyncStatus())
   y = y + sync.status:GetHeight() + 8
   if #ns.Raids.RealNoRaidAwards() > 0 then
-    y = drawNoRaid(y, raids, status)
+    y = drawNoRaid(y, raids)
   else
     sync.attachMenu:Hide()
   end
@@ -1042,7 +941,7 @@ function UI.RefreshSync()
       y = y + 16
     end
   end
-  y = drawAwardsOut(y + 8, raids)
+  y = drawAwardsOut(y + 8)
   sync.child:SetHeight(y)
 end
 
