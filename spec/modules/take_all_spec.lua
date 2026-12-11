@@ -120,6 +120,17 @@ describe("TakeAll", function()
     assert.same({ 1, 2 }, drops("corpse"))
   end)
 
+  it("does not give from a new corpse when the old run is advanced while it opens", function()
+    wow.openLoot({ slot(1), slot(2) })
+    local run = assert(T.Run())
+    wow.fire("CHAT_MSG_LOOT", "You receive loot: " .. link(1) .. ".") -- the line before the clear
+    wow.openLoot({ slot(3, { sourceGuid = "c2" }), slot(4, { sourceGuid = "c2" }) })
+    assert.equal(1, #wow.gives)
+    assert.is_true(run.done)
+    assert.same({ 2 }, (function() local l = {} for _, d in ipairs(D.List("corpse")) do
+      if d.corpse == "c1" then l[#l + 1] = d.item end end return l end)())
+  end)
+
   it("fails an item the game never answers, and counts a late answer", function()
     wow.openLoot({ slot(1) })
     local run = assert(T.Run())

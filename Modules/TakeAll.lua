@@ -51,6 +51,7 @@ local REFUSALS = {
   ["not loot master"] = "you aren't the loot master.",
   nothing = "there is nothing to take.",
   busy = "Take all is already running.",
+  changed = "the loot window changed.",
 }
 TakeAll.REFUSALS = REFUSALS
 
@@ -174,7 +175,13 @@ function advance(run)
   run.index = run.index + 1
   local item = run.items[run.index]
   if not item then return finish(run) end
+  -- The slot must still hold this item from this corpse: Tracking may settle a give while another
+  -- window is opening, before this module hears of it.
   local stop = refusal()
+  if not stop and (ns.LootWindow.SlotLink(item.slot) ~= item.link
+    or (ns.LootWindow.SourceInfo(item.slot)) ~= item.corpse) then
+    stop = "changed"
+  end
   if stop then
     for n = run.index, #run.items do
       run.items[n].status, run.items[n].why = "failed", "stopped: " .. REFUSALS[stop]
@@ -222,7 +229,7 @@ function TakeAll.Run(onDone)
   for n, s in ipairs(list) do
     local drop = record(s)
     if drop then ns.Drops.Mark(drop) end -- the bags as they are now, before any copy can arrive
-    run.items[n] = { n = n, slot = s.slot, link = s.link, drop = drop, status = "pending" }
+    run.items[n] = { n = n, slot = s.slot, link = s.link, corpse = s.corpse, drop = drop, status = "pending" }
   end
   current, last = run, run
   runs[#runs + 1] = run
