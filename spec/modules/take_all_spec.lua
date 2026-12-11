@@ -91,6 +91,23 @@ describe("TakeAll", function()
     assert.same({ 1 }, drops("held"))
   end)
 
+  it("ends when the loot window closes or another corpse opens, leaving the rest on the corpse", function()
+    wow.openLoot({ slot(1), slot(2) })
+    local run = assert(T.Run())
+    wow.closeLoot()
+    assert.is_true(run.done)
+    assert.equal("stopped: the loot window closed.", run.items[2].why)
+    wow.openLoot({ slot(3, { sourceGuid = "c2" }), slot(4, { sourceGuid = "c2" }) })
+    wow.advance(ns.Tracking.confirmWait + 1) -- the first give's wait runs out
+    assert.equal(1, #wow.gives) -- nothing was given from the new corpse
+    assert.same({ 1, 2 }, (function() local l = {} for _, d in ipairs(D.List("corpse")) do
+      if d.corpse == "c1" then l[#l + 1] = d.item end end return l end)())
+    local second = assert(T.Run())
+    wow.openLoot({ slot(5, { sourceGuid = "c3" }) })
+    assert.is_true(second.done)
+    assert.equal(2, #wow.gives)
+  end)
+
   it("fails an item the game never answers, and counts a late answer", function()
     wow.openLoot({ slot(1) })
     local run = assert(T.Run())

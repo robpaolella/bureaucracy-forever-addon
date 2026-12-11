@@ -164,6 +164,7 @@ end
 -- The next give. What allowed the run is checked again first: a boss fight or a change of loot master
 -- since the last give stops the rest, each left on the corpse with the reason.
 function advance(run)
+  if run.done then return end
   run.index = run.index + 1
   local item = run.items[run.index]
   if not item then return finish(run) end
@@ -190,6 +191,17 @@ function advance(run)
     return advance(run)
   end
   item.attempt, item.status = attempt, "waiting"
+end
+
+-- The loot window closed or another opened: slot numbers mean something else now, so the run ends.
+-- Items not given yet stay on the corpse; one in flight is settled by its own answer.
+local function endRun(reason)
+  local run = current
+  if not run then return end
+  for n = run.index + 1, #run.items do
+    run.items[n].status, run.items[n].why = "failed", "stopped: " .. reason
+  end
+  finish(run)
 end
 
 -- Takes every qualifying drop for the loot master. Returns the run: { items = { { slot, link, drop,
@@ -293,6 +305,7 @@ local function loot()
 end
 
 ns.On("LOOT_OPENED", function()
+  endRun("another corpse was opened.")
   -- Cleared entries of the last window stay, to be matched by their late confirmations.
   local lingering = {}
   for _, e in ipairs(entries) do
@@ -310,6 +323,7 @@ ns.On("LOOT_OPENED", function()
   end
 end)
 ns.On("LOOT_CLOSED", function()
+  endRun("the loot window closed.")
   for _, e in ipairs(entries) do e.open = false end
   keepLive()
 end)
