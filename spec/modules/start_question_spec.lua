@@ -236,24 +236,29 @@ describe("the raid question", function()
       ns.Raids.ReplaceInbox({})
       assert.are.equal(1, #ns.Raids.Unloaded())
       ns.Selection.Clear()
+      -- Another raid stays loaded, so the add-on is in officer mode and asks (#220).
+      ns.Raids.Load(assert(ns.Snapshot.Validate(ONY_RAID, "0.0.0")), "pasted")
       enter(MC)
-      assert.are.same({ picked(false, OFF_ROW) }, view().rows)
+      for _, row in ipairs(view().rows) do
+        assert.is_nil(row[2]:find("Molten Core", 1, true))
+      end
     end)
 
-    it("says there is no raid to choose when none is loaded", function()
+    it("asks no one when no raid is loaded: a members' mode copy is never the chooser (#220)", function()
       start({ raids = {} })
       enter(MC)
-      assert.are.same({
-        title = "Is this a guild run?",
-        lead = "You've entered " .. white("Molten Core") .. " with a raid group. Is this a guild run?",
-        hint = "There's no raid event to choose: no raids are loaded. If it's a guild run, choose Decide "
-          .. "later, then choose the raid in the Sync tab once one loads.",
-        rows = { picked(false, OFF_ROW) },
-        buttons = { { "Start", false }, { "Decide later", true } },
-      }, view())
-      pick(1)
-      press("Start")
-      assert.are.same({ "off", nil, "Konvett" }, selection())
+      assert.is_nil(view())
+      assert.is_nil(ns.Hub.Chooser())
+    end)
+
+    it("builds a view saying there is no raid to choose when none is loaded", function()
+      start({ raids = {} })
+      wow.state.instance = MC
+      local built = ns.StartQuestion.Question("entry", 409, "Molten Core", true)
+      assert.are.equal("You've entered " .. white("Molten Core")
+        .. " with a raid group. Is this a guild run?", built.lead)
+      assert.are.equal("There's no raid event to choose: no raids are loaded. If it's a guild run, "
+        .. "choose Decide later, then choose the raid in the Sync tab once one loads.", built.hint)
     end)
 
     it("records nothing for not a guild run, and never asks again in that group", function()

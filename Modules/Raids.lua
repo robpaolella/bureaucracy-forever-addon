@@ -21,6 +21,12 @@ function Raids.OnLoad(hook)
   loadHooks[#loadHooks + 1] = hook
 end
 
+-- Others that run after a pasted copy is removed: Raids.OnRemove(hook), hook(raidId).
+local removeHooks = {}
+function Raids.OnRemove(hook)
+  removeHooks[#removeHooks + 1] = hook
+end
+
 local function afterLoad(raidId)
   if #ns.Records.Ops(raidId) > 0 then Raids.Keep(raidId) end
   if Raids.afterLoad then Raids.afterLoad(raidId) end
@@ -53,6 +59,14 @@ local function loaded(raidId)
   if not raidId then return nil end
   local entry = store()[raidId]
   if entry and (entry.pasted or entry.inbox) then return entry end
+end
+
+-- The ids of the loaded raids, sorted.
+function Raids.Ids()
+  local ids = {}
+  for id in pairs(loadedIds()) do ids[#ids + 1] = id end
+  table.sort(ids)
+  return ids
 end
 
 -- The snapshot in use for a loaded raid, or nil.
@@ -113,6 +127,7 @@ function Raids.Remove(raidId, confirmed)
   entry.pasted = nil
   if not entry.inbox then store()[raidId] = nil end
   Raids.DropHandouts()
+  for _, hook in ipairs(removeHooks) do hook(raidId) end
   return true
 end
 

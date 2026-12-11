@@ -57,6 +57,9 @@ describe("Hub", function()
     assert.is_true(ns.Selection.ChooseRaid(RAID, true))
     requests = {}
     ns.Hub.sendRequest = function(target, body) requests[#requests + 1] = { target, body } end
+    -- The raid has no officer list: logged once, here, so the counts below start after it.
+    ns.Roles.IsOfficer(ZOE, RAID)
+    ns.log = {}
   end)
 
   it("registers BFLOOT1 to BFLOOT5", function()
@@ -320,9 +323,19 @@ describe("Hub", function()
 
   describe("the end of a catch-up reply", function()
     it("is logged with its request and count, and changes no records", function()
-      receive("D;r00001;3", BO)
-      assert.is_true(logged("Bo Marsh answered catch-up request r00001 with 3 operations."))
+      -- Bo holds an award this add-on lacks, so it whispers Bo a catch-up request.
+      receive("H;SA0001;1;1;" .. ns.Digest.Of({ "aw-00000001" }), BO)
+      wow.advance(2)
+      local reqid = assert(wow.addonMessages[#wow.addonMessages].text:match("^C;(%w+);"))
+      receive("D;" .. reqid .. ";3", BO)
+      assert.is_true(logged("Bo Marsh answered catch-up request " .. reqid .. " with 3 operations."))
       assert.are.same({}, Records.Ops(RAID))
+    end)
+
+    it("is ignored and logged for a request this add-on never sent", function()
+      receive("D;r00001;3", BO)
+      assert.is_false(logged("answered catch-up request"))
+      assert.is_true(logged("ignored Bo Marsh's D for r00001: no catch-up request of ours has it."))
     end)
 
     it("is logged and dropped when malformed", function()
@@ -340,8 +353,19 @@ describe("Hub", function()
     it("goes to the connected listener with the sender, msgid and chunks", function()
       local got
       ns.Hub.onRequest = function(...) got = { ... } end
-      receive("Q;k4m8q2;1,3", BO)
-      assert.are.same({ BO, "k4m8q2", { 1, 3 } }, got)
+      assert.is_true(ns.Hub.SendOp(award(), RAID))
+      wow.advance(2)
+      local msgid = assert(wow.addonMessages[#wow.addonMessages].text:match("^O;(%w+);"))
+      receive("Q;" .. msgid .. ";1,3", BO)
+      assert.are.same({ BO, msgid, { 1, 3 } }, got)
+    end)
+
+    it("is ignored and logged for a message this add-on never sent", function()
+      local got
+      ns.Hub.onRequest = function() got = true end
+      receive("Q;k4m8q2;1", BO)
+      assert.is_nil(got)
+      assert.is_true(logged("Bo Marsh asked again for k4m8q2, which is no longer held."))
     end)
 
     it("is logged and dropped when malformed", function()
@@ -1923,5 +1947,277 @@ describe("Hub catch-up between officers", function()
     local total = 0
     for _, n in ipairs(replies) do total = total + n end
     assert.are.equal(130, total)
+  end)
+end)
+
+-- Who may send each message (ADDON-SPEC 10.2a, #220): officer mode checks each sender against the
+-- officer list of the raid its message belongs to; members' mode sends and takes none.
+describe("Hub officer checks", function()
+  local CY = "Cy Dunn"
+  local ns, Records, Sync
+
+  local function receive(body, sender, channel)
+    wow.fire("CHAT_MSG_ADDON", "BFLOOT1", body, channel or "RAID", sender)
+  end
+
+  local function load(id, officers)
+    local s = snapshot(id)
+    s.officers = officers
+    ns.Raids.Load(assert(ns.Snapshot.Validate(s, "0.1.0")), "pasted")
+  end
+
+  local function op(fields)
+    local award = { type = "award", id = "aw-9d2f6h1j", boss = "lb_lucifron", item = 16805,
+      char = "Ana Vale", user = "u_ana", method = "HR", roll = 91, sender = ZOE, at = 1792001200 }
+    for k, v in pairs(fields or {}) do award[k] = v end
+    return award
+  end
+
+  -- Sends an operation as O messages under author, as sender's add-on would.
+  local function send(award, author, sender, code)
+    for _, body in ipairs(Sync.EncodeOp(award, code or "SA0001", author)) do
+      receive(body, sender or author)
+    end
+  end
+
+  -- What the add-on sent, once the paced queue has run.
+  local function sent()
+    for _ = 1, 20 do wow.advance(1) end
+    local list = {}
+    for _, m in ipairs(wow.addonMessages) do list[#list + 1] = m.text end
+    return list
+  end
+
+  local function logged(text)
+    for _, entry in ipairs(ns.log) do
+      if entry.text:find(text, 1, true) then return true end
+    end
+    return false
+  end
+
+  -- A C request, H, Q, D, P;1 and S from sender, each of which an officer's copy would act on.
+  local function everything(sender)
+    for _, body in ipairs(Sync.EncodeRequest({}, "SA0001", "r00001")) do receive(body, sender, "WHISPER") end
+    receive("H;SA0001;1;1;" .. ns.Digest.Of({ "aw-00000001" }), sender)
+    receive("Q;k4m8q2;1", sender, "WHISPER")
+    receive("D;r00001;1", sender, "WHISPER")
+    receive("P;1", sender)
+    receive("S;-;1792001000;" .. sender, sender)
+  end
+
+  before_each(function()
+    ns = wow.start()
+    Records, Sync = ns.Records, ns.Sync
+    wow.state.player = "Rae Quill"
+    wow.state.group, wow.state.groupIsRaid = { "Rae Quill", ZOE, BO, CY }, true
+  end)
+
+  describe("a member's copy (no snapshot)", function()
+    it("sends nothing at login, on a /reload or on joining a group", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      assert.are.same({}, sent())
+      ns = wow.start()
+      wow.state.player = "Rae Quill"
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.fire("GROUP_ROSTER_UPDATE")
+      wow.state.group, wow.state.groupIsRaid = { "Rae Quill", ZOE }, true
+      wow.fire("GROUP_ROSTER_UPDATE")
+      ns.Selection.ChooseOff()
+      assert.are.same({}, sent())
+    end)
+
+    it("answers and records nothing it receives, and logs that once", function()
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      everything(ZOE)
+      send(op(), ZOE)
+      receive("O;k4m8q2;1/2;SA0001;Zoé Brûlé;K;x", ZOE)
+      assert.are.same({}, sent())
+      assert.are.same({}, ns.Hub.Roster())
+      assert.are.equal("none", ns.Selection.ActiveBy())
+      assert.are.equal(1, #ns.log)
+      assert.is_true(logged("no raid is loaded, so officers' sync messages are ignored"))
+    end)
+  end)
+
+  describe("an officer's copy", function()
+    before_each(function()
+      load(RAID, { "Rae Quill", ZOE, BO })
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      sent()
+      wow.addonMessages = {}
+    end)
+
+    it("records an operation from an officer, and one an officer forwards for another", function()
+      send(op(), ZOE)
+      send(op({ id = "aw-00000002", sender = BO }), BO, ZOE)
+      assert.is_truthy(Records.Get("aw-9d2f6h1j"))
+      assert.are.same({ ["aw-00000002"] = ZOE }, ns.db.via)
+    end)
+
+    it("changes nothing for a repeated operation", function()
+      send(op(), ZOE)
+      send(op(), ZOE)
+      send(op(), ZOE, BO)
+      assert.are.equal(1, #Records.Ops(RAID))
+      assert.are.same({}, wow.printed)
+    end)
+
+    local refused = {
+      ["a spoofed author (a member claiming an officer)"] = function() send(op(), ZOE, CY) end,
+      ["a forward of a member's operation by an officer"] = function() send(op({ sender = CY }), CY, ZOE) end,
+      ["a member's own operation"] = function() send(op({ sender = CY }), CY) end,
+    }
+    for name, act in pairs(refused) do
+      it("refuses and logs " .. name, function()
+        act()
+        assert.is_nil(Records.Get("aw-9d2f6h1j"))
+        assert.is_true(logged("refused "))
+        assert.are.same({}, wow.printed)
+      end)
+    end
+
+    it("refuses a member's C, H, Q, D, P and S: no reply, and nothing kept", function()
+      everything(CY)
+      assert.are.same({}, sent())
+      assert.are.same({}, ns.Hub.Roster())
+      assert.are.equal("none", ns.Selection.ActiveBy())
+      for _, kind in ipairs({ "C", "H", "P", "S" }) do
+        assert.is_true(logged("refused Cy Dunn's " .. kind .. " message: Cy Dunn isn't an officer"), kind)
+      end
+    end)
+
+    it("refuses a member's chunk before keeping it, so it is never asked for again", function()
+      receive("O;k4m8q2;1/2;SA0001;Cy Dunn;K;x", CY)
+      receive("O;k4m8q3;1/2;SA0001;Zoé Brûlé;K;x", CY)
+      assert.are.same({}, sent())
+    end)
+
+    it("refuses a member's D and Q for a request and message it did send", function()
+      receive("H;SA0001;1;1;" .. ns.Digest.Of({ "aw-00000001" }), ZOE)
+      ns.Hub.SendOp(Records.Award({ boss = "lb_lucifron", item = 16805, char = "Ana Vale", user = "u_ana",
+        method = "HR", id = "aw-00000005", raid = RAID }), RAID)
+      local list = sent()
+      local reqid = assert(list[1]:match("^C;(%w+);"))
+      local msgid = assert(list[2]:match("^O;(%w+);"))
+      wow.addonMessages = {}
+      receive("D;" .. reqid .. ";1", CY, "WHISPER")
+      receive("Q;" .. msgid .. ";1", CY, "WHISPER")
+      assert.are.same({}, sent())
+      assert.is_true(logged("refused Cy Dunn's D message"))
+      assert.is_true(logged("refused Cy Dunn's Q message"))
+      assert.is_false(logged("answered catch-up request"))
+      -- From an officer, both are taken.
+      receive("D;" .. reqid .. ";1", ZOE, "WHISPER")
+      receive("Q;" .. msgid .. ";1", ZOE, "WHISPER")
+      assert.are.same({ list[2] }, sent())
+      assert.is_true(logged("Zoé Brûlé answered catch-up request " .. reqid))
+    end)
+
+    it("ignores an officer's D or Q for a request or message it never sent", function()
+      receive("D;r00009;1", ZOE, "WHISPER")
+      receive("Q;k4m8q9;1", ZOE, "WHISPER")
+      assert.are.same({}, sent())
+      assert.is_true(logged("no catch-up request of ours has it"))
+      assert.is_true(logged("asked again for k4m8q9, which is no longer held"))
+    end)
+
+    it("ignores an operation for a raid not loaded, and drops a malformed one, without raising", function()
+      send(op(), ZOE, ZOE, "SZZZZZ")
+      receive("O;k4m8q2;1/1;SA0001;Zoé Brûlé;X;aw-9d2f6h1j", ZOE)
+      receive("O;;;;", CY)
+      assert.are.same({}, Records.Ops(RAID))
+      assert.is_true(logged("not loaded"))
+      assert.is_true(logged("malformed"))
+    end)
+
+    it("checks each operation against its own raid's list", function()
+      load("cm9xr2k4a0002", { CY })
+      send(op(), ZOE, ZOE, "SA0002")
+      send(op({ id = "aw-00000003", sender = CY }), CY, CY, "SA0002")
+      send(op({ id = "aw-00000004", sender = CY }), CY, CY, "SA0001")
+      assert.is_nil(Records.Get("aw-9d2f6h1j"))
+      assert.is_truthy(Records.Get("aw-00000003"))
+      assert.is_nil(Records.Get("aw-00000004"))
+      assert.is_true(logged("Zoé Brûlé isn't an officer of raid SA0002"))
+    end)
+
+    it("takes P and S from an officer of any loaded raid when every one has a list", function()
+      load("cm9xr2k4a0002", { BO })
+      receive("P;0", CY)
+      receive("S;-;1792001000;Cy Dunn", CY)
+      assert.are.same({}, ns.Hub.Roster())
+      assert.are.equal("none", ns.Selection.ActiveBy())
+      assert.is_true(logged("refused Cy Dunn's S message: Cy Dunn isn't an officer of any loaded raid."))
+      receive("P;0", ZOE)
+      receive("P;0", BO)
+      receive("S;-;1792001000;Bo Marsh", BO)
+      assert.are.same({ BO, ZOE }, ns.Hub.Roster())
+      assert.are.equal("off", ns.Selection.ActiveBy())
+    end)
+
+    it("takes P and S from any group member once a loaded raid has no list", function()
+      load("cm9xr2k4a0002")
+      receive("P;0", CY)
+      receive("S;-;1792001000;Cy Dunn", CY)
+      assert.are.same({ CY }, ns.Hub.Roster())
+      assert.are.equal("off", ns.Selection.ActiveBy())
+    end)
+
+    it("stops asking for the rest of a message once its sender is taken off the list", function()
+      receive("O;k4m8q2;1/2;SA0001;Bo Marsh;K;x", BO)
+      load(RAID, { "Rae Quill", ZOE })
+      sent()
+      wow.addonMessages = {}
+      wow.advance(40)
+      assert.are.same({}, sent())
+      assert.is_true(logged("dropped Bo Marsh's message k4m8q2 (its sender may no longer send it)"))
+    end)
+
+    it("sends no queued whisper to someone taken off the list while it waited", function()
+      wow.bossFight(true)
+      receive("H;SA0001;1;1;" .. ns.Digest.Of({ "aw-00000001" }), BO)
+      receive("P;1", BO)
+      load(RAID, { "Rae Quill", ZOE })
+      wow.bossFight(false)
+      for _, body in ipairs(sent()) do
+        assert.is_nil(body:find("^[CPS];"), body)
+      end
+      for _, m in ipairs(wow.addonMessages) do assert.is_nil(m.target) end
+      assert.is_true(logged("didn't send C to Bo Marsh, who may no longer receive it"))
+      assert.is_true(logged("didn't send P to Bo Marsh, who may no longer receive it"))
+    end)
+
+    it("switches to members' mode when the last snapshot is removed, and back when one loads", function()
+      receive("P;0", ZOE)
+      assert.is_true(ns.Raids.Remove(RAID, true))
+      assert.is_false(ns.Roles.IsOfficerMode())
+      assert.are.same({}, ns.Hub.Roster())
+      send(op(), ZOE)
+      everything(ZOE)
+      assert.are.same({}, sent())
+      assert.is_nil(Records.Get("aw-9d2f6h1j"))
+      load(RAID, { "Rae Quill", ZOE, BO })
+      assert.are.same({ "P;1", "H;SA0001;1;0;00000000" }, sent())
+    end)
+  end)
+
+  describe("a raid with no officer list, or an empty one", function()
+    for _, case in ipairs({ { "none", nil }, { "an empty one", {} } }) do
+      it("takes any group member's messages, as before, and logs it once (" .. case[1] .. ")", function()
+        load(RAID, case[2])
+        send(op({ sender = CY }), CY)
+        send(op({ id = "aw-00000002", sender = BO }), BO, CY)
+        receive("P;1", CY)
+        assert.is_truthy(Records.Get("aw-9d2f6h1j"))
+        assert.is_truthy(Records.Get("aw-00000002"))
+        assert.are.same({ CY }, ns.Hub.Roster())
+        local count = 0
+        for _, entry in ipairs(ns.log) do
+          if entry.text:find("raid SA0001 has no officer list", 1, true) then count = count + 1 end
+        end
+        assert.are.equal(1, count)
+      end)
+    end
   end)
 end)
