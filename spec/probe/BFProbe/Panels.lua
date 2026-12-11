@@ -369,6 +369,8 @@ local function buildRoll(content)
       local since = (GetTime and GetTime() or 0) - rollState.clickedAt
       if event == "ADDON_ACTION_BLOCKED" then
         local addon, fn = ...
+        -- Another add-on's blocked action isn't this roll's answer.
+        if addon ~= ADDON_NAME or not tostring(fn):find("RandomRoll", 1, true) then return end
         rollState.waiting = false
         log("LOOK_ROLL", ("blocked: ADDON_ACTION_BLOCKED %s %s, %.1fs after the click"):format(show(addon), show(fn), since))
         if rollState.status then rollState.status:SetText("BLOCKED: " .. show(fn)) end

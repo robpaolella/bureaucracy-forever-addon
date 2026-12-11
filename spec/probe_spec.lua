@@ -687,6 +687,17 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.is_nil(logged():match("arrived"))
     end)
 
+    it("ignores another add-on's blocked action", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("ADDON_ACTION_BLOCKED", "OtherAddon", "RandomRoll")
+      wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "SendChatMessage")
+      assert.is_nil(logged():match("blocked: ADDON"))
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
     it("ignores another player's roll line", function()
       _G.RandomRoll = function() end
       wow.slash("/bfprobe look 8")
