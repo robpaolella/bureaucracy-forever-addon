@@ -15,12 +15,12 @@ read_globals = {
   "UIParent", "Minimap", "GameTooltip", "UISpecialFrames", "GetCursorPosition", "GetInstanceInfo",
   "GetItemInfo", "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsConnected", "ItemRefTooltip",
   "TooltipDataProcessor", "UnitIsGroupLeader", "UnitIsGroupAssistant", "issecretvalue", "Enum", "C_PartyInfo", "C_RestrictedActions",
-  "IsShiftKeyDown",
+  "IsShiftKeyDown", "C_Container", "ItemLocation", "NUM_BAG_SLOTS",
   -- The throwaway probe (spec/probe/BFProbe) calls these.
   "RandomRoll", "GetInventoryItemLink", "C_Texture", "C_ClassColor", "ITEM_QUALITY_COLORS", "RAID_CLASS_COLORS",
   "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",
   "GetPhysicalScreenSize", "GetBuildInfo", "tinsert",
-  "LootSlot", "C_Container", "C_TooltipInfo", "ItemLocation", "BIND_TRADE_TIME_REMAINING", "NUM_BAG_SLOTS",
+  "LootSlot", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING",
   "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "ClickTradeButton",
   "CursorHasItem", "ClearCursor", "ERR_TRADE_COMPLETE", "ERR_TRADE_NOT_ON_TAPLIST",
   -- The desktop helper's inbox (Inbox.lua), read at load.
