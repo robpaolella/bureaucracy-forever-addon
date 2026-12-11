@@ -228,8 +228,8 @@ immediate: the site's 120 ms fades aren't needed in the game.
   such as professions may come later): their headings show the raid as the eyebrow and, at
   the right, a 12 `fg-3` line with its start and who chose it, and the loot master's line.
   Members and council see the loot master's line only. Settings shows the run inside Raid
-  sync. (site: a page's context sits in its own heading, `eyebrow-section` over
-  `headline-section`, and the site has no status footer.)
+  sync. (site: `SectionHead`, the section's context as its `eyebrow-section` over
+  `headline-section`.)
 - **Settings** is one scrolling page of cards: Site connection, Raid sync (officers), This
   add-on (site: Card, stacked on one page).
 
