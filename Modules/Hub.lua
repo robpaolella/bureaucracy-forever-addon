@@ -5,6 +5,9 @@
 -- the group runs the add-on (P), shares the group's raid selection (S) and names the chooser (#62).
 -- Trades what each add-on holds (H) and asks for what differs (C), for catch-up (#20), and answers
 -- a C with the operations its sender lacks, applying such replies with the forwarder kept (#114).
+-- Takes and sends nothing in members' mode, and in officer mode acts on a message only from a sender
+-- the raid it belongs to lists as an officer (spec 10.2a, Roles; #220), checked before a chunk is
+-- kept or an answer sent.
 local _, ns = ...
 
 local Hub = {}
@@ -21,6 +24,8 @@ local MAX_PARTIAL = 4
 
 local handlers = {}
 local noticed = {}
+-- Whether members' mode was logged as ignoring messages, since the last snapshot loaded.
+local memberNoted = false
 
 -- handler(body, sender) for messages whose body starts with "<kind>;"; sender is a bare name.
 function Hub.Register(kind, handler)
@@ -61,10 +66,27 @@ function Hub.Receive(prefix, body, sender)
     end
     return
   end
+  if not ns.Roles.IsOfficerMode() then
+    if not memberNoted then
+      memberNoted = true
+      ns.Log("Sync: no raid is loaded, so officers' sync messages are ignored.")
+    end
+    return
+  end
   local kind = tostring(body):match("^(%u);")
   local handler = kind and handlers[kind]
   if handler then return handler(body, sender) end
   ns.Log("Sync: ignored a " .. (kind or "malformed") .. " message from " .. sender .. ".")
+end
+
+-- Whether name (the sender when nil) is an officer of the loaded raid raidId (every loaded raid
+-- when nil); logs the refusal of sender's message of this kind when not.
+local function officer(kind, sender, raidId, name)
+  if ns.Roles.IsOfficer(name or sender, raidId) then return true end
+  local raid = raidId and ns.Raids.Get(raidId)
+  ns.Log("Sync: refused " .. sender .. "'s " .. kind .. " message: " .. (name or sender) .. " isn't "
+    .. (raid and ("an officer of raid " .. raid.code) or "an officer of any loaded raid") .. ".")
+  return false
 end
 
 -- Incomplete O and C messages, by sender, kind and msgid (a C's reqid), and each sender's in the
@@ -189,6 +211,9 @@ local function collect(kind, chunk, sender)
     return ns.Log("Sync: ignored " .. sender .. "'s message for raid " .. chunk.raid .. ": "
       .. (notice or "not loaded."))
   end
+  -- An O's author must be an officer, and so must its forwarder when the sender isn't the author.
+  if kind == "O" and not officer(kind, sender, raidId, chunk.author) then return end
+  if (kind == "C" or bare(chunk.author) ~= sender) and not officer(kind, sender, raidId) then return end
   local key = sender .. ";" .. kind .. ";" .. chunk.msgid
   local entry = partials[key]
   if not entry then
@@ -224,17 +249,23 @@ Hub.Register("C", function(body, sender)
 end)
 
 -- The end of a catch-up reply (spec 10.2): "D;reqid;count". Only logged: the operations came
--- before it as O messages.
+-- before it as O messages. Taken only for a C this add-on sent, from an officer of its raid.
 Hub.Register("D", function(body, sender)
   local reqid, count = body:match("^D;([a-z0-9]+);(%d%d?%d?)$")
   if not reqid or #reqid ~= 6 then
     return ns.Log("Sync: dropped a malformed D message from " .. sender .. ".")
   end
+  local request = Hub.sent(reqid)
+  if not (request and request.kind == "C") then
+    return ns.Log("Sync: ignored " .. sender .. "'s D for " .. reqid
+      .. ": no catch-up request of ours has it.")
+  end
+  if not officer("D", sender, request.raid) then return end
   ns.Log("Sync: " .. sender .. " answered catch-up request " .. reqid .. " with " .. tonumber(count)
     .. " operations.")
 end)
 
--- A resend request for a message this add-on sent: "Q;msgid;1,3".
+-- A resend request for a message this add-on sent: "Q;msgid;1,3", from an officer of its raid.
 Hub.Register("Q", function(body, sender)
   local msgid, list = body:match("^Q;([a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]);([%d,]+)$")
   local chunks = {}
@@ -244,6 +275,11 @@ Hub.Register("Q", function(body, sender)
     chunks[#chunks + 1] = n
   end
   if not msgid then return ns.Log("Sync: dropped a malformed Q message from " .. sender .. ".") end
+  local message = Hub.sent(msgid)
+  if not message then
+    return ns.Log("Sync: " .. sender .. " asked again for " .. msgid .. ", which is no longer held.")
+  end
+  if not officer("Q", sender, message.raid) then return end
   Hub.onRequest(sender, msgid, chunks)
 end)
 
@@ -323,9 +359,10 @@ local function enqueue(messages, uncapped)
   return true
 end
 
--- Keeps a sent message's bodies, so a Q for its chunks can be answered.
-local function remember(msgid, bodies)
-  sent[msgid] = bodies
+-- Keeps a sent message's bodies, its kind ("O" or "C") and raid id, so a Q for its chunks can be
+-- answered and a Q or D checked against its raid's officers.
+local function remember(msgid, bodies, kind, raidId)
+  sent[msgid] = { bodies = bodies, kind = kind, raid = raidId }
   sentOrder[#sentOrder + 1] = msgid
   if #sentOrder > SENT_KEPT then sent[table.remove(sentOrder, 1)] = nil end
 end
@@ -350,7 +387,7 @@ function Hub.SendOp(op, raidId)
     ns.Log("Sync: " .. why .. ", so " .. op.id .. " wasn't sent; catch-up covers it.")
     return false
   end
-  remember(msgid, bodies)
+  remember(msgid, bodies, "O", raidId)
   return true
 end
 
@@ -370,9 +407,14 @@ function Hub.sendRequest(target, body)
   if not queued then ns.Log("Sync: " .. why .. ", so " .. body .. " to " .. target .. " wasn't sent.") end
 end
 
+-- A message this add-on sent and still holds, by its msgid or reqid: { bodies, kind, raid }, or nil.
+function Hub.sent(msgid)
+  return sent[msgid]
+end
+
 -- Re-sends the chunks of msgid that sender asked for again, as whispers.
 function Hub.onRequest(sender, msgid, chunks)
-  local bodies = sent[msgid]
+  local bodies = sent[msgid] and sent[msgid].bodies
   if not bodies then
     return ns.Log("Sync: " .. sender .. " asked again for " .. msgid .. ", which is no longer held.")
   end
@@ -396,6 +438,9 @@ end
 local roster = {}
 -- Whether the player was in a group at the last look; nil until the first PLAYER_ENTERING_WORLD.
 local grouped
+-- Whether P;1 went to the current group: only in officer mode, so a first snapshot loaded later
+-- announces the add-on then.
+local announced = false
 
 -- Queues a P or S body to the group, or as a whisper to target, paced with the rest. A full queue
 -- never refuses one: no catch-up covers a lost selection, and each is a single short message.
@@ -431,6 +476,7 @@ Hub.Register("H", function(body, sender)
   if not raidId then
     return ns.Log("Sync: ignored " .. sender .. "'s H for raid " .. raid .. ": " .. (notice or "not loaded."))
   end
+  if not officer("H", sender, raidId) then return end
   local ids = heldIds(raidId)
   if ns.Digest.Of(ids) == digest then return end
   local reqid = Sync.NewMsgId()
@@ -441,7 +487,7 @@ Hub.Register("H", function(body, sender)
   if not queued then
     return ns.Log("Sync: " .. why .. ", so the catch-up request to " .. sender .. " wasn't sent.")
   end
-  remember(reqid, bodies)
+  remember(reqid, bodies, "C", raidId)
 end)
 
 -- A whole catch-up request from sender (spec 10.4): lacking are the ids held for raidId that
@@ -477,7 +523,7 @@ function Hub.onCatchUp(sender, reqid, raidId, lacking)
     ns.Log("Sync: " .. why .. ", so the catch-up reply to " .. sender .. " wasn't sent.")
     if not groupChannel() then return end
   else
-    for _, reply in ipairs(replies) do remember(reply[1], reply[2]) end
+    for _, reply in ipairs(replies) do remember(reply[1], reply[2], "O", raidId) end
     if #replies == #lacking then return end
     ns.Log("Sync: the sending queue is full, so " .. (#lacking - #replies) .. " of " .. #lacking
       .. " operations weren't sent to " .. sender .. "; they are sent when " .. sender .. " asks again.")
@@ -493,10 +539,11 @@ function Hub.SelectionBody()
   return "S;" .. choice .. ";" .. status.at .. ";" .. ns.OpText.Escape(status.chosenBy)
 end
 
--- This officer's own choice (the question, the Sync tab, a paste) goes to the group.
+-- This officer's own choice (the question, the Sync tab, a paste) goes to the group; never in
+-- members' mode.
 ns.Selection.onChoose = function()
   local body = Hub.SelectionBody()
-  if body and groupChannel() then sendBody(body) end
+  if body and groupChannel() and ns.Roles.IsOfficerMode() then sendBody(body) end
 end
 
 -- Every P;1 is answered, not only one from a name not yet seen: an officer who reloads or logs in
@@ -505,6 +552,7 @@ end
 Hub.Register("P", function(body, sender)
   local reply = body:match("^P;([01])$")
   if not reply then return ns.Log("Sync: dropped a malformed P message from " .. sender .. ".") end
+  if not officer("P", sender) then return end
   roster[sender] = true
   if reply == "0" then return end
   sendBody("P;0", sender)
@@ -519,6 +567,7 @@ Hub.Register("S", function(body, sender)
   if not (by and by ~= "" and (choice == "-" or choice:find("^[PS][%u%d][%u%d][%u%d][%u%d][%u%d]$"))) then
     return ns.Log("Sync: dropped a malformed S message from " .. sender .. ".")
   end
+  if not officer("S", sender) then return end
   local applied, notice = ns.Selection.Apply(choice, tonumber(at), by)
   if not applied then return end
   if notice then ns.Print(notice) end
@@ -554,24 +603,6 @@ function Hub.Roster()
   return list
 end
 
--- The loot master's bare name, or nil when master loot is off.
-local function lootMaster()
-  if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return nil end
-  local method, partyIndex, raidIndex = C_PartyInfo.GetLootMethod()
-  if method ~= "master" and not (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) then
-    return nil
-  end
-  local name
-  if partyIndex == 0 then
-    name = ns.PlayerName()
-  elseif IsInRaid() then
-    name = raidIndex and raidIndex > 0 and (GetRaidRosterInfo(raidIndex))
-  else
-    name = partyIndex and ns.UnitName("party" .. partyIndex)
-  end
-  return name and bare(name) or nil
-end
-
 -- The group leader's bare name, or nil.
 local function leader()
   if IsInRaid() then
@@ -595,7 +626,7 @@ end
 function Hub.Chooser()
   local users = { [bare(ns.PlayerName())] = true }
   for _, name in ipairs(Hub.Roster()) do users[name] = true end
-  local master, lead = lootMaster(), leader()
+  local master, lead = ns.Roles.LootMaster(), leader()
   if master and users[master] then return master end
   if lead and users[lead] then return lead end
   local first
@@ -610,16 +641,21 @@ function Hub.IsChooser()
   return Hub.Chooser() == bare(ns.PlayerName())
 end
 
+-- In officer mode, says the add-on runs (P;1) and what it holds (H) to the group.
+local function announce()
+  if not ns.Roles.IsOfficerMode() then return end
+  announced = true
+  sendBody("P;1")
+  sendHeld()
+end
+
 -- The first PLAYER_ENTERING_WORLD of a session is the login or the /reload: in a group, the
 -- add-on says it runs and what it holds; out of one, a login clears the saved selection and a
 -- /reload keeps it.
 ns.On("PLAYER_ENTERING_WORLD", function(isInitialLogin)
   if grouped ~= nil then return end
   grouped = groupChannel() ~= nil
-  if grouped then
-    sendBody("P;1")
-    return sendHeld()
-  end
+  if grouped then return announce() end
   if isInitialLogin then ns.Selection.Clear() end
 end)
 
@@ -629,8 +665,7 @@ ns.On("GROUP_ROSTER_UPDATE", function()
   if grouped == nil then return end
   local now = groupChannel() ~= nil
   if now and not grouped then
-    sendBody("P;1")
-    sendHeld()
+    announce()
   elseif now then
     for name in pairs(roster) do
       if not inGroup(name) then roster[name] = nil end
@@ -639,16 +674,29 @@ ns.On("GROUP_ROSTER_UPDATE", function()
     -- What was queued for the old group, a selection included, never reaches the next one.
     dropQueue()
     roster = {}
+    announced = false
     ns.Selection.Clear()
     ns.UI.RefreshSync()
   end
   grouped = now
 end)
 
--- A snapshot loaded in a group says what is held for it. Before the first PLAYER_ENTERING_WORLD
--- (the inbox, read at load) it waits for that event's H for every raid.
+-- A snapshot loaded in a group says what is held for it; the first, from members' mode, also says
+-- the add-on runs. Before the first PLAYER_ENTERING_WORLD (the inbox, read at load) it waits for
+-- that event's H for every raid.
 ns.Raids.OnLoad(function(raidId)
-  if grouped and groupChannel() then sendHeld(nil, { raidId }) end
+  memberNoted = false
+  if not (grouped and groupChannel()) then return end
+  if not announced then return announce() end
+  sendHeld(nil, { raidId })
+end)
+
+-- Removing the last snapshot switches to members' mode: what was waiting to go or to be completed
+-- is dropped, and the roster with it, so loading one again announces the add-on afresh.
+ns.Raids.OnRemove(function()
+  if ns.Roles.IsOfficerMode() then return end
+  ns.Log("Sync: no raid is loaded now, so the add-on sends and takes no officers' sync messages.")
+  queue, partials, started, roster, announced = {}, {}, {}, {}, false
 end)
 
 ns.On("ENCOUNTER_START", function() fighting = true end)

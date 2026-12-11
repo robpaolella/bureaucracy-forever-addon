@@ -1,0 +1,70 @@
+# Roles: who sees, sends and accepts what
+
+Every guild member can run the add-on (#206). This page is the rule for what each role's copy does with the
+officers' hidden sync messages (`BFLOOT1`: `O`, `Q`, `H`, `C`, `D`, `P`, `S`), as ADDON-SPEC 10.2a sets it.
+`Modules/Roles.lua` holds the mode, the officer check and the loot master; `Modules/Hub.lua` applies them.
+The loot session and council voting (later tasks) follow this page and add their rows.
+
+## The two modes
+
+- **Officer mode**: the copy holds at least one loaded raid snapshot. Only officers can get one (the helper on an
+  officer's key, or the site's officer-only Copy reserves).
+- **Members' mode**: it holds none.
+
+`Roles.Mode()` gives `"officer"` or `"member"`; nothing is saved, it is read from the loaded raids each time.
+
+## Who is an officer
+
+A raid's officers are its snapshot's `officers` list. The sender of a message is the name the game reports for it
+(`CHAT_MSG_ADDON`'s sender), never a name written inside it; names match as "First Last", with any `-Realm` dropped
+(`Rules.Bare`), the same way a sender is matched to the group. `Roles.IsOfficer(name, raidId)` answers it.
+
+- **A snapshot with no list** (absent or empty) trusts any group member for its raid, as before the list existed.
+  The log says so once per raid each session.
+- **A raid not loaded** trusts no one: its messages are ignored anyway.
+
+## The matrix
+
+| Role | Sees | Sends | Accepts |
+| --- | --- | --- | --- |
+| Officer's copy (officer mode) | The window, the pop-up, the Awards, Reserves and Sync tabs for its loaded raids; the loot master's status when they aren't on the list | `P;1` and `H` at login, `/reload` and on joining a group; `O` for its own operations; `C`, `D`, `Q`, `P;0`, `H` and `S` in answer to accepted messages; `S` for its own choice | Each message only from a sender the raid's list names (below) |
+| Member's copy (members' mode) | What it shows with no raid loaded | Nothing: no `O`, `H`, `C`, `D`, `P`, `Q` or `S` | Nothing: every sync message is ignored, logged once until a snapshot loads |
+| Loot master | Their copy's mode, plus handing out loot (see Overlaps) | As their copy's mode | As their copy's mode |
+| Council member | (The council tasks add this row: they vote; votes from a member taken off the council stop counting.) | | |
+
+**Overlaps.** The loot master and council roles add to a copy's mode, never replace it:
+- An officer who is loot master is an officer's copy that also hands out loot.
+- A member who is loot master (master loot given to someone not on the list) runs a member's copy: it sends no
+  awards, and officers' copies keep it as a status (`Roles.LootMasterNotOfficer()`, for the window to show) and log
+  it once each time it happens. The check uses the selected raid's list, or every loaded raid's when none is
+  selected.
+- A copy in officer mode whose player isn't on the raid's list (taken off it after loading the snapshot) still
+  sends, but other officers' copies refuse its messages.
+
+## What an officer's copy accepts
+
+| Message | Acted on only if | Raid checked |
+| --- | --- | --- |
+| `O` | its `author` is on the list; when the sender isn't the author (a catch-up forward, stored as `via`), the sender is too | the raid its header names |
+| `C`, `H` | the sender is on the list | the raid it names |
+| `D` | the sender is on the list | the raid of the `C` this copy sent with that `reqid`; none held: ignored |
+| `Q` | the sender is on the list | the raid of the `O` or `C` this copy sent with that `msgid`; none held: ignored |
+| `P`, `S` | the sender is on at least one loaded raid's list; any loaded raid with no list lets every group member pass | every loaded raid |
+
+The check runs before a chunk is kept for assembly and before any answer, so a refused sender costs nothing and
+gets no reply. Each refusal is logged (`/bf log`) with the kind, the sender and why; nothing shows in chat. The
+group check (a sender outside the group is ignored) and the version check run first, as before.
+
+## Transitions
+
+- **A snapshot loaded mid-raid**: the first one switches the copy to officer mode; in a group it then sends `P;1`
+  and its `H`, as on joining. Later ones send only their `H`.
+- **The last snapshot removed mid-raid**: the copy switches to members' mode. What was queued to send, the
+  messages being assembled and the roster are dropped, and it ignores sync messages from then on. Other officers'
+  copies keep it in their roster until it leaves the group (no message says it stopped).
+- **The loot master changes mid-raid** (or master loot is given to someone not on the list): checked when the loot
+  method or the group changes and when a snapshot loads; the status follows, and each new non-officer loot master
+  is logged.
+- **Two loaded raids with different lists**: each `O`, `H` and `C` is checked against its own raid's list only;
+  `P` and `S` by the rule above.
+- **A council member removed while voting**: their new votes stop counting (the council tasks build this).

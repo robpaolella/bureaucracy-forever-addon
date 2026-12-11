@@ -16,6 +16,7 @@ Modules\Attribution.lua
 Modules\OpText.lua
 Modules\Digest.lua
 Modules\Sync.lua
+Modules\Roles.lua
 Modules\Hub.lua
 Modules\Inbox.lua
 Modules\Practice.lua
