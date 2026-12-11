@@ -419,7 +419,8 @@ function Drops.Untake(id)
   if not drop then return nil, "unknown" end
   if drop.state == CORPSE then return true, "already" end
   if drop.state ~= TAKEN then return nil, "refused" end
-  drop.state, drop.taken, drop.before, drop.marked = CORPSE, nil, nil, nil
+  -- The bags noted at the take stay, as a Mark: a copy that arrives anyway is still told apart.
+  drop.state, drop.taken, drop.marked = CORPSE, nil, true
   return true
 end
 

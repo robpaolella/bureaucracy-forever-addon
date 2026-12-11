@@ -230,23 +230,23 @@ local function waitingItem(attempt)
 end
 
 -- The game's answer to the give in flight: a clear (confirmed), or the end of the wait.
-ns.Tracking.On("confirmed", function(attempt)
+local function arrived(attempt)
   local run, item = waitingItem(attempt)
-  if run then settle(run, item, "taken") end
-end)
+  if not run then return end
+  if item.status == "failed" then
+    -- A confirmation after a failure or the wait ran out still means the item is in the bags. The
+    -- bags noted before the give are kept (Drops.Untake), so its copy is told apart even if it came first.
+    item.status, item.why = "taken", nil
+    if item.drop then ns.Drops.Take(item.drop) end
+  else
+    settle(run, item, "taken")
+  end
+end
+ns.Tracking.On("confirmed", arrived)
+ns.Tracking.On("late", arrived)
 ns.Tracking.On("unconfirmed", function(attempt)
   local run, item = waitingItem(attempt)
   if run then settle(run, item, "failed", "the game didn't confirm it") end
-end)
--- A confirmation after the wait ran out still means the item is in the bags.
-ns.Tracking.On("late", function(attempt)
-  local run, item = waitingItem(attempt)
-  if run and item.status == "failed" then
-    -- The copy may have reached the bags before the drop was taken again, so the check may not match
-    -- it: the loot master picks it then (Drops.Pick).
-    item.status, item.why = "taken", nil
-    if item.drop then ns.Drops.Take(item.drop) end
-  end
 end)
 
 -- ASSUMPTION 2: a failed give is a UI_ERROR_MESSAGE while one is in flight. A message at any other
