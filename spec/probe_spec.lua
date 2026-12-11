@@ -1,4 +1,5 @@
 -- luacheck: globals BFProbeDB BFProbeLookWindow
+-- luacheck: max line length 130
 -- Tests for BF Probe v7 (the look test), v6 (invites) and v5 (lines test) (the throwaway add-on in
 -- spec/probe/BFProbe/), run in the game
 -- stand-in. The stand-in blocks every chat line sent from a timer, so these show the "blocked"
@@ -355,7 +356,7 @@ describe("BF Probe v7 /bfprobe look", function()
   local function loadProbe()
     local ns = {}
     probeNs = ns
-    for _, file in ipairs({ "BFProbe", "Look" }) do
+    for _, file in ipairs({ "BFProbe", "Look", "Panels" }) do
       local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
       chunk("BFProbe", ns)
     end
@@ -418,14 +419,14 @@ describe("BF Probe v7 /bfprobe look", function()
     end
   end)
 
-  it("opens with one command and builds panels 1, 2 and 7, each logging a line", function()
+  it("opens with one command and builds all nine panels, each logging a line", function()
     wow.slash("/bfprobe look")
     local window = BFProbeLookWindow
     assert.is_true(window.shown)
-    for _, n in ipairs({ 1, 2, 7 }) do
+    for n = 1, 9 do
       assert.matches("LOOK_PANEL ; panel " .. n, logged())
     end
-    assert.matches("Panels: 1 Fonts, 2 Images, 7 Window", lines())
+    assert.matches("Panels: 1 Fonts, 2 Images, 3 Effects, 4 Lists, 5 Settings, 6 Icons, 7 Window, 8 Roll, 9 Worn", lines())
     assert.matches("Panel 1: Fonts", window.heading.text)
     assert.matches("^Testing: ", window.tests.text)
   end)
@@ -433,8 +434,8 @@ describe("BF Probe v7 /bfprobe look", function()
   it("opens on the panel asked for, and says so when there is none", function()
     wow.slash("/bfprobe look 7")
     assert.matches("Panel 7: Window", BFProbeLookWindow.heading.text)
-    wow.slash("/bfprobe look 5")
-    assert.matches("no panel 5 yet", lines())
+    wow.slash("/bfprobe look 10")
+    assert.matches("no panel 10 yet", lines())
   end)
 
   it("logs a call the game lacks as missing, not raised", function()
@@ -540,5 +541,242 @@ describe("BF Probe v7 /bfprobe look", function()
   it("lists the look command in the help", function()
     wow.slash("/bfprobe")
     assert.matches("/bfprobe look", lines())
+  end)
+
+  describe("panels 3 to 6, 8 and 9", function()
+    local function find(kind, label)
+      for _, frame in ipairs(made) do
+        if frame.kind == kind and frame.text == label then return frame end
+      end
+    end
+
+    after_each(function()
+      for _, name in ipairs({ "RandomRoll", "GetInventoryItemLink", "CreateColor", "Settings", "C_Item", "C_ClassColor",
+        "RAID_CLASS_COLORS", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil", "GetTime" }) do
+        _G[name] = nil
+      end
+      wow.knownTemplates.WowScrollBoxList, wow.knownTemplates.MinimalScrollBar = nil, nil
+    end)
+
+    it("logs each effect as missing when the game lacks it", function()
+      wow.slash("/bfprobe look 3")
+      assert.matches("LOOK_MISSING ; colour: CreateColor is missing", logged())
+      assert.matches("LOOK_MISSING ; effects mask: CreateMaskTexture is missing", logged())
+      assert.matches("LOOK_MISSING ; effects clip: SetClipsChildren is missing", logged())
+      assert.matches("LOOK_EFFECT ; gradient: SetGradient not drawn", logged())
+      assert.matches("LOOK_EFFECT ; clip: SetClipsChildren not applied", logged())
+    end)
+
+    it("draws the effects when the game has them", function()
+      _G.CreateColor = function(r, g, b, a) return { r, g, b, a } end
+      local calls = {}
+      addMethod("SetGradient", function(_, ...) calls.gradient = { ... } end)
+      addMethod("CreateMaskTexture", function() return CreateFrame("MaskTexture") end)
+      addMethod("AddMaskTexture", function(_, mask) calls.mask = mask end)
+      addMethod("SetClipsChildren", function(_, on) calls.clip = on end)
+      addMethod("SetBlendMode", function(_, mode) calls.blend = mode end)
+      wow.slash("/bfprobe look 3")
+      assert.equals("HORIZONTAL", calls.gradient[1])
+      assert.is_table(calls.mask)
+      assert.is_true(calls.clip)
+      assert.equals("ADD", calls.blend)
+      assert.matches("gradient: SetGradient called", logged())
+      assert.matches("mask: AddMaskTexture called", logged())
+    end)
+
+    it("logs an effect call that errors, with its error", function()
+      _G.CreateColor = function() return {} end
+      addMethod("SetGradient", function() error("bad colour") end)
+      wow.slash("/bfprobe look 3")
+      assert.matches("LOOK_ERROR ; effects gradient SetGradient: .-bad colour", logged())
+    end)
+
+    it("logs the list's missing parts, then builds 100 rows when the game has the ScrollBox", function()
+      wow.slash("/bfprobe look 4")
+      assert.matches("LOOK_ERROR ; lists ScrollBox: .-WowScrollBoxList", logged())
+      assert.matches("LOOK_LIST ; WowScrollBoxList FAILED", logged())
+    end)
+
+    it("fills a ScrollBox from a data provider of 100 rows", function()
+      wow.knownTemplates.WowScrollBoxList, wow.knownTemplates.MinimalScrollBar = true, true
+      local view = { SetElementInitializer = function(self, _, init) self.init = init end }
+      _G.CreateScrollBoxListLinearView = function() return view end
+      _G.ScrollUtil = { InitScrollBoxListWithScrollBar = function() end }
+      _G.CreateDataProvider = function()
+        local p = { rows = {} }
+        function p:Insert(row) self.rows[#self.rows + 1] = row end
+        return p
+      end
+      local provided
+      addMethod("SetDataProvider", function(_, p)
+        provided = p
+        -- The game draws only the visible rows.
+        for i = 1, 12 do view.init(CreateFrame("Button"), p.rows[i]) end
+      end)
+      wow.slash("/bfprobe look 4")
+      assert.equals(100, #provided.rows)
+      assert.matches("SetDataProvider ok", logged())
+      assert.matches("CreateDataProvider %(100 rows%) ok", logged())
+      assert.matches("rows drawn on first show: 12", logged())
+    end)
+
+    it("registers the settings page once, and opens it from a button", function()
+      local registered, opened = {}, {}
+      _G.Settings = {
+        RegisterCanvasLayoutCategory = function(canvas, name)
+          registered[#registered + 1] = name
+          return { GetID = function() return 42 end, canvas = canvas }
+        end,
+        RegisterAddOnCategory = function() end,
+        OpenToCategory = function(id) opened[#opened + 1] = id end,
+      }
+      wow.slash("/bfprobe look 5")
+      assert.same({ "BF Probe" }, registered)
+      assert.matches("RegisterAddOnCategory ok", logged())
+      find("Button", "Open the page from code").scripts.OnClick()
+      assert.same({ 42 }, opened)
+      assert.matches("OpenToCategory from code called", logged())
+    end)
+
+    it("logs the settings calls as missing when the game lacks the Settings API", function()
+      wow.slash("/bfprobe look 5")
+      assert.matches("LOOK_MISSING ; settings: Settings.RegisterCanvasLayoutCategory is missing", logged())
+      assert.matches("RegisterCanvasLayoutCategory FAILED", logged())
+    end)
+
+    it("logs icons, item data and colours, from the game's calls or their fallbacks", function()
+      _G.C_Item = {
+        GetItemInfoInstant = function(id) return id, "Weapon", "Sword", "INVTYPE_WEAPON", 135349 end,
+        GetItemQualityByID = function() return 5 end,
+        GetItemQualityColor = function() return 1, 0.5, 0 end,
+      }
+      _G.RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
+      wow.slash("/bfprobe look 6")
+      assert.matches("LOOK_ICONS ; atlases .-warrior no/nil", logged())
+      assert.matches("LOOK_ITEMS ; 6948: icon 135349, equip INVTYPE_WEAPON, quality 5", logged())
+      assert.matches("LOOK_QUALITY ; 0=1.00,0.50,0.00 via C_Item", logged())
+      assert.matches("warrior=0.78,0.61,0.43 via RAID_CLASS_COLORS", logged())
+      assert.matches("paladin=none via missing", logged())
+    end)
+
+    it("prefers C_ClassColor when the game has it", function()
+      _G.C_ClassColor = { GetClassColor = function() return { r = 1, g = 0, b = 0 } end }
+      wow.slash("/bfprobe look 6")
+      assert.matches("druid=1.00,0.00,0.00 via C_ClassColor", logged())
+    end)
+
+    it("rolls 1 to 100 on a click and logs the line arriving", function()
+      local rolled
+      _G.RandomRoll = function(low, high) rolled = { low, high } end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      assert.same({ 1, 100 }, rolled)
+      assert.matches("click 1: RandomRoll%(1, 100%) call ok true", logged())
+      wow.advance(1)
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 57 (1-100)")
+      assert.matches("LOOK_ROLL ; arrived: roll line, .-rolls 57 %(1%-100%)", logged())
+    end)
+
+    it("logs a blocked roll, and doesn't take a later roll line for its result", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "RandomRoll")
+      assert.matches("LOOK_ROLL ; blocked: ADDON_ACTION_BLOCKED BFProbe RandomRoll", logged())
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+    end)
+
+    it("ignores another add-on's blocked action", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("ADDON_ACTION_BLOCKED", "OtherAddon", "RandomRoll")
+      wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "SendChatMessage")
+      assert.is_nil(logged():match("blocked: ADDON"))
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
+    it("tells apart two players with the same first name", function()
+      wow.state.player = "Ana Vale"
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("CHAT_MSG_SYSTEM", "Ana Smith rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+      wow.fire("CHAT_MSG_SYSTEM", "Ana Vale rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
+    it("says in the panel when the roll call was not made", function()
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      local found
+      for _, frame in ipairs(made) do
+        if frame.text and frame.text:match("the roll call was not made") then found = true end
+      end
+      assert.is_true(found)
+    end)
+
+    it("ignores another player's roll line", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("CHAT_MSG_SYSTEM", "Bob rolls 57 (1-100)")
+      assert.is_nil(logged():match("arrived"))
+      wow.fire("CHAT_MSG_SYSTEM", "Masterlooter rolls 12 (1-100)")
+      assert.matches("arrived: roll line", logged())
+    end)
+
+    it("logs a roll line that arrives hidden", function()
+      _G.RandomRoll = function() end
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      wow.fire("CHAT_MSG_SYSTEM", setmetatable({}, { __index = function() error("secret") end }))
+      assert.matches("LOOK_ROLL ; arrived hidden", logged())
+    end)
+
+    it("logs a roll call that is missing or errors, never raised", function()
+      wow.slash("/bfprobe look 8")
+      find("Button", "Roll 1-100").scripts.OnClick()
+      assert.matches("LOOK_MISSING ; roll: RandomRoll is missing", logged())
+      assert.matches("call ok false", logged())
+      _G.RandomRoll = function() error("protected") end
+      find("Button", "Roll 1-100").scripts.OnClick()
+      assert.matches("call ok false .-protected", logged())
+    end)
+
+    it("logs the link for each worn slot, and the slot its equip location gives", function()
+      _G.GetInventoryItemLink = function(_, slot) if slot == 1 or slot == 16 then return "|cff|Hitem:1:|h[Thing]|h|r" end end
+      _G.C_Item = { GetItemInfoInstant = function(link)
+        return 1, "x", "y", link and "INVTYPE_HEAD", 1
+      end }
+      wow.slash("/bfprobe look 9")
+      local entries = logged()
+      assert.matches("LOOK_WORN ; 2 of 19 slots have a link; equip location fits the slot for 2 of 2", entries)
+      assert.matches("1 Head: !cff!Hitem:1:!h%[Thing%]!h!r equip INVTYPE_HEAD", entries)
+      assert.matches("5 Chest: empty", entries)
+      assert.matches("4 Shirt: empty", entries)
+      assert.matches("19 Tabard: empty", entries)
+    end)
+
+    it("logs the calls the panels use as missing, once each, when the game lacks them", function()
+      wow.slash("/bfprobe look")
+      for _, call in ipairs({ "C_Item.GetItemInfoInstant", "GetInventoryItemLink", "CreateScrollBoxListLinearView",
+        "C_ClassColor.GetClassColor", "RandomRoll", "Settings.RegisterCanvasLayoutCategory" }) do
+        local _, count = logged():gsub(call:gsub("%.", "%%.") .. " is missing", "")
+        assert.is_true(count <= 1, call)
+      end
+      assert.matches("worn: GetInventoryItemLink is missing", logged())
+      assert.matches("icons: C_Item.GetItemInfoInstant is missing", logged())
+    end)
+
+    it("logs the worn call erroring, never raised", function()
+      _G.GetInventoryItemLink = function() error("no inventory") end
+      wow.slash("/bfprobe look 9")
+      assert.matches("LOOK_ERROR ; worn GetInventoryItemLink: .-no inventory", logged())
+      assert.matches("1 Head: call failed", logged())
+    end)
   end)
 end)
