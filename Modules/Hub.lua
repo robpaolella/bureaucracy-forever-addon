@@ -89,6 +89,14 @@ local function officer(kind, sender, raidId, name)
   return false
 end
 
+-- Whether an O (from author) or a C from sender passes the officer checks for raidId: an O's
+-- author must be an officer, and so must its forwarder when the sender isn't the author.
+local function chunkAllowed(kind, sender, author, raidId)
+  if kind == "O" and not officer(kind, sender, raidId, author) then return false end
+  if kind == "C" or bare(author) ~= sender then return officer(kind, sender, raidId) end
+  return true
+end
+
 -- Incomplete O and C messages, by sender, kind and msgid (a C's reqid), and each sender's in the
 -- order they started. An entry: { key, kind, sender, msgid, total, raid, author (nil for a C),
 -- pieces = { [n] = piece }, count, lastAt (when the last new chunk came) }.
@@ -117,14 +125,19 @@ end
 
 -- Every 10 seconds with no new chunk while chunks are missing, asks the sender for them; after
 -- three asks, drops it. A new chunk starts the count again: a long C arrives paced over a minute.
+-- Its raid must still be loaded and its sender still allowed (the list may have changed since).
 local function retry(entry, asked, wait)
   C_Timer.After(wait or RETRY_EVERY, function()
     if partials[entry.key] ~= entry then return end
     local quiet = GetTime() - entry.lastAt
     if quiet < RETRY_EVERY then return retry(entry, 0, RETRY_EVERY - quiet) end
     if asked == RETRIES then return drop(entry, "chunks still missing") end
+    local raidId = ns.Raids.FindByCode(entry.raid)
+    if not (raidId and chunkAllowed(entry.kind, entry.sender, entry.author, raidId)) then
+      return drop(entry, "its sender may no longer send it")
+    end
     local body = "Q;" .. entry.msgid .. ";" .. missing(entry)
-    Hub.sendRequest(entry.sender, body)
+    Hub.sendRequest(entry.sender, body, raidId)
     retry(entry, asked + 1)
   end)
 end
@@ -211,9 +224,7 @@ local function collect(kind, chunk, sender)
     return ns.Log("Sync: ignored " .. sender .. "'s message for raid " .. chunk.raid .. ": "
       .. (notice or "not loaded."))
   end
-  -- An O's author must be an officer, and so must its forwarder when the sender isn't the author.
-  if kind == "O" and not officer(kind, sender, raidId, chunk.author) then return end
-  if (kind == "C" or bare(chunk.author) ~= sender) and not officer(kind, sender, raidId) then return end
+  if not chunkAllowed(kind, sender, chunk.author, raidId) then return end
   local key = sender .. ";" .. kind .. ";" .. chunk.msgid
   local entry = partials[key]
   if not entry then
@@ -292,7 +303,8 @@ local FAILED_WAIT = 5   -- seconds before trying a message the game didn't send 
 local QUEUE_SIZE = 100  -- messages waiting to be sent
 local SENT_KEPT = 100   -- recent operations kept to resend: at least a full queue's worth
 
--- Each queued message: { body, target (a whisper; nil for the group), failed }.
+-- Each queued message: { body, target (a whisper; nil for the group), raid (the raid id a whisper
+-- belongs to; nil for P and S), failed }.
 local queue, waiting, fighting, nextAt = {}, false, false, 0
 local sent, sentOrder = {}, {}
 
@@ -322,6 +334,13 @@ local function sendHead()
     return 0
   end
   local message = queue[1]
+  -- A whisper goes only to an officer still: the raid's list may have changed while it waited.
+  if message.target and not ns.Roles.IsOfficer(message.target, message.raid) then
+    table.remove(queue, 1)
+    ns.Log("Sync: didn't send " .. message.body:sub(1, 1) .. " to " .. message.target
+      .. ", who may no longer receive it.")
+    return 0
+  end
   local result = C_ChatInfo.SendAddonMessage(Sync.PREFIX, message.body,
     message.target and "WHISPER" or channel, message.target)
   if succeeded(result) then
@@ -401,9 +420,9 @@ function Hub.SendOwn(op, outcome)
   return Hub.SendOp(op, op.raid)
 end
 
--- Whispers a Q to target, paced with the rest.
-function Hub.sendRequest(target, body)
-  local queued, why = enqueue({ { body = body, target = target } })
+-- Whispers a Q for a message of raidId to target, paced with the rest.
+function Hub.sendRequest(target, body, raidId)
+  local queued, why = enqueue({ { body = body, target = target, raid = raidId } })
   if not queued then ns.Log("Sync: " .. why .. ", so " .. body .. " to " .. target .. " wasn't sent.") end
 end
 
@@ -414,14 +433,15 @@ end
 
 -- Re-sends the chunks of msgid that sender asked for again, as whispers.
 function Hub.onRequest(sender, msgid, chunks)
-  local bodies = sent[msgid] and sent[msgid].bodies
+  local message = sent[msgid]
+  local bodies = message and message.bodies
   if not bodies then
     return ns.Log("Sync: " .. sender .. " asked again for " .. msgid .. ", which is no longer held.")
   end
   local messages = {}
   for _, n in ipairs(chunks) do
     if bodies[n] then
-      messages[#messages + 1] = { body = bodies[n], target = sender }
+      messages[#messages + 1] = { body = bodies[n], target = sender, raid = message.raid }
     else
       ns.Log("Sync: " .. sender .. " asked for chunk " .. n .. " of " .. msgid .. ", which has none.")
     end
@@ -442,10 +462,11 @@ local grouped
 -- announces the add-on then.
 local announced = false
 
--- Queues a P or S body to the group, or as a whisper to target, paced with the rest. A full queue
--- never refuses one: no catch-up covers a lost selection, and each is a single short message.
-local function sendBody(body, target)
-  local queued, why = enqueue({ { body = body, target = target } }, true)
+-- Queues a P, S or H body to the group, or as a whisper to target (for raidId, an H's), paced with
+-- the rest. A full queue never refuses one: no catch-up covers a lost selection, and each is a single
+-- short message.
+local function sendBody(body, target, raidId)
+  local queued, why = enqueue({ { body = body, target = target, raid = raidId } }, true)
   if not queued then ns.Log("Sync: " .. why .. ", so " .. body .. " wasn't sent.") end
 end
 
@@ -460,7 +481,7 @@ local function sendHeld(target, raidIds)
   for _, raidId in ipairs(raidIds) do
     local ids = heldIds(raidId)
     sendBody(string.format("H;%s;%d;%d;%s", ns.OpText.Escape(ns.Raids.Get(raidId).code), Sync.VERSION,
-      #ids, ns.Digest.Of(ids)), target)
+      #ids, ns.Digest.Of(ids)), target, raidId)
   end
 end
 
@@ -482,7 +503,7 @@ Hub.Register("H", function(body, sender)
   local reqid = Sync.NewMsgId()
   local bodies = Sync.EncodeRequest(ids, ns.Raids.Get(raidId).code, reqid)
   local messages = {}
-  for n, request in ipairs(bodies) do messages[n] = { body = request, target = sender } end
+  for n, request in ipairs(bodies) do messages[n] = { body = request, target = sender, raid = raidId } end
   local queued, why = enqueue(messages)
   if not queued then
     return ns.Log("Sync: " .. why .. ", so the catch-up request to " .. sender .. " wasn't sent.")
@@ -510,13 +531,15 @@ function Hub.onCatchUp(sender, reqid, raidId, lacking)
       local msgid = Sync.NewMsgId()
       local bodies = Sync.EncodeOp(op, code, ns.Records.Author(op), msgid)
       if #messages + #bodies > room then break end
-      for _, body in ipairs(bodies) do messages[#messages + 1] = { body = body, target = sender } end
+      for _, body in ipairs(bodies) do
+        messages[#messages + 1] = { body = body, target = sender, raid = raidId }
+      end
       replies[#replies + 1] = { msgid, bodies }
     end
   end
   local queued, why = false, "the sending queue is full"
   if #replies > 0 then
-    messages[#messages + 1] = { body = "D;" .. reqid .. ";" .. #replies, target = sender }
+    messages[#messages + 1] = { body = "D;" .. reqid .. ";" .. #replies, target = sender, raid = raidId }
     queued, why = enqueue(messages)
   end
   if not queued then

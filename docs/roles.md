@@ -62,6 +62,10 @@ group check (a sender outside the group is ignored) and the version check run fi
 - **The last snapshot removed mid-raid**: the copy switches to members' mode. What was queued to send, the
   messages being assembled and the roster are dropped, and it ignores sync messages from then on. Other officers'
   copies keep it in their roster until it leaves the group (no message says it stopped).
+- **A raid's officer list changes** (its snapshot loaded again): from then on its messages are checked against
+  the new list. A message still being assembled from someone no longer allowed is dropped instead of asked for
+  again, and a queued whisper to someone no longer on the list (a `C`, `D`, `O`, `Q` or `H` for that raid, or a
+  `P;0` or `S` when they are on no loaded raid's list) isn't sent; both are logged.
 - **The loot master changes mid-raid** (or master loot is given to someone not on the list): checked when the loot
   method or the group changes and when a snapshot loads; the status follows, and each new non-officer loot master
   is logged.

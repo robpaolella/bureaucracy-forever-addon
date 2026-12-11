@@ -2164,6 +2164,30 @@ describe("Hub officer checks", function()
       assert.are.equal("off", ns.Selection.ActiveBy())
     end)
 
+    it("stops asking for the rest of a message once its sender is taken off the list", function()
+      receive("O;k4m8q2;1/2;SA0001;Bo Marsh;K;x", BO)
+      load(RAID, { "Rae Quill", ZOE })
+      sent()
+      wow.addonMessages = {}
+      wow.advance(40)
+      assert.are.same({}, sent())
+      assert.is_true(logged("dropped Bo Marsh's message k4m8q2 (its sender may no longer send it)"))
+    end)
+
+    it("sends no queued whisper to someone taken off the list while it waited", function()
+      wow.bossFight(true)
+      receive("H;SA0001;1;1;" .. ns.Digest.Of({ "aw-00000001" }), BO)
+      receive("P;1", BO)
+      load(RAID, { "Rae Quill", ZOE })
+      wow.bossFight(false)
+      for _, body in ipairs(sent()) do
+        assert.is_nil(body:find("^[CPS];"), body)
+      end
+      for _, m in ipairs(wow.addonMessages) do assert.is_nil(m.target) end
+      assert.is_true(logged("didn't send C to Bo Marsh, who may no longer receive it"))
+      assert.is_true(logged("didn't send P to Bo Marsh, who may no longer receive it"))
+    end)
+
     it("switches to members' mode when the last snapshot is removed, and back when one loads", function()
       receive("P;0", ZOE)
       assert.is_true(ns.Raids.Remove(RAID, true))
