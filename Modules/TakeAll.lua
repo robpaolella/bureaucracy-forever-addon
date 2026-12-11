@@ -56,6 +56,7 @@ TakeAll.REFUSALS = REFUSALS
 
 local current -- the run in progress
 local last    -- the latest run, finished or not
+local runs = {} -- every run with an item still waiting for the game's answer, and the latest
 
 -- Whether a boss fight is on: the Encounter limit, or the chat lockdown that comes with it.
 local function inBossFight()
@@ -128,15 +129,20 @@ end
 
 -- Says how a run went, once, in chat.
 local function summary(run)
-  local taken, failed = 0, {}
+  local taken, failed, waiting = 0, {}, {}
   for _, it in ipairs(run.items) do
     if it.status == "taken" then
       taken = taken + 1
+    elseif it.status == "waiting" then
+      waiting[#waiting + 1] = it.link
     else
       failed[#failed + 1] = it.link .. " (" .. (it.why or "not taken") .. ")"
     end
   end
   local text = "Take all: " .. taken .. " taken."
+  if #waiting > 0 then
+    text = text .. " Waiting for the game to answer: " .. table.concat(waiting, ", ") .. "."
+  end
   if #failed > 0 then
     text = text .. " Not taken, still on the corpse: " .. table.concat(failed, ", ") .. ". You can try again."
   end
@@ -219,6 +225,7 @@ function TakeAll.Run(onDone)
     run.items[n] = { n = n, slot = s.slot, link = s.link, drop = drop, status = "pending" }
   end
   current, last = run, run
+  runs[#runs + 1] = run
   advance(run)
   return run
 end
@@ -232,13 +239,20 @@ end
 
 function TakeAll.Last() return last end
 
--- The give in flight, if any: the item whose attempt this is.
+-- The run and item whose give this attempt is. A run that ended with a give unanswered is still
+-- searched until that give settles; the others are let go.
 local function waitingItem(attempt)
-  for _, run in ipairs({ current or {}, last or {} }) do
-    for _, it in ipairs(run.items or {}) do
-      if it.attempt == attempt then return run, it end
+  local kept, found, foundItem = {}, nil, nil
+  for _, run in ipairs(runs) do
+    local open = run == last
+    for _, it in ipairs(run.items) do
+      if it.attempt == attempt then found, foundItem = run, it end
+      if it.status == "waiting" then open = true end
     end
+    if open or run == found then kept[#kept + 1] = run end
   end
+  runs = kept
+  return found, foundItem
 end
 
 -- The game's answer to the give in flight: a clear (confirmed), or the end of the wait.
