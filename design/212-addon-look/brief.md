@@ -87,11 +87,12 @@ working (`spec/probe/BFProbe/Media/`), the site's `public/brand/wordmark.png` an
 
 - Source: `work/212-addon-look/` (`src/style.css` the toolkit, `src/shell.css` the two
   shells, `src/app.js` states and sample data, `src/page.html` the template).
-  `python3 work/212-addon-look/build.py` writes `versions/a.html` and `versions/b.html`.
+  `python3 work/212-addon-look/build.py` wrote `versions/a.html` and `versions/b.html` while Robert chose; since approval it writes `index.html` (version A).
 - Offline proof: chrome-headless-shell with `--proxy-server=127.0.0.1:9`, each version
   opened by `file://`; fonts and images render, and the versions contain no external URLs.
 - Captures: `node /git/maestro/scripts/design.ts shots design/212-addon-look --out <dir>`
-  (84 images: 2 versions × 21 states × 1 theme × 2 widths).
+  (84 images: 2 versions × 21 states × 1 theme × 2 widths, kept in `screenshots/all/`;
+  42 of the approved `index.html` in `screenshots/approved/`).
 - Host parts used: none (no host file).
 
 ## Confirmed decisions

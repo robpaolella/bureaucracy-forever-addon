@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Builds design/212-addon-look/versions/*.html from src/. Run from anywhere: python3 work/212-addon-look/build.py"""
+"""Builds design/212-addon-look/index.html (version A, approved) from src/. Run from anywhere: python3 work/212-addon-look/build.py"""
 import base64, pathlib, subprocess
 here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[1]
 media = repo / "spec/probe/BFProbe/Media"
-out = repo / "design/212-addon-look/versions"
+out = repo / "design/212-addon-look"
 site = pathlib.Path("/git/bureaucracy-forever")
 def b64(p): return base64.b64encode(pathlib.Path(p).read_bytes()).decode()
 def site_file(path):
@@ -20,12 +20,11 @@ subs = {
     "CSS": (here / "src/style.css").read_text() + (here / "src/shell.css").read_text(),
     "JS": (here / "src/app.js").read_text(),
 }
-names = {"a": "the site's header", "b": "a side rail"}
-out.mkdir(parents=True, exist_ok=True)
+names = {"a": "the site's header"}  # version B was dropped at approval (decisions.md)
 tpl = (here / "src/page.html").read_text()
 for v, n in names.items():
     html = tpl
     for k, val in {**subs, "V": v, "VU": v.upper(), "VNAME": n}.items():
         html = html.replace("{{" + k + "}}", val)
-    (out / f"{v}.html").write_text(html)
-    print(out / f"{v}.html", len(html))
+    (out / "index.html").write_text(html)
+    print(out / "index.html", len(html))
