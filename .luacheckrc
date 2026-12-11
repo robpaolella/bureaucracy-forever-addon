@@ -20,6 +20,7 @@ read_globals = {
   "RandomRoll", "GetInventoryItemLink", "C_Texture", "C_ClassColor", "ITEM_QUALITY_COLORS", "RAID_CLASS_COLORS",
   "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",
   "GetPhysicalScreenSize", "GetBuildInfo", "tinsert",
+  "LootSlot", "C_Container", "C_TooltipInfo", "ItemLocation", "BIND_TRADE_TIME_REMAINING", "NUM_BAG_SLOTS",
   -- The desktop helper's inbox (Inbox.lua), read at load.
   "BureaucracyLootInbox",
 }

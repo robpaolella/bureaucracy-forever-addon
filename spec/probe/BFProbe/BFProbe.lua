@@ -2,7 +2,7 @@
 -- BF Probe v7: a throwaway test add-on, posted on issues #3, #33, #196 and #206, not part of the add-on.
 -- It is kept here as a folder (BFProbe.toc, this file, Look.lua and Media) so its tests can run it and
 -- Robert can copy it into Interface\AddOns. It is not in the add-on's .toc and not in the release zip.
--- v7 adds the look test (Look.lua): /bfprobe look.
+-- v7 adds the look test (Look.lua): /bfprobe look, and the loot tests (Loot.lua): /bfprobe loot.
 -- BF Probe: a one-off test of what WoW Forever lets a loot add-on see and do.
 -- It writes what it sees to BFProbeDB, which the game saves on logout or /reload.
 -- It acts only when asked: a test line in chat, a hidden ping, a master loot hand-out, or the
@@ -352,16 +352,9 @@ local function ping()
   say(("sent a hidden ping to your %s: %s."):format(channel:lower(), resultName))
 end
 
--- Give the first master loot item to yourself, or with toOther to the first person on the
--- list who isn't you.
-local function give(toOther)
-  local count = GetNumLootItems()
-  if isSecret(count) or count == 0 then
-    say("open a loot window first, as master looter, with an item at or above the loot threshold.")
-    return
-  end
-  -- Every exact form your name could take in the master loot list: "First", "First Last"
-  -- or "First-Last". Only an exact match counts, so the item can't go to someone else.
+-- Every exact form your name could take in the master loot list: "First", "First Last" or
+-- "First-Last". Only an exact match counts, so an item can't go to someone else.
+local function ownNames()
   local myNames = {}
   for _, fetch in ipairs({ UnitName, UnitFullName }) do
     local ok, name, second = pcall(fetch, "player")
@@ -373,6 +366,18 @@ local function give(toOther)
       end
     end
   end
+  return myNames
+end
+
+-- Give the first master loot item to yourself, or with toOther to the first person on the
+-- list who isn't you.
+local function give(toOther)
+  local count = GetNumLootItems()
+  if isSecret(count) or count == 0 then
+    say("open a loot window first, as master looter, with an item at or above the loot threshold.")
+    return
+  end
+  local myNames = ownNames()
   if next(myNames) == nil then
     say("your own name is hidden from add-ons right now.")
     return
@@ -805,6 +810,7 @@ local function help()
   say("/bfprobe where invite|convert click|timer|event [name] - invite or convert from a click, a timer or an event")
   say("/bfprobe many click|timer <name>, <name>, <name> - several invites")
   say("/bfprobe convert [party|global] [name] - convert to a raid, then invite the name right after")
+  say("/bfprobe loot 1|2|3 - the loot tests (v7): take all, copies, trade time; /bfprobe loot lists them")
   say("/bfprobe look [panel number] - the look test: fonts, images and the window (v7)")
 end
 
@@ -821,6 +827,8 @@ local function runCommand(command, raw)
     manyTest(rest)
   elseif word == "convert" then
     convertTest(rest)
+  elseif word == "loot" then
+    if ns.Loot then ns.Loot.Run(rest) else say("Loot.lua didn't load. Is it in the BFProbe folder?") end
   elseif word == "look" then
     if ns.Look then ns.Look.Open(rest) else say("Look.lua didn't load. Is it in the BFProbe folder?") end
   elseif command == "check" then
@@ -850,7 +858,7 @@ local function runCommand(command, raw)
 end
 
 -- What Look.lua uses.
-ns.log, ns.say, ns.show = log, say, show
+ns.log, ns.say, ns.show, ns.ownNames, ns.isSecret = log, say, show, ownNames, isSecret
 
 SLASH_BFPROBE1 = "/bfprobe"
 SlashCmdList.BFPROBE = function(input)
@@ -896,6 +904,7 @@ function handlers.LOOT_OPENED(autoLoot)
     lootMethod(), table.concat(lines, " / ")))
   say(("loot window: %s item(s), loot method %s."):format(show(count), lootMethod()))
   for _, line in ipairs(lines) do say(line) end
+  if ns.Loot then ns.Loot.OnLootWindow("LOOT_OPENED") end
 end
 
 function handlers.CHAT_MSG_LOOT(text, playerName, _, _, playerName2)
@@ -978,6 +987,7 @@ end
 function handlers.ADDON_ACTION_BLOCKED(addonName, functionName)
   if lineAttempt then lineAttempt.blocked = true end
   if currentCall then currentCall.blocked = true end
+  ns.blockedCount = (ns.blockedCount or 0) + 1
   log("ADDON_ACTION_BLOCKED", showArgs(addonName, functionName))
   say(("the game blocked %s from calling %s."):format(show(addonName), show(functionName)))
 end
