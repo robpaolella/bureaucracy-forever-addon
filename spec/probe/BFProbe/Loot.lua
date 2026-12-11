@@ -10,12 +10,12 @@ ns = ns or {}
 local Loot = {}
 ns.Loot = Loot
 
--- Events logged for this long after a Take all, and after a bag test.
+-- Events logged for this long after a loot test.
 local WATCH_SECONDS = 60
 local BAG_EVENTS = { "BAG_UPDATE_DELAYED", "UI_ERROR_MESSAGE", "LOOT_READY" }
 
 local armed = false
-local lastTake
+local lastAct
 local frame
 
 local function log(event, detail)
@@ -88,7 +88,7 @@ end
 -- Gives (or loots) every slot of the open window. how: what triggered it ("click", "typed command",
 -- "LOOT_READY", "LOOT_OPENED"); mode: "give" (GiveMasterLoot to oneself) or "slot" (LootSlot).
 function Loot.TakeAll(how, mode)
-  lastTake = now()
+  lastAct = now()
   local okCount, count = pcall(GetNumLootItems)
   if not okCount then
     log("LOOT_TAKE", ("%s; %s; GetNumLootItems raised: %s"):format(how, mode, show(count)))
@@ -232,6 +232,7 @@ local function itemText(e)
 end
 
 local function copiesTest(rest)
+  lastAct = now()
   local items, ok = bagItems()
   if not ok then
     say("the bags can't be read on this client; see the log.")
@@ -337,6 +338,7 @@ local function tooltipLines(bag, slot)
 end
 
 local function tradeTest(rest)
+  lastAct = now()
   log("LOOT_TRADE_INFO", ("%s; BIND_TRADE_TIME_REMAINING = %s; Enum TradeTimeRemaining = %s"):format(clock(),
     show(BIND_TRADE_TIME_REMAINING),
     show(Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.TradeTimeRemaining)))
@@ -408,7 +410,7 @@ function Loot.Run(rest)
   end
 end
 
--- Related events, with the time: logged within a minute of a Take all; LOOT_READY always.
+-- Related events, with the time: logged within a minute of any loot test; LOOT_READY always.
 local watcher = CreateFrame("Frame")
 for _, event in ipairs(BAG_EVENTS) do
   pcall(watcher.RegisterEvent, watcher, event)
@@ -422,8 +424,8 @@ watcher:SetScript("OnEvent", function(_, event, ...)
       return
     end
     -- CHAT_MSG_LOOT, CHAT_MSG_SYSTEM and LOOT_SLOT_CLEARED are logged by BFProbe.lua itself.
-    if lastTake and now() - lastTake <= WATCH_SECONDS then
-      log(event, ("%.1fs after the last Take all; %s; %s"):format(now() - lastTake, clock(), showArgs(packed)))
+    if lastAct and now() - lastAct <= WATCH_SECONDS then
+      log(event, ("%.1fs after the last loot test; %s; %s"):format(now() - lastAct, clock(), showArgs(packed)))
     end
   end)
   if not ok then log("ERROR", event .. ": " .. show(err)) end
