@@ -813,7 +813,8 @@ describe("BF Probe v7 /bfprobe loot", function()
   before_each(function()
     wow.start()
     -- The probe's tests set the bag calls themselves, or leave them missing.
-    for _, name in ipairs({ "C_Container", "ItemLocation", "NUM_BAG_SLOTS" }) do
+    for _, name in ipairs({ "C_Container", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING", "ItemLocation",
+      "NUM_BAG_SLOTS" }) do
       _G[name] = nil
     end
     wow.knownTemplates.UIPanelButtonTemplate = true

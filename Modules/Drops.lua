@@ -4,8 +4,11 @@
 -- items[id] = { id, n (its number), raid, boss, item, link, corpse, index, seen, taken, delivered,
 -- state, copy (the bag copy's id), bag, slot, before (the copies' ids in the bags when taken, nil
 -- if the bags couldn't be read), key
--- and char (its award), practice, why (unresolved) }.
--- The key is made on the first record, so saved data from before loads as it was.
+-- and char (its award), practice, tradeUntil (when its trade time runs out), noTrade (no trade line:
+-- not tradeable), why (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete }:
+-- the group at each boss kill, the first capture of each kill only.
+-- The key is made on the first record, so saved data from before loads as it was (a drop with no
+-- trade time or no kills table is as it was too).
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
 --   corpse --Take--> taken --(found in the bags)--> held --Award--> owed --Deliver--> delivered
 -- with unresolved where the bags can't tell (Pick leaves it). Nothing here is ever sent: a practice
@@ -93,6 +96,66 @@ local function countIds(bags)
   return count
 end
 
+-- Trade time -------------------------------------------------------------------------------------
+
+local UNITS = {
+  day = 86400, days = 86400, hour = 3600, hours = 3600, hr = 3600, hrs = 3600,
+  min = 60, mins = 60, minute = 60, minutes = 60, sec = 1, secs = 1, second = 1, seconds = 1,
+}
+
+-- "1 hour 59 min" as seconds, or nil when no time is in it.
+local function seconds(text)
+  local total, found = 0, false
+  for n, unit in text:gmatch("(%d+)%s*(%a+)") do
+    local per = UNITS[unit:lower()]
+    if per then total, found = total + tonumber(n) * per, true end
+  end
+  return found and total or nil
+end
+
+-- The game's text for the line with its "%s" as a capture, or the English one.
+local function tradePattern()
+  if type(BIND_TRADE_TIME_REMAINING) == "string" then
+    return (BIND_TRADE_TIME_REMAINING:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%s", "(.+)"))
+  end
+  return "You may trade this item.- for the next (.+)"
+end
+
+-- The one place that reads the trade time (ASSUMPTION 2: the text and the call change here only).
+-- Returns the state and, while tradeable, the seconds left: "tradeable", n; "untradeable" (no trade
+-- line); or "missing" (the tooltip or the line's time can't be read).
+function Drops.ReadTradeTime(bag, slot)
+  if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return "missing" end
+  local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return "missing" end
+  local lineType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.TradeTimeRemaining
+  local pattern = tradePattern()
+  for _, line in ipairs(data.lines) do
+    local text = line.leftText
+    if secret(text) then return "missing" end
+    if type(text) == "string" then
+      local left = text:match(pattern)
+      if left or (lineType ~= nil and line.type == lineType) then
+        local n = seconds(left or text)
+        if n then return "tradeable", n end
+        return "missing"
+      end
+    end
+  end
+  return "untradeable"
+end
+
+-- Notes a held copy's trade time from its tooltip: when it runs out, or that it has none.
+local function noteTrade(drop)
+  if not drop.bag then return end
+  local state, left = Drops.ReadTradeTime(drop.bag, drop.slot)
+  if state == "tradeable" then
+    drop.tradeUntil, drop.noTrade = time() + left, nil
+  elseif state == "untradeable" and not drop.tradeUntil then
+    drop.noTrade = true
+  end
+end
+
 -- Checking against the bags ---------------------------------------------------------------------
 
 local function place(drop, copy)
@@ -160,6 +223,7 @@ local function match(bags, count, full)
       elseif new[i] then
         place(drop, new[i])
         drop.state, drop.before = HELD, nil
+        noteTrade(drop)
       elseif full then
         unresolve(drop, "not in the bags")
       end
@@ -204,6 +268,46 @@ ns.On("PLAYER_ENTERING_WORLD", function()
   if entered then return end
   entered, fullPending = true, true
   checkNow()
+end)
+
+-- The group at each kill ------------------------------------------------------------------------
+
+-- The names in the group now, and whether every one was read: a hidden, missing or "Unknown" name
+-- (one the game hasn't loaded), or a first name alone, makes the capture incomplete.
+local function groupNames()
+  local names, complete = {}, true
+  local function add(name)
+    if secret(name) or type(name) ~= "string" or name == "" or name == "Unknown" then
+      complete = false
+      return
+    end
+    if not name:find(" ", 1, true) then complete = false end
+    names[#names + 1] = name
+  end
+  if IsInRaid() then
+    for i = 1, GetNumGroupMembers() do add((GetRaidRosterInfo(i))) end
+  else
+    add(ns.PlayerName())
+    for i = 1, math.max(0, GetNumGroupMembers() - 1) do
+      local unit = "party" .. i
+      if secret((UnitName(unit))) then add(nil) else add(ns.UnitName(unit)) end
+    end
+  end
+  return names, complete
+end
+
+-- A boss kill in a guild run notes the group with the time, once per kill. It is evidence of who
+-- could be traded the boss's drops, never a promise that a trade will work.
+ns.On("ENCOUNTER_END", function(id, name, _, _, success)
+  if success ~= 1 then return end
+  local raidId, bossId = ns.Attribution.Boss(id, name)
+  if not raidId or not bossId then return end
+  local data = store(true)
+  data.kills = data.kills or {}
+  data.kills[raidId] = data.kills[raidId] or {}
+  if data.kills[raidId][bossId] then return end
+  local names, complete = groupNames()
+  data.kills[raidId][bossId] = { at = time(), names = names, complete = complete }
 end)
 
 -- The moves ---------------------------------------------------------------------------------------
@@ -290,6 +394,7 @@ function Drops.Pick(id, guid)
     end
   end
   drop.state, drop.why, drop.before = drop.key and OWED or HELD, nil, nil
+  noteTrade(drop)
   return true
 end
 
@@ -352,4 +457,55 @@ function Drops.Find(guid)
   for id, drop in pairs(store(false).items) do
     if drop.copy == guid and (drop.state == HELD or drop.state == OWED) then return id end
   end
+end
+
+-- The trade time of a held or owed drop: "tradeable" and the seconds left, "expired" (it ran out,
+-- or its line is gone), "untradeable" (it never had a line) or "missing" (unknown: no countdown).
+function Drops.TimeLeft(id)
+  local drop = get(id)
+  if not drop then return "missing" end
+  if drop.tradeUntil and time() >= drop.tradeUntil then return "expired" end
+  local bags = (drop.state == HELD or drop.state == OWED) and readBags()
+  if bags then
+    for _, c in ipairs(bags) do
+      if c.guid == drop.copy then
+        local state, left = Drops.ReadTradeTime(c.bag, c.slot)
+        if state == "tradeable" then
+          drop.tradeUntil, drop.noTrade = time() + left, nil
+          return state, left
+        end
+        if state == "untradeable" then
+          if drop.tradeUntil then return "expired" end
+          drop.noTrade = true
+          return state
+        end
+        break
+      end
+    end
+  end
+  if drop.tradeUntil then return "tradeable", drop.tradeUntil - time() end
+  if drop.noTrade then return "untradeable" end
+  return "missing"
+end
+
+-- The group noted at the kill this drop came from: { at, names, complete }, or nil when unknown (no
+-- boss, no kill of it noted, or a kill noted only after the drop was seen).
+function Drops.Group(id)
+  local drop = get(id)
+  if not drop or not drop.boss then return nil end
+  local kill = ((ns.db.drops.kills or {})[drop.raid] or {})[drop.boss]
+  if kill and kill.at <= drop.seen then
+    return { at = kill.at, names = copyOf(kill.names), complete = kill.complete }
+  end
+end
+
+-- Whether this name was in the group at the drop's kill: true, false, or nil when unknown (no
+-- capture, or an incomplete one without the name).
+function Drops.AtKill(id, name)
+  local group = Drops.Group(id)
+  if not group then return nil end
+  for _, n in ipairs(group.names) do
+    if n == name then return true end
+  end
+  if group.complete then return false end
 end

@@ -349,8 +349,10 @@ local function installGlobals(metadata)
     end,
   }
 
-  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid } } (bags 0 to
-  -- NUM_BAG_SLOTS): guid is the copy's id (nil for none). wow.state.bagsUnread makes every bag read
+  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines } }
+  -- (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its trade-time
+  -- tooltip line (nil for none), lines any other tooltip lines; wow.state.noTooltip makes the
+  -- tooltip call give nothing. wow.state.bagsUnread makes every bag read
   -- as size 0, as the game's may at login before the bags have loaded.
   _G.NUM_BAG_SLOTS = 4
   _G.C_Container = {
@@ -361,6 +363,18 @@ local function installGlobals(metadata)
     GetContainerItemInfo = function(bag, index)
       local item = wow.bagItem(bag, index)
       if item then return { itemID = item.id, hyperlink = item.link, stackCount = 1 } end
+    end,
+  }
+  _G.BIND_TRADE_TIME_REMAINING =
+    "You may trade this item with players that were also eligible to loot this item for the next %s."
+  _G.C_TooltipInfo = {
+    GetBagItem = function(bag, index)
+      local item = wow.bagItem(bag, index)
+      if not item or wow.state.noTooltip then return nil end
+      local lines = { { leftText = item.link } }
+      for _, text in ipairs(item.lines or {}) do lines[#lines + 1] = { leftText = text } end
+      if item.trade then lines[#lines + 1] = { leftText = item.trade } end
+      return { lines = lines }
     end,
   }
   _G.ItemLocation = {

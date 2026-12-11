@@ -114,6 +114,18 @@ describe("Attribution", function()
     assert.is_false(A.Killed("tra"))
   end)
 
+  describe("Boss", function()
+    it("gives the raid and boss row for a matched kill, and nil otherwise", function()
+      assert.is_nil(A.Boss(1, "Lucifron")) -- no raid selected
+      choose()
+      assert.same({ "raid00001", "luc" }, { A.Boss(1, "Lucifron") })
+      assert.is_nil(A.Boss(1, "Nobody"))
+      assert.is_nil(A.Boss(1, "Trash"))
+      ns.Selection.ChooseOff()
+      assert.is_nil(A.Boss(1, "Lucifron"))
+    end)
+  end)
+
   describe("by encounter id", function()
     local function rows(...)
       choose({ bosses = { ... } })

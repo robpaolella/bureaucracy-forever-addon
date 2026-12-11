@@ -20,7 +20,13 @@ describe("Drops", function()
     ns.Raids.Load(assert(ns.Snapshot.Validate(tree("raid00001"), "0.1.0")), "pasted")
     assert(ns.Selection.ChooseRaid("raid00001"))
   end
-  local function copy(id, guid) return { id = id, link = "[Item " .. id .. "]", guid = guid } end
+  local TRADE = "You may trade this item with players that were also eligible to loot this item"
+    .. " for the next %s."
+  local function copy(id, guid, extra)
+    local c = { id = id, link = "[Item " .. id .. "]", guid = guid }
+    for k, v in pairs(extra or {}) do c[k] = v end
+    return c
+  end
   -- Puts a copy in the backpack and lets the bag check run.
   local function bag(slot, item)
     wow.setBag(0, slot, item)
@@ -32,10 +38,10 @@ describe("Drops", function()
   end
   local function state(id) return D.Get(id).state end
   -- A held drop of item 1, in backpack slot 1 as copy g1.
-  local function held()
+  local function held(extra)
     local id = record(1)
     assert(D.Take(id))
-    bag(1, copy(1, "g1"))
+    bag(1, copy(1, "g1", extra))
     assert.equal("held", state(id))
     return id
   end
@@ -307,6 +313,137 @@ describe("Drops", function()
       assert.equal("taken", state(id))
       reload()
       assert.equal("unresolved", state(id))
+    end)
+  end)
+
+  describe("the group at the kill", function()
+    local function kill(name, id, success) wow.fire("ENCOUNTER_END", id or 1, name, 0, 5, success or 1) end
+    local function kills() return (BureaucracyForeverDB.drops or {}).kills end
+
+    before_each(function()
+      choose()
+      wow.state.player = "Mas Looter"
+      wow.state.group = { "Mas Looter", "Ana Vale", "Bo Reed" }
+      wow.state.groupIsRaid = true
+    end)
+
+    it("notes the names at a kill by raid and boss; the boss's drops know who was there", function()
+      kill("Lucifron")
+      wow.state.time = wow.state.time + 60
+      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true },
+        kills().raid00001.luc)
+      local id = record(1, "c1")
+      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true },
+        D.Group(id))
+      assert.is_true(D.AtKill(id, "Ana Vale"))
+      assert.is_false(D.AtKill(id, "Cy Late"))
+    end)
+
+    it("changes nothing on a second end of the same kill", function()
+      kill("Lucifron")
+      wow.state.group = { "Mas Looter" }
+      wow.state.time = wow.state.time + 60
+      kill("Lucifron")
+      assert.same({ "Mas Looter", "Ana Vale", "Bo Reed" }, kills().raid00001.luc.names)
+      assert.equal(1792000000, kills().raid00001.luc.at)
+    end)
+
+    it("marks a capture with an unreadable name incomplete, so an absent name is unknown", function()
+      wow.state.group = { "Mas Looter", wow.secret, "Unknown", "Bo" }
+      kill("Lucifron")
+      local id = record(1, "c1")
+      local group = D.Group(id)
+      assert.same({ { "Mas Looter", "Bo" }, false }, { group.names, group.complete })
+      assert.is_true(D.AtKill(id, "Mas Looter"))
+      assert.is_nil(D.AtKill(id, "Ana Vale"))
+    end)
+
+    it("reads a party's names", function()
+      wow.state.groupIsRaid = false
+      wow.state.group = { "Mas Looter", "Ana Vale" }
+      kill("Lucifron")
+      assert.same({ "Mas Looter", "Ana Vale" }, D.Group(record(1, "c1")).names)
+    end)
+
+    it("knows nothing with no kill noted, or a kill noted after the drop was seen", function()
+      local early = record(1, "c0")
+      assert.is_nil(D.Group(early))
+      assert.is_nil(D.AtKill(early, "Ana Vale"))
+      wow.state.time = wow.state.time + 60
+      kill("Lucifron")
+      assert.is_nil(D.Group(early))
+    end)
+
+    it("notes nothing for a failed kill or an unmatched boss", function()
+      kill("Lucifron", 1, 0)
+      kill("Nobody")
+      assert.is_nil(BureaucracyForeverDB.drops)
+    end)
+
+    it("notes nothing on a run that is not a guild run", function()
+      ns.Selection.ChooseOff()
+      kill("Lucifron")
+      assert.is_nil(BureaucracyForeverDB.drops)
+    end)
+
+    it("keeps the group through /reload", function()
+      kill("Lucifron")
+      local id = record(1, "c1")
+      reload()
+      assert.same({ "Mas Looter", "Ana Vale", "Bo Reed" }, D.Group(id).names)
+    end)
+  end)
+
+  describe("trade time", function()
+    it("reads the time left from the tooltip line, and counts it down to expired", function()
+      local id = held({ trade = TRADE:format("1 hour 59 min") })
+      assert.same({ "tradeable", 7140 }, { D.TimeLeft(id) })
+      assert.equal(1792000000 + 7140, D.Get(id).tradeUntil)
+      wow.state.time = wow.state.time + 7140
+      assert.same({ "expired" }, { D.TimeLeft(id) })
+    end)
+
+    it("reads every unit, and the line by the game's line type", function()
+      wow.setBag(0, 1, copy(1, "g1", { trade = TRADE:format("1 hr 2 mins 3 sec") }))
+      assert.same({ "tradeable", 3723 }, { D.ReadTradeTime(0, 1) })
+      _G.Enum.TooltipDataLineType = { TradeTimeRemaining = 20 }
+      local original = _G.C_TooltipInfo.GetBagItem
+      _G.C_TooltipInfo.GetBagItem = function()
+        return { lines = { { leftText = "[Item 1]" }, { leftText = "Trade for 45 min", type = 20 } } }
+      end
+      assert.same({ "tradeable", 2700 }, { D.ReadTradeTime(0, 1) })
+      _G.C_TooltipInfo.GetBagItem = original
+      _G.Enum.TooltipDataLineType = nil
+    end)
+
+    it("says not tradeable with the line never seen, and expired once the line went", function()
+      local id = held({ lines = { "Soulbound" } })
+      assert.same({ "untradeable" }, { D.TimeLeft(id) })
+      local other = record(2, "c2")
+      assert(D.Take(other))
+      bag(2, copy(2, "g2", { trade = TRADE:format("10 min") }))
+      wow.state.bags[0][2].trade = nil
+      assert.same({ "expired" }, { D.TimeLeft(other) })
+    end)
+
+    it("says timer missing when the tooltip or its time can't be read, with no countdown", function()
+      wow.state.noTooltip = true
+      local id = held({ trade = TRADE:format("1 hour") })
+      assert.same({ "missing" }, { D.TimeLeft(id) })
+      wow.state.noTooltip = false
+      wow.state.bags[0][1].trade = TRADE:format("soon")
+      assert.same({ "missing" }, { D.TimeLeft(id) })
+      assert.same({ "missing" }, { D.ReadTradeTime(0, 9) })
+      assert.same({ "missing" }, { D.TimeLeft("dr-99") })
+    end)
+
+    it("keeps the time it runs out through a /reload", function()
+      local id = held({ trade = TRADE:format("1 hour") })
+      reload(function()
+        wow.state.time = wow.state.time + 600
+        wow.state.noTooltip = true
+      end)
+      assert.same({ "tradeable", 3000 }, { D.TimeLeft(id) })
     end)
   end)
 
