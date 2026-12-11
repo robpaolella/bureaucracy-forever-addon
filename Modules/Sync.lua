@@ -172,8 +172,32 @@ end
 --   Sync.Plural(count, one, many), Sync.RaidName(raid), Sync.GoneName(gone), Sync.When(raid),
 --   Sync.ReserveCounts(snapshot) (players, reserves) and Sync.LootMaster() (a name, or nil when
 --   master loot is off).
+-- The Sync tab's actions, as data to draw and to ask (#219). A question is { title, text, yes, no,
+--   apply }: what the dialog shows and its two buttons; apply() does what Yes confirms.
+-- Sync.Agree(count, one, many): one for a count of 1, else many.
+-- Sync.PasteResult(raidId, notice): the paste result { kind ("good" or "bad"), text, link (the
+--   text needs a newer add-on) }; raidId nil is a refused text, with notice its error.
+-- Sync.Load(text): pastes the reserves text (Selection.Paste). Returns { result (PasteResult),
+--   raid (the loaded raid id, nil when refused), before (the selection's time before), question
+--   (when the raid has to be confirmed first, else nil) }. Sync.PasteNote(raidId, before): the
+--   selection { raid, at } when the paste made it, else nil.
+-- Sync.Choose(choice): chooses a raid id, or "off" for Not a guild run. Returns a question when
+--   leaving the selected raid's awards needs confirming (nothing changed yet), else nil.
+-- Sync.Remove(raidId): removes a pasted raid. Returns a question when it has awards, else nil.
+-- Sync.AwardsOut(pick): { offered = { { raid, id, name, text, awards, undos }, ... } (loaded
+--   raids first, then those with details kept), picked (the entry for pick, else the selected
+--   raid's, else nil), countText }.
+-- Sync.NoRaid(choice): the awards made with no raid { awards, raids (loaded), picked (the raid
+--   choice names while loaded, else the selected one, else nil), attach (enabled), attachWhy (the
+--   reason when not), discard (enabled) }. Sync.Attach(choice) moves them to that raid and sends
+--   them on; returns whether it did. Sync.DiscardQuestion(): the question, nil with none; its
+--   count is held in the question, and apply() throws them away only if none was added since,
+--   returning false then so the question is asked again.
 local WHITE, GREY, AMBER = "|cffffffff%s|r", "|cff808080%s|r", "|cffffa020%s|r"
 local OFF_TEXT = "Not a guild run " .. GREY:format("· the add-on stays off until you leave the group")
+
+function Sync.Agree(count, one, many) return count == 1 and one or many end
+local agree = Sync.Agree
 
 function Sync.Plain(text) return (text:gsub("|", "||")) end
 function Sync.Clock(at) return date("%H:%M", at) end
@@ -342,4 +366,159 @@ function Sync.TooltipLines()
   lines[#lines + 1] = { "Click: open the window", "hint" }
   lines[#lines + 1] = { "Drag: move the button", "hint" }
   return lines
+end
+
+-- The paste result for one outcome: a refused text keeps the box; a newer add-on's text links.
+function Sync.PasteResult(raidId, notice)
+  if not raidId then
+    local newer = notice:find("newer version of the add-on", 1, true) ~= nil
+    if newer then
+      notice = "This text needs a newer version of the add-on (you have " .. ns.version .. ")."
+    end
+    return { kind = "bad", link = newer, text = notice .. " Nothing was loaded; your raids are unchanged." }
+  end
+  local snapshot = ns.Raids.Get(raidId)
+  return { kind = "good", text = "Loaded " .. raidName(snapshot) .. ". Copied from the site "
+    .. clock(snapshot.generated) .. ", loaded " .. clock(time()) .. "."
+    .. (notice and " " .. notice or "") }
+end
+
+-- Asks before moving the selection from current, which has awards, to raidId.
+local function switchQuestion(raidId, current)
+  local keep, n = plain(ns.Raids.Get(current).name), #ns.Raids.Awards(current)
+  return {
+    title = "Switch the raid to " .. WHITE:format(raidName(ns.Raids.Get(raidId))) .. "?",
+    text = string.format("You have %s for %s. %s with that raid and %s still sent to the site. Every "
+      .. "officer in the group switches too.", plural(n, "award", "awards"), keep,
+      agree(n, "It stays", "They stay"), agree(n, "is", "are")),
+    yes = "Switch", no = "Keep " .. keep,
+    apply = function() ns.Selection.ChooseRaid(raidId, true) end,
+  }
+end
+
+function Sync.Load(text)
+  local held = ns.Selection.Status()
+  local before, current = held.at, held.activeRaid
+  local raidId, notice, waiting = ns.Selection.Paste(text)
+  local loaded = { result = Sync.PasteResult(raidId, notice), raid = raidId, before = before }
+  if raidId and waiting then loaded.question = switchQuestion(raidId, current) end
+  return loaded
+end
+
+function Sync.PasteNote(raidId, before)
+  local status = ns.Selection.Status()
+  if status.activeRaid == raidId and status.at ~= before then
+    return { raid = raidId, at = status.at }
+  end
+end
+
+function Sync.Choose(choice)
+  if choice == "off" then
+    ns.Selection.ChooseOff()
+    return nil
+  end
+  local current = ns.Selection.Status().activeRaid
+  local _, why = ns.Selection.ChooseRaid(choice)
+  if why == "needs confirmation" then return switchQuestion(choice, current) end
+end
+
+function Sync.Remove(raidId)
+  local snapshot, n = ns.Raids.Get(raidId), #ns.Raids.Awards(raidId)
+  local _, why = ns.Raids.Remove(raidId)
+  if why == "needs confirmation" then
+    return {
+      title = "Remove " .. WHITE:format(raidName(snapshot)) .. "?",
+      text = string.format("Its %s %s saved.", plural(n, "award", "awards"), agree(n, "stays", "stay")),
+      yes = "Remove", no = "Cancel",
+      apply = function() ns.Raids.Remove(raidId, true) end,
+    }
+  end
+end
+
+-- The count line's numbers from a copy-out text: an award is an A or R line, an undo a V or R
+-- line (a replace is both); confirmations are not counted.
+local function copyCounts(text)
+  local awards, undos = 0, 0
+  for kind in text:gmatch("\n(%u);") do
+    if kind == "A" or kind == "R" then awards = awards + 1 end
+    if kind == "V" or kind == "R" then undos = undos + 1 end
+  end
+  return awards, undos
+end
+
+-- The raids whose awards give copy-out text. Raids no longer loaded, with their details kept,
+-- follow the loaded ones (#187).
+function Sync.AwardsOut(pick)
+  local raids, status = ns.Raids.Status()
+  local all = {}
+  for _, raid in ipairs(raids) do all[#all + 1] = raid end
+  for _, raid in ipairs(ns.Raids.Unloaded()) do all[#all + 1] = raid end
+  local offered, picked, selected = {}, nil, nil
+  for _, raid in ipairs(all) do
+    local text = Sync.CopyOut(raid.id)
+    if text then
+      local awards, undos = copyCounts(text)
+      local entry = { raid = raid, id = raid.id, name = raidName(raid), text = text, awards = awards,
+        undos = undos }
+      offered[#offered + 1] = entry
+      if raid.id == pick then picked = entry end
+      if raid.id == status.activeRaid then selected = entry end
+    end
+  end
+  picked = picked or selected
+  local countText
+  if picked then
+    countText = plural(picked.awards, "award", "awards") .. ", " .. plural(picked.undos, "undo", "undos")
+      .. ". Practice awards are never included."
+  else
+    countText = #offered > 0 and "Choose a raid to copy." or "Nothing to copy yet."
+  end
+  return { offered = offered, picked = picked, countText = countText }
+end
+
+function Sync.NoRaid(choice)
+  local raids, status = ns.Raids.Status()
+  local picked
+  for _, raid in ipairs(raids) do
+    if raid.id == choice then picked = raid end
+  end
+  if not picked then
+    for _, raid in ipairs(raids) do
+      if raid.id == status.activeRaid then picked = raid end
+    end
+  end
+  local held = ns.Raids.RealNoRaidAwards()
+  local attach, why = true, nil
+  -- Not a guild run records nothing new, so Attach waits; Discard only removes what was never sent.
+  if not picked then
+    attach, why = false, "Choose a raid to attach them to."
+  elseif ns.Selection.IsQuiet() then
+    attach, why = false, "Not a guild run records nothing new."
+  end
+  return { awards = held, raids = raids, picked = picked, attach = attach, attachWhy = why,
+    discard = #held > 0 }
+end
+
+function Sync.Attach(choice)
+  local state = Sync.NoRaid(choice)
+  if not (state.attach and state.picked) then return false end
+  local _, moved = ns.Records.Attach(state.picked.id)
+  for _, op in ipairs(moved or {}) do ns.Hub.SendOwn(op, "recorded") end
+  return true
+end
+
+function Sync.DiscardQuestion()
+  local n = #ns.Raids.RealNoRaidAwards()
+  if n == 0 then return nil end
+  return {
+    title = "Discard " .. WHITE:format(plural(n, "award", "awards")) .. " that "
+      .. agree(n, "isn't", "aren't") .. " linked to a raid?",
+    text = "They were never sent to the site. This can't be undone.", yes = "Discard", no = "Cancel",
+    apply = function()
+      -- An award made while the question was open was not asked about: ask again.
+      if #ns.Raids.RealNoRaidAwards() ~= n then return false end
+      ns.Records.Discard()
+      return true
+    end,
+  }
 end
