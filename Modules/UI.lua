@@ -806,9 +806,8 @@ local function discard()
 end
 
 -- Draws the no-raid awards at y with Attach and Discard; returns the new y.
-local function drawNoRaid(y, raids)
-  local state = ns.Sync.NoRaid(sync.attachChoice)
-  local held = state.awards
+local function drawNoRaid(y, state)
+  local raids, held = state.raids, state.awards
   at(sync.noRaidNote, y)
   setNote(sync.noRaidNote, "warn", AMBER:format(plural(#held, "award", "awards") .. " "
     .. agree(#held, "isn't", "aren't") .. " linked to a raid.")
@@ -850,6 +849,7 @@ local function drawNoRaid(y, raids)
   at(sync.attach, y, x)
   if state.attach then sync.attach:Enable() else sync.attach:Disable() end
   at(sync.discard, y, x + 80)
+  if state.discard then sync.discard:Enable() else sync.discard:Disable() end
   y = y + 28
   at(sync.noRaidHint, y)
   return y + sync.noRaidHint:GetStringHeight() + 8
@@ -859,7 +859,6 @@ end
 function UI.RefreshSync()
   if ns.StartQuestion then ns.StartQuestion.Recheck() end
   if not sync.child or not window:IsShown() or not UI.tabs.Sync:IsShown() then return end
-  local raids = ns.Raids.Status()
   local list = ns.Sync.RaidList()
   for _, pool in pairs(sync.cells) do
     for _, text in ipairs(pool) do text:Hide() end
@@ -878,8 +877,9 @@ function UI.RefreshSync()
   at(sync.status, y)
   setNote(sync.status, UI.SyncStatus())
   y = y + sync.status:GetHeight() + 8
-  if #ns.Raids.RealNoRaidAwards() > 0 then
-    y = drawNoRaid(y, raids)
+  local noRaid = ns.Sync.NoRaid(sync.attachChoice)
+  if #noRaid.awards > 0 then
+    y = drawNoRaid(y, noRaid)
   else
     sync.attachMenu:Hide()
   end

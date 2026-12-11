@@ -288,6 +288,39 @@ describe("the Sync tab's data", function()
           .. "). Nothing was loaded; your raids are unchanged.", newer.text)
       end)
 
+      local function pasted(id, code)
+        return "BFSNAP1:1/1:{ formatVersion = 1, raid = \"" .. id .. "\", code = \"" .. code .. "\", "
+          .. "env = \"staging\", name = \"Onyxia\", startsAt = 1792000000, durationMin = 120, "
+          .. "generated = 1791990000, addon = { version = \"0.0.1\", url = \"u\" }, bosses = {}, "
+          .. "reserves = {}, awards = {} }"
+      end
+
+      it("loads and chooses a pasted raid with no question when the selected raid has no awards", function()
+        local loaded = Sync.Load(pasted("raid00003", "S00003"))
+        assert.are.equal("raid00003", loaded.raid)
+        assert.are.equal("good", loaded.result.kind)
+        assert.is_nil(loaded.question)
+        assert.are.equal("raid00003", ns.Selection.Status().activeRaid)
+        assert.are.equal("raid00003", Sync.PasteNote(loaded.raid, loaded.before).raid)
+      end)
+
+      it("loads a pasted raid but asks before leaving a raid with awards, switching on Yes", function()
+        load(MC)
+        ns.Selection.ChooseRaid("raid00001")
+        made()
+        local loaded = Sync.Load(pasted("raid00003", "S00003"))
+        assert.are.equal("raid00003", loaded.raid)
+        assert.are.equal("good", loaded.result.kind)
+        assert.is_truthy(ns.Raids.Get("raid00003"))
+        assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
+        assert.is_nil(Sync.PasteNote(loaded.raid, loaded.before))
+        assert.are.equal("Keep Molten Core", loaded.question.no)
+        assert.are.equal("Switch", loaded.question.yes)
+        loaded.question.apply()
+        assert.are.equal("raid00003", ns.Selection.Status().activeRaid)
+        assert.is_truthy(Sync.PasteNote(loaded.raid, loaded.before - 1))
+      end)
+
       it("reads a refused pasted text", function()
         local loaded = Sync.Load("not reserves")
         assert.is_nil(loaded.raid)
