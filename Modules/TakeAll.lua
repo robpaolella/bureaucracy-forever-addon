@@ -56,7 +56,6 @@ TakeAll.REFUSALS = REFUSALS
 
 local current -- the run in progress
 local last    -- the latest run, finished or not
-local windowDrops = {} -- slot -> drop id, for the open loot window (read only as the loot master)
 
 -- Whether a boss fight is on: the Encounter limit, or the chat lockdown that comes with it.
 local function inBossFight()
@@ -203,7 +202,9 @@ function TakeAll.Run(onDone)
   local list = slots()
   local run = { items = {}, index = 0, onDone = onDone }
   for n, s in ipairs(list) do
-    run.items[n] = { n = n, slot = s.slot, link = s.link, drop = record(s), status = "pending" }
+    local drop = record(s)
+    if drop then ns.Drops.Mark(drop) end -- the bags as they are now, before any copy can arrive
+    run.items[n] = { n = n, slot = s.slot, link = s.link, drop = drop, status = "pending" }
   end
   current, last = run, run
   advance(run)
@@ -258,34 +259,74 @@ end)
 
 -- By hand ------------------------------------------------------------------------------------------
 
--- The window's items as the loot master sees them are recorded as drops on the corpse, so an item
--- they loot themselves (or that Take all couldn't take) becomes a taken drop and then held.
+-- The open window's items as the loot master sees them are recorded as drops on the corpse (and the
+-- bags noted, Drops.Mark), so an item they loot themself (or that Take all couldn't take) becomes a
+-- taken drop and then held. An entry is { id, link, slot, cleared (when its slot cleared), done }.
+-- A cleared one outlives its window for Tracking.confirmWait: its loot line and its copy can come
+-- after the window closes or another opens.
+local entries = {}
+
+local function live(entry)
+  if entry.done then return false end
+  return entry.open or (entry.cleared ~= nil and GetTime() - entry.cleared <= ns.Tracking.confirmWait)
+end
+
+local function keepLive()
+  local kept = {}
+  for _, e in ipairs(entries) do
+    if live(e) then kept[#kept + 1] = e end
+  end
+  entries = kept
+end
+
 local function loot()
-  windowDrops = {}
+  for _, e in ipairs(entries) do e.open = false end
+  entries = {}
   if ns.LootWindow.fake or refusal() == "quiet" or not ns.Popup.IsLootMaster() then return end
-  for _, s in ipairs(slots()) do windowDrops[s.slot] = { id = record(s), link = s.link } end
+  for _, s in ipairs(slots()) do
+    local id = record(s)
+    if id then
+      ns.Drops.Mark(id)
+      entries[#entries + 1] = { id = id, link = s.link, slot = s.slot, open = true }
+    end
+  end
 end
 
 ns.On("LOOT_OPENED", function()
+  -- Cleared entries of the last window stay, to be matched by their late confirmations.
+  local lingering = {}
+  for _, e in ipairs(entries) do
+    if e.cleared and not e.done then
+      e.open = false
+      lingering[#lingering + 1] = e
+    end
+  end
   loot()
+  for _, e in ipairs(lingering) do entries[#entries + 1] = e end
   -- By itself: when the loot master opens a corpse, outside a boss fight (ASSUMPTION 1). Off until
   -- the loot list turns it on, so the pop-up's hand-outs keep working until then.
   if ns.db.takeAllAuto and not ns.LootWindow.fake and not current and not refusal() then
     TakeAll.Run()
   end
 end)
-ns.On("LOOT_CLOSED", function() windowDrops = {} end)
+ns.On("LOOT_CLOSED", function()
+  for _, e in ipairs(entries) do e.open = false end
+  keepLive()
+end)
+ns.On("LOOT_SLOT_CLEARED", function(slot)
+  for _, e in ipairs(entries) do
+    if e.open and e.slot == slot and not e.cleared then e.cleared = GetTime() end
+  end
+end)
 
 -- The loot master's own hand-out from the window (the game's menu, the pop-up) to themself: taken.
 -- Each one takes a different drop of the item (identical copies are separate drops). A hand-out in
 -- a Take all run is its own, settled above.
 local function byHand(link, slot)
+  keepLive()
   local pick
-  for s, entry in pairs(windowDrops) do
-    if entry.link == link and entry.id and not entry.done and (not pick or s == slot) then
-      pick = entry
-      if s == slot then break end
-    end
+  for _, e in ipairs(entries) do
+    if e.link == link and (not pick or (e.slot == slot and e.open)) then pick = e end
   end
   if pick then
     pick.done = true

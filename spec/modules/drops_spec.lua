@@ -530,6 +530,19 @@ describe("Drops", function()
       assert.same({ nil, "unknown" }, { D.Untake("dr-99") })
     end)
 
+    it("notes the bags before a take, so a copy that comes first is still new", function()
+      choose()
+      local id = record(1)
+      assert.is_true(D.Mark(id))
+      bag(1, copy(1, "g1")) -- the copy arrives before the take
+      assert(D.Take(id))
+      wow.advance(1)
+      bag(2, nil)
+      assert.same({ "held", "g1" }, { state(id), D.Get(id).copy })
+      assert.same({ nil, "refused" }, { D.Mark(id) })
+      assert.same({ nil, "unknown" }, { D.Mark("dr-99") })
+    end)
+
     it("marks drops in practice mode, and a Test drop's, practice, and sends nothing", function()
       choose()
       ns.db.practice = true
