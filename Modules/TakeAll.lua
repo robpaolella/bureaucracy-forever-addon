@@ -1,0 +1,270 @@
+-- TakeAll: at a boss kill, every drop goes into the loot master's own bags in one step (#222; plan
+-- #206, Q4), so the window can be closed and the awards made later. Each qualifying slot (at or above
+-- the loot threshold) is recorded as a drop (Drops.Record), given to the loot master through
+-- Tracking.Give, and moved to taken (Drops.Take) once the game clears the slot; the bag check then
+-- makes it held. The loot list's button (a later task) calls TakeAll.Run.
+--
+-- Gives are made one at a time: the game's failure messages (UI_ERROR_MESSAGE) name no slot, so
+-- each is read as the answer to the give in flight. A failed item stays on the corpse, its drop
+-- stays on the corpse in its record, and Run can be tried again.
+--
+-- Assumptions (Robert, 2026-12-11, #222: BF Probe v7 part two passes; not yet checked for WoW Forever).
+-- Each is named "ASSUMPTION" where the code relies on it:
+-- 1. (probe steps 13a, 13b) GiveMasterLoot to the loot master's own candidate index works from a
+--    click and by itself on LOOT_OPENED. Fallback if not: the button alone, then the fallback by hand
+--    (looted items that reach the bags become held records), which is built here too.
+-- 2. (steps 15a to 15c) A failed give arrives as UI_ERROR_MESSAGE(code, text). The texts are matched
+--    to the game's own named strings (ERROR_NAMES) where the client has them; any other text is shown
+--    as the game's words with the item. No text is invented.
+local _, ns = ...
+
+local TakeAll = {}
+ns.TakeAll = TakeAll
+
+local MAX_CANDIDATES = 40
+
+-- The game's named error strings and the reason each gives. A name the client lacks is skipped.
+-- ASSUMPTION 2: a failed give's text is one of these (or arrives as other words).
+local ERROR_NAMES = {
+  { reason = "bags full", names = { "ERR_INV_FULL", "ERR_LOOT_MASTER_INV_FULL" } },
+  { reason = "unique item already held", names = { "ERR_ITEM_MAX_COUNT", "ERR_LOOT_MASTER_UNIQUE_ITEM" } },
+  { reason = "couldn't assign", names = { "ERR_LOOT_CANT_LOOT_THAT_NOW", "ERR_LOOT_MASTER_ERROR" } },
+}
+
+-- The reason in words for a failure text: a known one's, else the game's own words.
+local function reasonFor(text)
+  if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return "the game refused" end
+  for _, group in ipairs(ERROR_NAMES) do
+    for _, name in ipairs(group.names) do
+      if type(_G[name]) == "string" and _G[name] == text then return group.reason end
+    end
+  end
+  return text
+end
+
+-- Refusal texts, by reason, for the officer.
+local REFUSALS = {
+  quiet = "this isn't a guild run.",
+  ["boss fight"] = "a boss fight is on.",
+  ["no master loot"] = "master loot is off.",
+  ["not loot master"] = "you aren't the loot master.",
+  nothing = "there is nothing to take.",
+  busy = "Take all is already running.",
+}
+TakeAll.REFUSALS = REFUSALS
+
+local current -- the run in progress
+local last    -- the latest run, finished or not
+local windowDrops = {} -- slot -> drop id, for the open loot window (read only as the loot master)
+
+-- Whether a boss fight is on: the Encounter limit, or the chat lockdown that comes with it.
+local function inBossFight()
+  local active = C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
+  local types = Enum and Enum.AddOnRestrictionType
+  if active and types and types.Encounter ~= nil then
+    local ok, on = pcall(active, types.Encounter)
+    if ok and on then return true end
+  end
+  return ns.Popup.ChatLocked()
+end
+
+-- Why Take all can't run now, or nil. Order: guild run, boss fight, master loot, loot master. A
+-- Test drop (practice) has no raid or loot method, so only the boss fight applies.
+local function refusal()
+  local test = ns.LootWindow.fake ~= nil
+  if ns.Selection.IsQuiet() and not test then return "quiet" end
+  if inBossFight() then return "boss fight" end
+  if test then return nil end
+  local method = C_PartyInfo and C_PartyInfo.GetLootMethod and C_PartyInfo.GetLootMethod()
+  if method ~= "master" and not (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) then
+    return "no master loot"
+  end
+  if not ns.Popup.IsLootMaster() then return "not loot master" end
+end
+
+local function itemId(link) return link and tonumber(link:match("item:(%d+)")) end
+
+-- The window's qualifying slots, in order: { slot, item, link, corpse, index } (index: which copy of
+-- the item on that corpse this slot is).
+local function slots()
+  local list, seen, threshold = {}, {}, ns.LootWindow.Threshold() or 0
+  for slot = 1, ns.LootWindow.NumItems() do
+    local link = ns.LootWindow.SlotLink(slot)
+    local item = itemId(link)
+    local quality = select(5, ns.LootWindow.SlotInfo(slot))
+    if item and quality and quality >= threshold then
+      local corpse = (ns.LootWindow.SourceInfo(slot))
+      local key = tostring(corpse) .. ":" .. item
+      seen[key] = (seen[key] or 0) + 1
+      list[#list + 1] = { slot = slot, item = item, link = link, corpse = corpse, index = seen[key] }
+    end
+  end
+  return list
+end
+
+-- The index of the player in the slot's candidates (the loot master gives to themself), or nil. A
+-- Test drop's made-up list may not hold the player: its first name stands in.
+local function selfIndex(slot)
+  local first
+  for i = 1, MAX_CANDIDATES do
+    local name = ns.LootWindow.Candidate(slot, i)
+    if not name then break end
+    first = first or i
+    if ns.IsPlayer(name) then return i end
+  end
+  return ns.LootWindow.fake and first or nil
+end
+
+local function record(item)
+  local id = ns.Drops.Record({ item = item.item, link = item.link, corpse = item.corpse, index = item.index })
+  return id
+end
+
+-- Says how a run went, once, in chat.
+local function summary(run)
+  local taken, failed = 0, {}
+  for _, it in ipairs(run.items) do
+    if it.status == "taken" then
+      taken = taken + 1
+    else
+      failed[#failed + 1] = it.link .. " (" .. (it.why or "not taken") .. ")"
+    end
+  end
+  local text = "Take all: " .. taken .. " taken."
+  if #failed > 0 then
+    text = text .. " Not taken, still on the corpse: " .. table.concat(failed, ", ") .. ". You can try again."
+  end
+  ns.Print(text)
+end
+
+local function finish(run)
+  if current == run then current = nil end
+  run.done = true
+  summary(run)
+  if run.onDone then run.onDone(run) end
+end
+
+local advance
+
+-- Closes the item in flight: taken or failed (why).
+local function settle(run, item, status, why)
+  if item.status ~= "waiting" then return end
+  item.status, item.why = status, why
+  if status == "taken" and item.drop then ns.Drops.Take(item.drop) end
+  if run.index == item.n then advance(run) end
+end
+
+function advance(run)
+  run.index = run.index + 1
+  local item = run.items[run.index]
+  if not item then return finish(run) end
+  local index = selfIndex(item.slot)
+  if not index then
+    item.status, item.why = "failed", "couldn't assign"
+    return advance(run)
+  end
+  -- ASSUMPTION 1: this works from a click and by itself.
+  local attempt, why = ns.Tracking.Give(item.slot, index)
+  if not attempt then
+    item.status, item.why = "failed", why == "empty" and "already gone from the corpse" or "couldn't assign"
+    return advance(run)
+  end
+  item.attempt, item.status = attempt, "waiting"
+end
+
+-- Takes every qualifying drop for the loot master. Returns the run: { items = { { slot, link, drop,
+-- status ("waiting", "taken" or "failed"), why } }, done }; its onDone(run) is called when it
+-- ends. Or nil and why: "quiet", "boss fight", "no master loot", "not loot master", "nothing" or
+-- "busy" (text in TakeAll.REFUSALS). Nothing is given on a refusal.
+function TakeAll.Run(onDone)
+  local why = TakeAll.Refusal()
+  if why then return nil, why end
+  local list = slots()
+  local run = { items = {}, index = 0, onDone = onDone }
+  for n, s in ipairs(list) do
+    run.items[n] = { n = n, slot = s.slot, link = s.link, drop = record(s), status = "pending" }
+  end
+  current, last = run, run
+  advance(run)
+  return run
+end
+
+-- Why Take all can't run now (a reason, as Run returns it) and its text for the officer, or nil.
+-- The button shows it.
+function TakeAll.Refusal()
+  local why = current and "busy" or refusal() or (#slots() == 0 and "nothing") or nil
+  if why then return why, REFUSALS[why] end
+end
+
+function TakeAll.Last() return last end
+
+-- The give in flight, if any: the item whose attempt this is.
+local function waitingItem(attempt)
+  for _, run in ipairs({ current or {}, last or {} }) do
+    for _, it in ipairs(run.items or {}) do
+      if it.attempt == attempt then return run, it end
+    end
+  end
+end
+
+-- The game's answer to the give in flight: a clear (confirmed), or the end of the wait.
+ns.Tracking.On("confirmed", function(attempt)
+  local run, item = waitingItem(attempt)
+  if run then settle(run, item, "taken") end
+end)
+ns.Tracking.On("unconfirmed", function(attempt)
+  local run, item = waitingItem(attempt)
+  if run then settle(run, item, "failed", "the game didn't confirm it") end
+end)
+-- A confirmation after the wait ran out still means the item is in the bags.
+ns.Tracking.On("late", function(attempt)
+  local run, item = waitingItem(attempt)
+  if run and item.status == "failed" then
+    item.status, item.why = "taken", nil
+    if item.drop then ns.Drops.Take(item.drop) end
+  end
+end)
+
+-- ASSUMPTION 2: a failed give is a UI_ERROR_MESSAGE while one is in flight. A message at any other
+-- time is not ours.
+ns.On("UI_ERROR_MESSAGE", function(_, text)
+  if not current then return end
+  local item = current.items[current.index]
+  if item and item.status == "waiting" then settle(current, item, "failed", reasonFor(text)) end
+end)
+
+-- By hand ------------------------------------------------------------------------------------------
+
+-- The window's items as the loot master sees them are recorded as drops on the corpse, so an item
+-- they loot themselves (or that Take all couldn't take) becomes a taken drop and then held.
+local function loot()
+  windowDrops = {}
+  if ns.LootWindow.fake or refusal() == "quiet" or not ns.Popup.IsLootMaster() then return end
+  for _, s in ipairs(slots()) do windowDrops[s.slot] = { id = record(s), link = s.link } end
+end
+
+ns.On("LOOT_OPENED", function()
+  loot()
+  -- By itself: when the loot master opens a corpse, outside a boss fight (ASSUMPTION 1). Off until
+  -- the loot list turns it on, so the pop-up's hand-outs keep working until then.
+  if ns.db.takeAllAuto and not ns.LootWindow.fake and not current and not refusal() then
+    TakeAll.Run()
+  end
+end)
+ns.On("LOOT_CLOSED", function() windowDrops = {} end)
+
+-- The loot master's own hand-out from the window (the game's menu, the pop-up) to themself: taken.
+-- A hand-out in a Take all run is its own, settled above.
+local function byHand(slot, link)
+  local entry = windowDrops[slot]
+  if entry and entry.link == link and entry.id then ns.Drops.Take(entry.id) end
+end
+ns.Tracking.On("outside", function(info)
+  if not ns.IsPlayer(info.winner) then return end
+  for slot, entry in pairs(windowDrops) do
+    if entry.link == info.link then return byHand(slot, info.link) end
+  end
+end)
+ns.Tracking.On("confirmed", function(attempt)
+  if attempt.self and not waitingItem(attempt) then byHand(attempt.slot, attempt.link) end
+end)
