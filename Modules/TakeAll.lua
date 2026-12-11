@@ -319,12 +319,13 @@ ns.On("LOOT_SLOT_CLEARED", function(slot)
   end
 end)
 
--- The loot master's own hand-out from the window (the game's menu, the pop-up) to themself: taken.
--- Each one takes a different drop of the item (identical copies are separate drops). A hand-out in
--- a Take all run is its own, settled above.
-local function byHand(link, slot)
+-- A hand-out from the window leaves with the entry of its item: the one whose slot cleared (the
+-- earliest first), else the one in its slot, else the first. Each one takes a different drop of the
+-- item (identical copies are separate drops). Taken when it is the loot master's own hand-out to
+-- themself, else only retired, so a later copy looted by hand is not matched to it. A hand-out in a
+-- Take all run is retired too; its drop is settled above.
+local function claim(link, slot, take)
   keepLive()
-  -- A cleared one is the one that left (the earliest first), else the one in the slot, else the first.
   local pick
   for _, e in ipairs(entries) do
     if e.link == link then
@@ -336,12 +337,12 @@ local function byHand(link, slot)
   end
   if pick then
     pick.done = true
-    ns.Drops.Take(pick.id)
+    if take then ns.Drops.Take(pick.id) end
   end
 end
 ns.Tracking.On("outside", function(info)
-  if ns.IsPlayer(info.winner) then byHand(info.link) end
+  claim(info.link, nil, ns.IsPlayer(info.winner))
 end)
 ns.Tracking.On("confirmed", function(attempt)
-  if attempt.self and not waitingItem(attempt) then byHand(attempt.link, attempt.slot) end
+  claim(attempt.link, attempt.slot, attempt.self and not waitingItem(attempt))
 end)
