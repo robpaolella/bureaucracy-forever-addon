@@ -875,7 +875,7 @@ describe("BF Probe v7 /bfprobe loot", function()
     it("loots slot by slot with LootSlot, and logs LootSlot as an error when missing", function()
       masterLoot()
       wow.slash("/bfprobe loot 1 slots")
-      assert.matches("slot 1 .-raised an error", logged())
+      assert.matches("slot 1 .-LootSlot is missing on this client", logged())
       local looted = {}
       _G.LootSlot = function(slot) looted[#looted + 1] = slot end
       wow.slash("/bfprobe loot 1 slots")
@@ -967,6 +967,17 @@ describe("BF Probe v7 /bfprobe loot", function()
     it("logs a missing bag call as missing", function()
       wow.slash("/bfprobe loot 2")
       assert.matches("LOOT_MISSING ; bags: C_Container.GetContainerNumSlots is missing", logged())
+    end)
+
+    it("logs a missing GetContainerItemInfo, and a missing ItemLocation, as missing", function()
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "x" } })
+      _G.C_Container.GetContainerItemInfo = nil
+      wow.slash("/bfprobe loot 2")
+      assert.matches("LOOT_MISSING ; bags: C_Container.GetContainerItemInfo is missing", logged())
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "x" } })
+      _G.ItemLocation = nil
+      wow.slash("/bfprobe loot 2")
+      assert.matches("no item location %(ItemLocation is missing%)", logged())
     end)
 
     it("says each copy has its own id", function()

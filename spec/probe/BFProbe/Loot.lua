@@ -120,7 +120,8 @@ function Loot.TakeAll(how, mode)
         label = label .. (" to %s (candidate %d)"):format(name, index)
       end
     else
-      ok, err = pcall(LootSlot, slot)
+      ok, err = callPath("LootSlot", slot)
+      if not ok and err == "missing" then err = "LootSlot is missing on this client" end
     end
     if ok ~= nil then
       local result
@@ -201,10 +202,19 @@ local function bagItems()
     end
     for slot = 1, slots or 0 do
       local okInfo, info = callPath("C_Container.GetContainerItemInfo", bag, slot)
+      if not okInfo and info == "missing" then
+        log("LOOT_MISSING", "bags: C_Container.GetContainerItemInfo is missing on this client")
+        return items, false
+      end
       if okInfo and type(info) == "table" then
         local entry = { bag = bag, slot = slot, link = info.hyperlink, id = info.itemID, count = info.stackCount,
           quality = info.quality }
-        local okLoc, location = pcall(function() return ItemLocation:CreateFromBagAndSlot(bag, slot) end)
+        local okLoc, location
+        if type(ItemLocation) ~= "table" or type(ItemLocation.CreateFromBagAndSlot) ~= "function" then
+          location = "ItemLocation is missing"
+        else
+          okLoc, location = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+        end
         if okLoc and location then
           local okGuid, guid = callPath("C_Item.GetItemGUID", location)
           if okGuid then
@@ -215,7 +225,7 @@ local function bagItems()
             entry.guid = "error: " .. show(guid)
           end
         else
-          entry.guid = "no item location: " .. show(location)
+          entry.guid = "no item location (" .. show(location) .. ")"
         end
         items[#items + 1] = entry
       elseif not okInfo and info ~= "missing" then
