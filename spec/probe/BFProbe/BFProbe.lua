@@ -859,6 +859,7 @@ end
 
 -- What Look.lua uses.
 ns.log, ns.say, ns.show, ns.ownNames, ns.isSecret = log, say, show, ownNames, isSecret
+ns.enumName, ns.PREFIX = enumName, PREFIX
 
 SLASH_BFPROBE1 = "/bfprobe"
 SlashCmdList.BFPROBE = function(input)

@@ -9,4 +9,5 @@ BFProbe.lua
 Look.lua
 Panels.lua
 Loot.lua
+Trade.lua
 BFProbeInbox.lua

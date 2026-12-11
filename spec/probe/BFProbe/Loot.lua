@@ -383,6 +383,7 @@ local function tradeTest(rest)
       withTrade = withTrade + 1
       log("LOOT_TRADE", ("%s; bag %d slot %d %s; trade line: %s; lines: %s"):format(clock(), e.bag, e.slot,
         show(e.link), trade, table.concat(lines, " | ")))
+      say(("bag %d slot %d %s: %s"):format(e.bag, e.slot, show(e.link), trade))
     else
       without = without + 1
       -- Epic or better items with no trade line: what a non-tradeable or expired item shows.
@@ -402,15 +403,28 @@ end
 local TESTS = {
   ["1"] = takeTest, ["2"] = copiesTest, ["3"] = tradeTest,
 }
+local HELP = {
+  "/bfprobe loot 1 - Take all: a button; also 1 now, 1 slots, 1 auto, 1 off",
+  "/bfprobe loot 2 [save] - copies: each copy's own id; save keeps the list to compare after a move or /reload",
+  "/bfprobe loot 3 [bag slot] - trade time lines of the items in your bags",
+}
+
+-- Trade.lua adds tests 4 to 8.
+function Loot.AddTest(number, fn, help)
+  TESTS[tostring(number)] = fn
+  HELP[#HELP + 1] = help
+end
+
+-- What Trade.lua uses.
+Loot.callPath, Loot.bagItems, Loot.lootState, Loot.clock, Loot.itemText =
+  callPath, bagItems, lootState, clock, itemText
 
 function Loot.Run(rest)
   local number, more = rest:match("^(%S+)%s*(.*)$")
   local test = number and TESTS[number]
   if not test then
     say("the loot tests (v7):")
-    say("/bfprobe loot 1 - Take all: a button; also 1 now, 1 slots, 1 auto, 1 off")
-    say("/bfprobe loot 2 [save] - copies: each copy's own id; save keeps the list to compare after a move or /reload")
-    say("/bfprobe loot 3 [bag slot] - trade time lines of the items in your bags")
+    for _, line in ipairs(HELP) do say(line) end
     return
   end
   local ok, err = pcall(test, more)
