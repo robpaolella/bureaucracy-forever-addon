@@ -5,12 +5,12 @@
 - Maker: anthropic/claude-opus-5-5
 
 ## Choice and approval
-Not chosen yet. The versions differ on two independent decisions, asked one by one:
+Version A, for both decisions. The versions differ on two independent decisions, asked one by one:
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
-| 1 | Navigation and status | a: the site's header, section links with the sand underline, a footer with this run and the loot master; b: a side rail with the sections, this run and the loot master at its foot | — |
-| 2 | Settings layout | a: one scrolling page of three cards; b: each card its own page under Settings | — |
+| 1 | Navigation and status | a: the site's header, section links with the sand underline, a footer with this run and the loot master; b: a side rail with the sections, this run and the loot master at its foot | | a, against the session's recommendation of b. Robert, 2026-12-11, in the design tab: "I like versio A better all around." |
+| 2 | Settings layout | a: one scrolling page of three cards; b: each card its own page under Settings | | a, as recommended. Same message. |
 
 ## Alternatives
 To fill at freeze.
