@@ -4,3 +4,5 @@
 - Sync tab: a way to clear old practice no-raid awards (Test drop ones) from saved data; Discard leaves them since #155 (new control, needs Robert).
 - Five texts use "raid" to mean the group, not the chat, and could say "party" in a party: "They aren't in the raid.", "<name> isn't in the raid…", the Reserves key "Grey: not in raid", and Pick winner's "Someone else in the raid" and "Choose a raid member" (follow-up to #163).
 - World bosses in the open world: a loot-menu hand-out there is skipped since #167; ask about it if a guild run can cover one.
+- Members' mode and the raid question: a copy with no raid loaded ignores `P` since #220, so it names itself chooser and asks "Is this a guild run?" with no raids; decide whether members' copies skip the question (a change to the approved no-raids state, needs Robert).
+- A copy that removes its last raid mid-group stays on other officers' rosters (and may be named chooser) until it leaves the group: no message says it stopped (#220).
