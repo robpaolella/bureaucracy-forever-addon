@@ -789,7 +789,7 @@ describe("BF Probe v7 /bfprobe loot", function()
 
   local function loadProbe()
     local ns = {}
-    for _, file in ipairs({ "BFProbe", "Look", "Panels", "Loot" }) do
+    for _, file in ipairs({ "BFProbe", "Look", "Panels", "Loot", "Trade" }) do
       local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
       chunk("BFProbe", ns)
     end
@@ -1089,5 +1089,388 @@ describe("BF Probe v7 /bfprobe loot", function()
     _G.GetNumLootItems = function() error("loot broke") end
     wow.slash("/bfprobe loot 1 now")
     assert.matches("GetNumLootItems raised: .-loot broke", logged())
+  end)
+end)
+
+describe("BF Probe v7 /bfprobe loot 4 to 8", function()
+  local trade, cursor, picked
+
+  local function logged() return table.concat(BFProbeDB.log, "\n") end
+  local function lines() return table.concat(wow.printed, "\n") end
+
+  local function loadProbe()
+    local ns = {}
+    for _, file in ipairs({ "BFProbe", "Look", "Panels", "Loot", "Trade" }) do
+      local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
+      chunk("BFProbe", ns)
+    end
+    wow.fire("ADDON_LOADED", "BFProbe")
+    wow.printed = {}
+  end
+
+  -- A trade window stand-in: two sides' slots, and a bag with one item (bag 0 slot 1).
+  local function tradeCalls()
+    trade = { mine = {}, theirs = {} }
+    cursor, picked = false, nil
+    _G.UnitName = function(unit) if unit == "NPC" then return "Guild" end return "Mas" end
+    _G.GetUnitName = function(unit) if unit == "NPC" then return "Guild Mate" end return "Mas Looter" end
+    _G.GetTradePlayerItemLink = function(i) return trade.mine[i] end
+    _G.GetTradeTargetItemLink = function(i) return trade.theirs[i] end
+    _G.GetTradePlayerItemInfo = function(i) return trade.mine[i] and "Sword", nil, 1 end
+    _G.C_Container = {
+      GetContainerItemInfo = function(bag, slot)
+        return bag == 0 and slot == 1 and { hyperlink = "[Sword]", itemID = 5 } or nil
+      end,
+      PickupContainerItem = function() cursor, picked = true, "[Sword]" end,
+      UseContainerItem = function() trade.mine[1] = "[Sword]" end,
+    }
+    _G.CursorHasItem = function() return cursor end
+    _G.ClearCursor = function() cursor = false end
+    _G.ClickTradeButton = function(i) trade.mine[i], cursor = picked, false end
+  end
+
+  local function openTrade()
+    wow.fire("TRADE_SHOW")
+  end
+
+  before_each(function()
+    wow.start()
+    wow.knownTemplates.UIPanelButtonTemplate = true
+    local methods = getmetatable(UIParent).__index
+    methods.SetFrameStrata = methods.SetFrameStrata or function() end
+    _G.IsInInstance = function() return true, "raid" end
+    _G.InCombatLockdown = function() return false end
+    _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
+    _G.tinsert = table.insert
+    tradeCalls()
+    loadProbe()
+  end)
+
+  after_each(function()
+    for _, name in ipairs({ "IsInInstance", "InCombatLockdown", "GetBuildInfo", "tinsert", "BFProbeDB", "C_Container",
+      "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "CursorHasItem", "ClearCursor",
+      "ClickTradeButton", "RandomRoll", "ERR_TRADE_COMPLETE", "ERR_TRADE_NOT_ON_TAPLIST" }) do
+      _G[name] = nil
+    end
+  end)
+
+  describe("4 the trade window", function()
+    it("logs the window with the partner's names, the offers, and the events in order with the time", function()
+      openTrade()
+      assert.matches("TRADE_SHOW ; #1 t=0.00; UnitName Guild; GetUnitName Guild Mate; combat false", logged())
+      trade.mine[1] = "[Sword]"
+      wow.advance(1)
+      wow.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+      assert.matches("TRADE_PLAYER_ITEM_CHANGED ; #2 t=1.00;.-args 1; mine %[1=%[Sword%] %(Sword x1%)%]", logged())
+      trade.theirs[2] = "[Ring]"
+      wow.fire("TRADE_TARGET_ITEM_CHANGED", 2)
+      wow.fire("TRADE_ACCEPT_UPDATE", 1, 0)
+      assert.matches("TRADE_ACCEPT_UPDATE ;.-args 1, 0; mine .-theirs %[2=%[Ring%]%]", logged())
+    end)
+
+    it("logs Trade complete and the close in the order they came", function()
+      _G.ERR_TRADE_COMPLETE = "Trade complete."
+      openTrade()
+      wow.fire("UI_INFO_MESSAGE", 17, "Trade complete.")
+      wow.fire("TRADE_CLOSED")
+      local info = logged():find("UI_INFO_MESSAGE ; #2", 1, true)
+      local closed = logged():find("TRADE_CLOSED ; #3", 1, true)
+      assert.is_true(info < closed)
+      assert.matches("17, Trade complete.; this is ERR_TRADE_COMPLETE", logged())
+    end)
+
+    it("logs a cancelled trade and the request events", function()
+      wow.fire("TRADE_REQUEST", "Guild Mate")
+      wow.fire("TRADE_REQUEST_CANCEL")
+      openTrade()
+      wow.fire("TRADE_CLOSED")
+      assert.matches("TRADE_REQUEST ;.-no trade open;.-args Guild Mate", logged())
+      assert.matches("TRADE_REQUEST_CANCEL ;", logged())
+      assert.matches("TRADE_CLOSED ;.-UnitName Guild", logged())
+    end)
+
+    it("logs the combat state during the trade", function()
+      _G.InCombatLockdown = function() return true end
+      openTrade()
+      assert.matches("TRADE_SHOW ;.-combat true", logged())
+    end)
+
+    it("logs the messages around the trade, then stops after 30 seconds", function()
+      openTrade()
+      wow.fire("UI_ERROR_MESSAGE", 1, "That player is not eligible.")
+      wow.fire("CHAT_MSG_SYSTEM", "Trade cancelled.")
+      wow.fire("TRADE_CLOSED")
+      wow.advance(10)
+      wow.fire("UI_ERROR_MESSAGE", 2, "after")
+      wow.advance(30)
+      wow.fire("UI_ERROR_MESSAGE", 3, "late")
+      assert.matches("UI_ERROR_MESSAGE ; #2 t=0.00; trade open true; 1, That player is not eligible.", logged())
+      assert.matches("CHAT_MSG_SYSTEM trade ;.-Trade cancelled.", logged())
+      assert.matches("UI_ERROR_MESSAGE ;.-2, after", logged())
+      assert.not_matches("3, late", logged())
+    end)
+
+    it("logs a hidden message as hidden", function()
+      openTrade()
+      wow.fire("CHAT_MSG_SYSTEM", wow.secret)
+      assert.matches("CHAT_MSG_SYSTEM trade ;.-<secret>", logged())
+    end)
+
+    it("places the owed item on the button's click", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      assert.matches("TRADE_OWED ; bag 0 slot 1: %[Sword%]", logged())
+      local original, made = _G.CreateFrame, {}
+      _G.CreateFrame = function(...)
+        local f = original(...)
+        made[#made + 1] = f
+        return f
+      end
+      wow.slash("/bfprobe loot 4")
+      _G.CreateFrame = original
+      local button
+      for _, f in ipairs(made) do
+        if f.text == "Place owed item" then button = f end
+      end
+      openTrade()
+      wow.click(function() button.scripts.OnClick(button) end)
+      assert.equals("[Sword]", trade.mine[1])
+      assert.matches("TRADE_PLACE ; click; pickup;.-slot 1;.-pick up C_Container.PickupContainerItem%(0, 1%): ran", logged())
+      assert.matches("click ClickTradeButton%(1%): ran", logged())
+    end)
+
+    it("places from a typed command, in the first free slot, with either way", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      openTrade()
+      trade.mine[1] = "[Other]"
+      wow.slash("/bfprobe loot 4 place")
+      assert.equals("[Sword]", trade.mine[2])
+      trade.mine = {}
+      wow.slash("/bfprobe loot 4 place use")
+      assert.matches("TRADE_PLACE ; typed command; use;.-use C_Container.UseContainerItem%(0, 1%): ran", logged())
+      assert.equals("[Sword]", trade.mine[1])
+    end)
+
+    it("places nothing on TRADE_SHOW until armed; armed, it places once and switches itself off", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      openTrade()
+      assert.is_nil(trade.mine[1])
+      wow.fire("TRADE_CLOSED")
+      wow.slash("/bfprobe loot 4 auto")
+      assert.is_nil(trade.mine[1])
+      openTrade()
+      assert.equals("[Sword]", trade.mine[1])
+      assert.matches("TRADE_PLACE ; TRADE_SHOW; pickup;", logged())
+      assert.matches("TRADE_AUTO ; TRADE_SHOW; armed placing runs once, now switched off", logged())
+      wow.fire("TRADE_CLOSED")
+      trade.mine = {}
+      openTrade()
+      assert.is_nil(trade.mine[1])
+    end)
+
+    it("can be switched off before the window opens", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      wow.slash("/bfprobe loot 4 auto")
+      wow.slash("/bfprobe loot 4 off")
+      openTrade()
+      assert.is_nil(trade.mine[1])
+    end)
+
+    it("logs no trade open, no owed item and no free slot as such", function()
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("TRADE_PLACE ; typed command; pickup; no trade open", logged())
+      openTrade()
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("no owed item set", logged())
+      wow.slash("/bfprobe loot 4 set 0 1")
+      for i = 1, 6 do trade.mine[i] = "[Full]" end
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("no free trade slot", logged())
+      wow.slash("/bfprobe loot 4 state")
+      assert.matches("TRADE_STATE ;.-owed bag 0 slot 1; armed no", logged())
+    end)
+
+    it("logs a missing call as missing, an error with its text, and a blocked call", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      openTrade()
+      _G.ClickTradeButton = nil
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("ClickTradeButton is missing on this client", logged())
+      _G.C_Container.PickupContainerItem = function() error("cannot pick up") end
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("raised an error: .-cannot pick up", logged())
+      _G.C_Container.PickupContainerItem = function() wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "PickupContainerItem") end
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("pick up .-: blocked %(ADDON_ACTION_BLOCKED%)", logged())
+    end)
+
+    it("clears the cursor when the click didn't take the item", function()
+      wow.slash("/bfprobe loot 4 set 0 1")
+      openTrade()
+      _G.ClickTradeButton = function() end
+      wow.slash("/bfprobe loot 4 place")
+      assert.matches("cursor still held; clear ClearCursor%(%): ran", logged())
+    end)
+
+    it("logs a missing trade call in the offer as missing", function()
+      _G.GetTradePlayerItemLink = nil
+      openTrade()
+      assert.matches("1=GetTradePlayerItemLink is missing", logged())
+    end)
+  end)
+
+  describe("5 who can receive", function()
+    it("logs the partner, the offer, the last error and the game's trade strings", function()
+      _G.ERR_TRADE_NOT_ON_TAPLIST = "That player was not there."
+      openTrade()
+      wow.fire("UI_ERROR_MESSAGE", 9, "That player was not there.")
+      wow.slash("/bfprobe loot 5 at the kill: no")
+      assert.matches("TRADE_WHO ;.-UnitName Guild.-last error: 9 That player was not there.;", logged())
+      assert.matches("ERR_TRADE_NOT_ON_TAPLIST = That player was not there.; note: at the kill: no", logged())
+      assert.matches("TRADE_WHO_STRINGS ; ERR_TRADE_NOT_ON_TAPLIST = That player was not there.", logged())
+    end)
+
+    it("says so with no trade and no strings", function()
+      wow.slash("/bfprobe loot 5")
+      assert.matches("TRADE_WHO ;.-no trade open;.-last error: none;.-= MISSING; note: none", logged())
+      assert.matches("no ERR_TRADE strings on this client", logged())
+    end)
+  end)
+
+  describe("6 hidden messages", function()
+    local function group()
+      wow.state.group = { "Mas Looter", "Guild Mate" }
+      wow.state.groupIsRaid = true
+    end
+
+    it("sends to the group and to a named player, logging each result", function()
+      group()
+      wow.slash("/bfprobe loot 6 group")
+      wow.slash("/bfprobe loot 6 whisper Guild Mate")
+      assert.equals(2, #wow.addonMessages)
+      assert.equals("WHISPER", wow.addonMessages[2].channel)
+      assert.equals("Guild Mate", wow.addonMessages[2].target)
+      assert.matches("MSG_SEND ;.-RAID 'fight 1 .-': Success", logged())
+      assert.matches("WHISPER to Guild Mate 'fight 2 .-': Success", logged())
+    end)
+
+    it("sends only to the group with 'group', and whispers the trade partner when none is named", function()
+      group()
+      wow.slash("/bfprobe loot 6 group")
+      assert.equals(1, #wow.addonMessages)
+      assert.not_matches("WHISPER", logged())
+      openTrade()
+      wow.slash("/bfprobe loot 6 whisper")
+      assert.equals("Guild Mate", wow.addonMessages[2].target)
+    end)
+
+    it("logs no group and no name as such", function()
+      wow.slash("/bfprobe loot 6")
+      assert.matches("group: not sent, no group / whisper: not sent, no name", logged())
+      assert.same({}, wow.addonMessages)
+    end)
+
+    it("logs the result code the game gives, an error and a missing call", function()
+      group()
+      _G.Enum.SendAddonMessageResult.AddonMessageThrottle = 3
+      _G.C_ChatInfo.SendAddonMessage = function() return 3 end
+      wow.slash("/bfprobe loot 6 group")
+      assert.matches("RAID .-: AddonMessageThrottle", logged())
+      _G.C_ChatInfo.SendAddonMessage = function() error("blocked in fight") end
+      wow.slash("/bfprobe loot 6 group")
+      assert.matches("raised an error: .-blocked in fight", logged())
+      _G.C_ChatInfo.SendAddonMessage = nil
+      wow.slash("/bfprobe loot 6 group")
+      assert.matches("C_ChatInfo.SendAddonMessage is missing", logged())
+    end)
+
+    it("sends a burst of 20 out of combat and counts the results", function()
+      group()
+      local n = 0
+      _G.Enum.SendAddonMessageResult.AddonMessageThrottle = 3
+      _G.C_ChatInfo.SendAddonMessage = function()
+        n = n + 1
+        return n > 15 and 3 or 0
+      end
+      wow.slash("/bfprobe loot 6 burst")
+      assert.equals(20, n)
+      assert.matches("MSG_BURST ;.-20 to RAID: Success x15, AddonMessageThrottle x5", logged())
+    end)
+
+    it("refuses the burst in combat, in a chat lockdown and with no group", function()
+      group()
+      _G.InCombatLockdown = function() return true end
+      wow.slash("/bfprobe loot 6 burst")
+      assert.matches("MSG_BURST ;.-not sent: in combat or chat lockdown", logged())
+      _G.InCombatLockdown = function() return false end
+      wow.state.chatLockdown = true
+      wow.slash("/bfprobe loot 6 burst")
+      wow.state.chatLockdown = false
+      wow.state.group, wow.state.groupIsRaid = { "Mas Looter" }, false
+      wow.slash("/bfprobe loot 6 burst")
+      assert.matches("not sent: no group", logged())
+      assert.same({}, wow.addonMessages)
+    end)
+
+    it("reads a hidden message from the other player, with the sender", function()
+      wow.fire("CHAT_MSG_ADDON", "BFProbe", "fight 3 12:00:00", "RAID", "Guild Mate")
+      assert.matches("CHAT_MSG_ADDON ; from Guild Mate in RAID: fight 3", logged())
+    end)
+  end)
+
+  describe("7 the Roll button", function()
+    local function rollButton()
+      local original, made = _G.CreateFrame, {}
+      _G.CreateFrame = function(...)
+        local f = original(...)
+        made[#made + 1] = f
+        return f
+      end
+      wow.slash("/bfprobe loot 7")
+      _G.CreateFrame = original
+      for _, f in ipairs(made) do
+        if f.text == "Roll 1-100" then return f end
+      end
+    end
+
+    it("rolls 1 to 100 on the click and logs the call", function()
+      local rolled
+      _G.RandomRoll = function(low, high) rolled = { low, high } end
+      local button = rollButton()
+      wow.click(function() button.scripts.OnClick(button) end)
+      assert.same({ 1, 100 }, rolled)
+      assert.matches("ROLL ; click; t=0.00; combat false; RandomRoll%(1, 100%): ran", logged())
+    end)
+
+    it("rolls from a typed command, and logs blocked, an error and a missing call", function()
+      wow.slash("/bfprobe loot 7 now")
+      assert.matches("RandomRoll is missing on this client", logged())
+      _G.RandomRoll = function() error("no roll") end
+      wow.slash("/bfprobe loot 7 now")
+      assert.matches("raised an error: .-no roll", logged())
+      _G.RandomRoll = function() wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "RandomRoll") end
+      wow.slash("/bfprobe loot 7 now")
+      assert.matches("RandomRoll%(1, 100%): blocked", logged())
+    end)
+
+    it("reads the roll line that arrives, and one that arrives hidden", function()
+      wow.fire("CHAT_MSG_SYSTEM", "Guild Mate rolls 42 (1-100)")
+      assert.matches("CHAT_MSG_SYSTEM roll ; Guild Mate rolls 42 %(1%-100%)", logged())
+      wow.fire("CHAT_MSG_SYSTEM", wow.secret)
+      assert.matches("CHAT_MSG_SYSTEM ; <secret>", logged())
+    end)
+  end)
+
+  it("8 points to v6's invite tests, and the list names every test", function()
+    wow.slash("/bfprobe loot 8")
+    assert.matches("INVITES ; question 8 is v6's invite tests, unchanged", logged())
+    wow.printed = {}
+    wow.slash("/bfprobe loot")
+    for n = 1, 8 do assert.matches("/bfprobe loot " .. n, lines()) end
+  end)
+
+  it("logs a trade call that errors, with its text, never raised", function()
+    _G.GetTradePlayerItemLink = function() error("trade broke") end
+    openTrade()
+    assert.matches("mine %[1=error .-trade broke", logged())
   end)
 end)

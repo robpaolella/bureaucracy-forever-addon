@@ -21,6 +21,8 @@ read_globals = {
   "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",
   "GetPhysicalScreenSize", "GetBuildInfo", "tinsert",
   "LootSlot", "C_Container", "C_TooltipInfo", "ItemLocation", "BIND_TRADE_TIME_REMAINING", "NUM_BAG_SLOTS",
+  "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "ClickTradeButton",
+  "CursorHasItem", "ClearCursor", "ERR_TRADE_COMPLETE", "ERR_TRADE_NOT_ON_TAPLIST",
   -- The desktop helper's inbox (Inbox.lua), read at load.
   "BureaucracyLootInbox",
 }
