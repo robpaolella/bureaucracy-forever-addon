@@ -1,5 +1,6 @@
--- luacheck: globals BFProbeDB
--- Tests for BF Probe v6 (invites) and v5 (lines test) (the throwaway add-on in spec/probe/), run in the game
+-- luacheck: globals BFProbeDB BFProbeLookWindow
+-- Tests for BF Probe v7 (the look test), v6 (invites) and v5 (lines test) (the throwaway add-on in
+-- spec/probe/BFProbe/), run in the game
 -- stand-in. The stand-in blocks every chat line sent from a timer, so these show the "blocked"
 -- path and the no-group and no-rights cases. Whether the game itself lets party, raid and
 -- raid warning lines through is what the beta test decides.
@@ -25,7 +26,7 @@ describe("BF Probe v5 /bfprobe lines", function()
     _G.GetInstanceInfo = function() return "Eastern Kingdoms" end
     _G.InCombatLockdown = function() return false end
     _G.UnitFullName = function() return "Konvett", "Konvett" end
-    local chunk = assert(loadfile("spec/probe/BFProbe.lua"))
+    local chunk = assert(loadfile("spec/probe/BFProbe/BFProbe.lua"))
     chunk("BFProbe")
     wow.fire("ADDON_LOADED", "BFProbe")
     wow.printed = {}
@@ -146,9 +147,11 @@ describe("BF Probe v6 invites", function()
     _G.IsInInstance = function() return false, "none" end
     _G.GetInstanceInfo = function() return "Eastern Kingdoms" end
     _G.InCombatLockdown = function() return false end
+    _G.IsInInstance = function() return false, "none" end
+    _G.InCombatLockdown = function() return false end
     _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
     _G.UnitFullName = function() return "Konvett", "Konvett" end
-    local chunk = assert(loadfile("spec/probe/BFProbe.lua"))
+    local chunk = assert(loadfile("spec/probe/BFProbe/BFProbe.lua"))
     chunk("BFProbe")
     wow.fire("ADDON_LOADED", "BFProbe")
     wow.printed = {}
@@ -334,5 +337,208 @@ describe("BF Probe v6 invites", function()
     for _, command in ipairs({ "calls", "strings", "invite", "where", "many", "convert" }) do
       assert.matches("/bfprobe " .. command, lines())
     end
+  end)
+end)
+
+describe("BF Probe v7 /bfprobe look", function()
+  local methods, added, made, probeNs, originalCreateFrame
+
+  local function logged() return table.concat(BFProbeDB.log, "\n") end
+  local function lines() return table.concat(wow.printed, "\n") end
+
+  -- The stand-in lacks the drawing calls the look test uses; add some, to show both paths.
+  local function addMethod(name, fn)
+    added[#added + 1] = { name, methods[name] }
+    methods[name] = fn
+  end
+
+  local function loadProbe()
+    local ns = {}
+    probeNs = ns
+    for _, file in ipairs({ "BFProbe", "Look" }) do
+      local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
+      chunk("BFProbe", ns)
+    end
+    wow.fire("ADDON_LOADED", "BFProbe")
+    wow.printed = {}
+  end
+
+  before_each(function()
+    wow.start()
+    methods = getmetatable(UIParent).__index
+    added = {}
+    wow.knownTemplates.UIPanelButtonTemplate = true
+    wow.knownTemplates.UIPanelScrollFrameTemplate = true
+    -- Every frame and texture the test add-on makes, to look at.
+    made = {}
+    originalCreateFrame = _G.CreateFrame
+    _G.CreateFrame = function(...)
+      local frame = originalCreateFrame(...)
+      made[#made + 1] = frame
+      return frame
+    end
+    local makeTexture = methods.CreateTexture
+    addMethod("CreateTexture", function(...)
+      local frame = makeTexture(...)
+      made[#made + 1] = frame
+      return frame
+    end)
+    addMethod("CreateFontString", function(parent) return CreateFrame("FontString", nil, parent) end)
+    addMethod("SetFont", function(self, path, size) self.font = { path, size }; return true end)
+    addMethod("GetStringWidth", function(self) return #(self.text or "") * 8 end)
+    addMethod("SetScale", function(self, scale) self.scale = scale end)
+    addMethod("GetScale", function(self) return self.scale or 1 end)
+    addMethod("GetPoint", function(self)
+      local p = self.points[1]
+      return p.point, UIParent, p.relativePoint or p.point, p.x, p.y
+    end)
+    addMethod("SetTexCoord", function(self, ...) self.coords = { ... } end)
+    addMethod("SetVertexColor", function(self, r, g, b) self.tint = { r, g, b } end)
+    addMethod("GetTexture", function(self) return self.texture end)
+    addMethod("SetJustifyH", function() end)
+    addMethod("SetFrameStrata", function() end)
+    addMethod("RegisterForDrag", function() end)
+    addMethod("EnableMouse", function() end)
+    addMethod("SetMovable", function() end)
+    addMethod("SetAllPoints", function() end)
+    addMethod("SetTextColor", function() end)
+    _G.IsInInstance = function() return false, "none" end
+    _G.InCombatLockdown = function() return false end
+    _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
+    _G.tinsert = table.insert
+    loadProbe()
+  end)
+
+  after_each(function()
+    _G.CreateFrame = originalCreateFrame
+    for i = #added, 1, -1 do methods[added[i][1]] = added[i][2] end
+    for _, name in ipairs({ "GetBuildInfo", "IsInInstance", "InCombatLockdown", "tinsert", "BFProbeDB",
+      "GetPhysicalScreenSize" }) do
+      _G[name] = nil
+    end
+  end)
+
+  it("opens with one command and builds panels 1, 2 and 7, each logging a line", function()
+    wow.slash("/bfprobe look")
+    local window = BFProbeLookWindow
+    assert.is_true(window.shown)
+    for _, n in ipairs({ 1, 2, 7 }) do
+      assert.matches("LOOK_PANEL ; panel " .. n, logged())
+    end
+    assert.matches("Panels: 1 Fonts, 2 Images, 7 Window", lines())
+    assert.matches("Panel 1: Fonts", window.heading.text)
+    assert.matches("^Testing: ", window.tests.text)
+  end)
+
+  it("opens on the panel asked for, and says so when there is none", function()
+    wow.slash("/bfprobe look 7")
+    assert.matches("Panel 7: Window", BFProbeLookWindow.heading.text)
+    wow.slash("/bfprobe look 5")
+    assert.matches("no panel 5 yet", lines())
+  end)
+
+  it("logs a call the game lacks as missing, not raised", function()
+    wow.slash("/bfprobe look")
+    assert.matches("LOOK_MISSING ; lines: SetSnapToPixelGrid is missing on this client", logged())
+    assert.matches("LOOK_MISSING ; lines: GetPhysicalScreenSize is missing", logged())
+    assert.is_nil(logged():match("LOOK_PANEL ; panel %d %b() failed"))
+  end)
+
+  it("logs a call that errors with its error, and carries on", function()
+    methods.SetVertexColor = function() error("no tint here") end
+    wow.slash("/bfprobe look")
+    assert.matches("LOOK_ERROR ; nine SetVertexColor: .-no tint here", logged())
+    assert.matches("LOOK_PANEL ; panel 2 %(Images%) built", logged())
+  end)
+
+  it("logs a panel that fails as failed, and still opens the others", function()
+    probeNs.Look.AddPanel(3, "Broken", "nothing", function() error("panel broke") end)
+    wow.slash("/bfprobe look")
+    assert.matches("LOOK_ERROR ; panel 3: .-panel broke", logged())
+    assert.matches("LOOK_PANEL ; panel 3 %(Broken%) failed", logged())
+    assert.matches("LOOK_PANEL ; panel 7 %(Window%) built", logged())
+    assert.is_true(BFProbeLookWindow.shown)
+  end)
+
+  it("measures every symbol in every font and logs the widths", function()
+    wow.slash("/bfprobe look")
+    local entries = logged()
+    for _, label in ipairs({ "Archivo regular", "Archivo medium", "Archivo semibold", "Newsreader regular",
+      "Newsreader semibold", "Cinzel semibold", "Archivo variable" }) do
+      assert.matches("LOOK_FONT ; " .. label, entries)
+    end
+    assert.matches("▾=24", entries)
+    assert.matches("⏱=", entries)
+    assert.matches("SetFont by size 11:true 13:true 16:true 24:true", entries)
+  end)
+
+  it("draws the images from the Media folder, nine pieces per box", function()
+    wow.slash("/bfprobe look 2")
+    assert.matches("LOOK_IMAGE ; Wordmark.tga; SetTexture ok true", logged())
+    assert.matches("LOOK_IMAGE ; Mark.tga", logged())
+    assert.matches("LOOK_NINE", logged())
+    local pieces = 0
+    for _, frame in ipairs(made) do
+      if frame.coords and frame.texture == "Interface\\AddOns\\BFProbe\\Media\\RoundedSquare.tga" then
+        pieces = pieces + 1
+        assert.equals(4, #frame.coords)
+      end
+    end
+    assert.equals(9 * 4 * 3, pieces)
+  end)
+
+  it("measures a 1 px line at three scales", function()
+    wow.slash("/bfprobe look 2")
+    assert.matches("LOOK_LINES ; scale 0.6: .-scale 1: .-scale 1.4:", logged())
+  end)
+
+  it("scales, moves and reopens the window where it was left, at its scale", function()
+    wow.slash("/bfprobe look 7")
+    local window = BFProbeLookWindow
+    local clicked
+    for _, frame in ipairs(made) do
+      if frame.kind == "Button" and frame.text == "1.4" then
+        frame.scripts.OnClick(frame)
+        clicked = true
+      end
+    end
+    assert.is_true(clicked)
+    assert.equals(1.4, window.scale)
+    assert.equals(1.4, BFProbeDB.look.scale)
+    window:ClearAllPoints()
+    window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -50)
+    window.scripts.OnDragStop(window)
+    assert.same({ "TOPLEFT", "TOPLEFT", 40, -50 },
+      { BFProbeDB.look.point, BFProbeDB.look.relative, BFProbeDB.look.x, BFProbeDB.look.y })
+    assert.matches("moved; position kept: TOPLEFT", logged())
+    -- After /reload: the saved data survives, the window is built again.
+    local saved = BFProbeDB
+    wow.start({ saved = { BFProbeDB = saved } })
+    _G.CreateFrame = (function(original) return function(...)
+      local frame = original(...)
+      made[#made + 1] = frame
+      return frame
+    end end)(_G.CreateFrame)
+    loadProbe()
+    wow.slash("/bfprobe look")
+    assert.equals(1.4, BFProbeLookWindow.scale)
+    assert.same({ "TOPLEFT", 40, -50 },
+      { BFProbeLookWindow.points[1].point, BFProbeLookWindow.points[1].x, BFProbeLookWindow.points[1].y })
+  end)
+
+  it("closes with Esc: the window is in the special frames, and closing is logged", function()
+    wow.slash("/bfprobe look")
+    local found
+    for _, name in ipairs(UISpecialFrames) do
+      if name == "BFProbeLookWindow" then found = true end
+    end
+    assert.is_true(found)
+    BFProbeLookWindow:Hide()
+    assert.matches("LOOK_WINDOW ; closed", logged())
+  end)
+
+  it("lists the look command in the help", function()
+    wow.slash("/bfprobe")
+    assert.matches("/bfprobe look", lines())
   end)
 end)

@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: BF Probe
+## Notes: A throwaway test of what WoW Forever lets the Bureaucracy add-on do and draw.
+## Author: Bureaucracy
+## Version: 7
+## SavedVariables: BFProbeDB
+
+BFProbe.lua
+Look.lua
+BFProbeInbox.lua
