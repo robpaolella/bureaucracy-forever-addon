@@ -327,6 +327,21 @@ describe("Popup", function()
     end)
   end)
 
+  describe("a boss whose items list is empty (site #738)", function()
+    it("is in the boss list, and an award against it is recorded", function()
+      setup({ bosses = { { id = "luc", name = "Lucifron", trash = false, items = { 1 } },
+        { id = "emp", name = "Ragnaros", trash = false, items = {} },
+        { id = "tra", name = "Trash", trash = true, items = {} } } })
+      local menu = ns.Popup.BossMenu("emp").menu
+      assert.are.equal(3, #menu)
+      assert.are.same({ "emp", true }, { menu[2].id, menu[2].selected })
+      local op = assert(ns.Records.Award({ boss = "emp", item = 99, char = "Ashla Brightwater",
+        method = "OPEN_ROLL", roll = 50 }))
+      assert.are.equal("emp", op.boss)
+      assert.are.equal("raid00001", op.raid)
+    end)
+  end)
+
   describe("the foot line and no reserves", function()
     it("tells the raid, its date and when the text was copied and loaded", function()
       setup({})
