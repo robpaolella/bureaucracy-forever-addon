@@ -201,4 +201,26 @@ describe("Raids", function()
     assert.is_false(Raids.HasAwards("raid00002"))
     assert.are.same({ held }, Raids.NoRaidAwards())
   end)
+
+  it("keeps roster, stand-by, officers and class across a reload; an older save still loads", function()
+    local rich = snapshot(ns, "cm9xr2k4a0001", {
+      officers = { "Ana Vale" },
+      roster = { { user = "u_an", char = "Ana Vale", role = "tank", class = "paladin" } },
+      standby = {},
+    })
+    local old = snapshot(ns, "cm9xr2k4b0002", { code = "PB0002" })
+    Raids.Load(rich, "pasted")
+    Raids.Load(old, "inbox")
+
+    ns = reload()
+    local held = ns.Raids.Get("cm9xr2k4a0001")
+    assert.are.same({ "Ana Vale" }, held.officers)
+    assert.are.equal("paladin", held.roster[1].class)
+    assert.are.same({}, held.standby)
+    local before = ns.Raids.Get("cm9xr2k4b0002")
+    assert.is_table(before)
+    assert.is_nil(before.officers)
+    assert.is_nil(before.roster)
+    assert.are.same({ "cm9xr2k4a0001", "cm9xr2k4b0002" }, ids(ns.Raids.Status()))
+  end)
 end)

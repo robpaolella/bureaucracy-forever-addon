@@ -272,10 +272,29 @@ local function record(fields)
   end
 end
 
-local holder = record({
+-- `class` (spec 3.1) is optional and never rejects: one that isn't a string or one of the nine
+-- is dropped from its entry and logged.
+local CLASSES = oneOf("warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage",
+  "warlock", "druid")
+local function withClass(inner)
+  return function(v, where)
+    local out = inner(v, where)
+    local class = v.class
+    if class ~= nil then
+      if type(class) == "string" and CLASSES(class) then
+        out.class = class
+      else
+        ns.Log(string.format("Snapshot: %s has a class the add-on doesn't know; it is ignored.", where))
+      end
+    end
+    return out
+  end
+end
+
+local holder = withClass(record({
   { "user", str }, { "char", str }, { "kind", oneOf("HR", "SR") }, { "trial", boolean },
   { "blocked", str, true },
-})
+}))
 
 local function reserves(v, where)
   if type(v) ~= "table" then bad(where, "should be a table") end
@@ -304,6 +323,56 @@ local function award(v, where)
   return out
 end
 
+-- The raid's roster and stand-by (spec 3.1).
+local member = withClass(record({
+  { "user", str }, { "char", str }, { "role", oneOf("tank", "healer", "dps") },
+}))
+
+-- "First Last" (the site's rule): two names of 2 to 12 letters, one space between. A letter is
+-- A-Z, a-z or a Latin-1 accented letter (U+00C0-00D6, U+00D8-00F6, U+00F8-00FF) as UTF-8.
+local function letters(word)
+  local count, i = 0, 1
+  while i <= #word do
+    local byte = word:byte(i)
+    if (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) then
+      i = i + 1
+    elseif byte == 0xC3 then
+      local second = word:byte(i + 1)
+      if not (second and second >= 0x80 and second <= 0xBF and second ~= 0x97 and second ~= 0xB7) then
+        return nil
+      end
+      i = i + 2
+    else
+      return nil
+    end
+    count = count + 1
+  end
+  return count
+end
+
+local function officer(v, where)
+  if not str(v) then return false end
+  local first, last = v:match("^(%S+) (%S+)$")
+  local a, b = first and letters(first), last and letters(last)
+  if not (a and b and a >= 2 and a <= 12 and b >= 2 and b <= 12) then
+    bad(where, "isn't a name like \"First Last\"")
+  end
+  return true
+end
+
+-- A name repeated is kept once, at its first place. seen is shared to span several lists.
+local function without(entries, seen, name)
+  local out = {}
+  for _, entry in ipairs(entries) do
+    local key = name(entry)
+    if not seen[key] then
+      seen[key] = true
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+
 local validate = record({
   { "formatVersion", oneOf(Snapshot.FORMAT_VERSION) },
   { "raid", str }, { "code", str }, { "env", oneOf("production", "staging") },
@@ -316,6 +385,8 @@ local validate = record({
   })) },
   { "reserves", reserves },
   { "awards", list(award) },
+  { "roster", list(member), true }, { "standby", list(member), true },
+  { "officers", list(officer), true },
 })
 
 -- Takes a parsed snapshot and this add-on's version. Returns a clean copy holding only the
@@ -329,6 +400,17 @@ function Snapshot.Validate(tree, mine)
     return nil, notice and message .. " " .. notice or message
   end
   local ok, result = pcall(validate, tree, "")
+  if ok then
+    local seen = {}
+    for _, field in ipairs({ "roster", "standby" }) do
+      if result[field] then
+        result[field] = without(result[field], seen, function(entry) return entry.char end)
+      end
+    end
+    if result.officers then
+      result.officers = without(result.officers, {}, function(name) return name end)
+    end
+  end
   if ok then
     -- A boss code is the last five characters of the id, lower-case (spec 9.2).
     local seen = {}
