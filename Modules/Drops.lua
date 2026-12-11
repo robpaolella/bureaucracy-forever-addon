@@ -18,6 +18,11 @@
 -- for WoW Forever). Each is named "ASSUMPTION" where the code relies on it:
 -- 1. Each bag copy has its own id from C_Item.GetItemGUID, kept after a bag move, /reload and logout
 --    (probe step 19). Fallback: copies with the same or a missing id are unresolved.
+-- 2. (#267, Robert 2026-12-11: "assume BFA30 works fine and we can fix it later") The trade time is a
+--    line in the item's tooltip, such as "You may trade this item with players ... for the next 1 hour
+--    59 min" (step 16); an item with no such line (worn or soulbound) is not tradeable (step 18).
+--    Fallback: no tooltip, or a trade line whose time can't be read, is "missing": no countdown, and
+--    no length assumed.
 local _, ns = ...
 
 local Drops = {}
@@ -133,11 +138,17 @@ function Drops.ReadTradeTime(bag, slot)
   local pattern = tradePattern()
   for _, line in ipairs(data.lines) do
     local text = line.leftText
+    if lineType ~= nil and line.type == lineType then -- the trade line, whatever its text
+      if type(text) ~= "string" or secret(text) then return "missing" end
+      local n = seconds(text:match(pattern) or text)
+      if n then return "tradeable", n end
+      return "missing"
+    end
     if secret(text) then return "missing" end
     if type(text) == "string" then
       local left = text:match(pattern)
-      if left or (lineType ~= nil and line.type == lineType) then
-        local n = seconds(left or text)
+      if left then
+        local n = seconds(left)
         if n then return "tradeable", n end
         return "missing"
       end
@@ -277,6 +288,13 @@ end)
 -- (one the game hasn't loaded), or a first name alone, makes the capture incomplete.
 local function groupNames()
   local names, complete = {}, true
+  -- A unit's full name, or nil when the game hides or withholds any part of it.
+  local function read(unit)
+    local first, last = UnitName(unit)
+    if secret(first) or secret(last) then return nil end
+    local ok, name = pcall(ns.UnitName, unit)
+    return ok and name or nil
+  end
   local function add(name)
     if secret(name) or type(name) ~= "string" or name == "" or name == "Unknown" then
       complete = false
@@ -288,11 +306,8 @@ local function groupNames()
   if IsInRaid() then
     for i = 1, GetNumGroupMembers() do add((GetRaidRosterInfo(i))) end
   else
-    add(ns.PlayerName())
-    for i = 1, math.max(0, GetNumGroupMembers() - 1) do
-      local unit = "party" .. i
-      if secret((UnitName(unit))) then add(nil) else add(ns.UnitName(unit)) end
-    end
+    add(read("player"))
+    for i = 1, math.max(0, GetNumGroupMembers() - 1) do add(read("party" .. i)) end
   end
   return names, complete
 end

@@ -374,6 +374,20 @@ describe("Drops", function()
       assert.is_nil(D.Group(early))
     end)
 
+    it("marks the capture incomplete when the player's own name is hidden", function()
+      wow.state.groupIsRaid = false
+      wow.state.group = { "Mas Looter", "Ana Vale" }
+      local original = _G.UnitName
+      _G.UnitName = function(unit)
+        if unit == "player" then return wow.secret, "Looter" end
+        return original(unit)
+      end
+      kill("Lucifron")
+      _G.UnitName = original
+      local entry = kills().raid00001.luc
+      assert.same({ { "Ana Vale" }, false }, { entry.names, entry.complete })
+    end)
+
     it("notes nothing for a failed kill or an unmatched boss", function()
       kill("Lucifron", 1, 0)
       kill("Nobody")
@@ -442,6 +456,18 @@ describe("Drops", function()
       _G.C_TooltipInfo.GetBagItem = function() return { lines = {} } end
       assert.same({ "missing" }, { D.ReadTradeTime(0, 1) })
       assert.same({ "missing" }, { D.TimeLeft("dr-99") })
+    end)
+
+    it("says timer missing for a trade line whose text can't be read, and never expires the drop", function()
+      local id = held({ trade = TRADE:format("1 hour") })
+      assert.same({ "tradeable", 3600 }, { D.TimeLeft(id) })
+      _G.Enum.TooltipDataLineType = { TradeTimeRemaining = 20 }
+      _G.C_TooltipInfo.GetBagItem = function()
+        return { lines = { { leftText = "[Item 1]" }, { type = 20 } } }
+      end
+      assert.same({ "missing" }, { D.ReadTradeTime(0, 1) })
+      assert.same({ "tradeable", 3600 }, { D.TimeLeft(id) }) -- the earlier deadline stands
+      _G.Enum.TooltipDataLineType = nil
     end)
 
     it("keeps the time it runs out through a /reload", function()
