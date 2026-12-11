@@ -24,7 +24,7 @@
   var TICK = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 5.2 4 7.5 8.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
   function btn(kind, label, o) {
     o = o || {};
-    var cls = "btn " + kind + (o.sm ? " sm" : "") + (o.hover ? " hover" : "") + (o.disabled ? " disabled" : "");
+    var cls = "btn " + kind + (o.sm ? " sm" : "") + (o.hover ? " hover" : "") + (o.pressed ? " hover pressed" : "") + (o.disabled ? " disabled" : "");
     return '<button type="button" class="' + cls + '"' + (o.disabled ? ' aria-disabled="true"' : "") +
       (o.act ? ' data-act="' + o.act + '"' : "") + ">" + esc(label) + (o.caret ? CARET : "") + "</button>";
   }
@@ -316,8 +316,8 @@
     var kinds = [["primary", "Award"], ["secondary", "Change raid"], ["quiet", "Not a guild run"], ["danger", "Discard"]];
     var h = '<div class="kit span2"><span class="eyebrow">Buttons</span>' +
       kinds.map(function (k) {
-        return '<div class="line">' + btn(k[0], k[1]) + btn(k[0], k[1], { hover: true }) + btn(k[0], k[1], { sm: true }) +
-          '<span class="small" style="margin-left:6px">' + { primary: "Primary: sand", secondary: "Secondary: outlined", quiet: "Quiet", danger: "Danger: stop" }[k[0]] + ", normal · hover · small</span></div>";
+        return '<div class="line">' + btn(k[0], k[1]) + btn(k[0], k[1], { hover: true }) + btn(k[0], k[1], { pressed: true }) + btn(k[0], k[1], { sm: true }) +
+          '<span class="small" style="margin-left:6px">' + { primary: "Primary: sand", secondary: "Secondary: outlined", quiet: "Quiet", danger: "Danger: stop" }[k[0]] + ", normal · hover · pressed · small</span></div>";
       }).join("") +
       '<div class="line"><div>' + btn("primary", "Award", { disabled: true }) + '<div class="reason">Only the loot master can award.</div></div>' +
       '<div>' + btn("secondary", "Copy awards", { disabled: true }) + '<div class="reason">No awards to copy yet.</div></div></div>' +

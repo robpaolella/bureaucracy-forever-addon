@@ -84,7 +84,8 @@ button, input { font-family:inherit; }
 .btn.danger { background:transparent; color:var(--stop); border-color:var(--stop-line); }
 .btn.danger:hover, .btn.danger.hover { background:var(--stop-wash); }
 .btn:disabled, .btn.disabled { background:var(--ink-700); color:var(--fg-3); border-color:transparent; cursor:not-allowed; }
-.btn.pressed { transform:translateY(1px); }
+/* Pressed: the hover fill, the label 1 unit lower (height kept). */
+.btn.pressed, .btn:active:not(.disabled) { padding-top:2px; }
 .reason { font:400 12px/1.4 var(--ui); color:var(--fg-3); margin-top:4px; }
 .caret { width:8px; height:8px; flex:none; }
 

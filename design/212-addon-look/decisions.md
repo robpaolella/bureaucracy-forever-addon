@@ -29,6 +29,10 @@ after the final change and before `versions/` was removed. Approved captures: 42
 states × default × 390 and 1440). Offline proof of `index.html`: chrome-headless-shell
 with `--proxy-server=127.0.0.1:9` over `file://`; fonts and images render, no external
 URLs. The 390 captures are the 1440 × 900 game screen scaled down (brief.md, Widths).
+After the freeze, the PR review found DESIGN.md's pressed button state wasn't shown; a
+pressed specimen was added to each button row of `kit-controls` and the approved captures
+retaken, so `screenshots/approved/` shows it and `screenshots/all/` (taken before) doesn't.
+No other state changed.
 
 ## Independent critique
 Maker anthropic/claude-opus-5-5; reviewer openai/gpt-5.6-terra, thinking medium (route:
