@@ -1,6 +1,6 @@
 -- luacheck: globals BFProbeDB BFProbeLookWindow
 -- luacheck: max line length 130
--- Tests for BF Probe v7 (the look test), v6 (invites) and v5 (lines test) (the throwaway add-on in
+-- Tests for BF Probe v7 (the look and loot tests), v6 (invites) and v5 (lines test) (the throwaway add-on in
 -- spec/probe/BFProbe/), run in the game
 -- stand-in. The stand-in blocks every chat line sent from a timer, so these show the "blocked"
 -- path and the no-group and no-rights cases. Whether the game itself lets party, raid and
@@ -778,5 +778,297 @@ describe("BF Probe v7 /bfprobe look", function()
       assert.matches("LOOK_ERROR ; worn GetInventoryItemLink: .-no inventory", logged())
       assert.matches("1 Head: call failed", logged())
     end)
+  end)
+end)
+
+describe("BF Probe v7 /bfprobe loot", function()
+  local bags
+
+  local function logged() return table.concat(BFProbeDB.log, "\n") end
+  local function lines() return table.concat(wow.printed, "\n") end
+
+  local function loadProbe()
+    local ns = {}
+    for _, file in ipairs({ "BFProbe", "Look", "Panels", "Loot" }) do
+      local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
+      chunk("BFProbe", ns)
+    end
+    wow.fire("ADDON_LOADED", "BFProbe")
+    wow.printed = {}
+  end
+
+  -- A master looter in a group, with two items in the loot window.
+  local function masterLoot()
+    wow.state.player = "Mas Looter"
+    wow.state.group = { "Mas Looter", "Other Person" }
+    wow.state.groupIsRaid = true
+    _G.Enum.LootMethod = { Group = 1, Masterlooter = 2 }
+    wow.state.lootMethod = { 2, 0, 0 }
+    wow.openLoot({
+      { link = "[Sword]", name = "Sword", quality = 4, candidates = { "Other Person", "Mas Looter" } },
+      { link = "[Ring]", name = "Ring", quality = 4, candidates = { "Mas Looter" } },
+    })
+  end
+
+  before_each(function()
+    wow.start()
+    wow.knownTemplates.UIPanelButtonTemplate = true
+    local methods = getmetatable(UIParent).__index
+    methods.SetFrameStrata = methods.SetFrameStrata or function() end
+    _G.IsInInstance = function() return true, "raid" end
+    _G.InCombatLockdown = function() return false end
+    _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
+    _G.tinsert = table.insert
+    bags = {}
+    loadProbe()
+  end)
+
+  after_each(function()
+    for _, name in ipairs({ "IsInInstance", "InCombatLockdown", "GetBuildInfo", "tinsert", "BFProbeDB", "C_Container",
+      "C_TooltipInfo", "ItemLocation", "LootSlot", "BIND_TRADE_TIME_REMAINING", "NUM_BAG_SLOTS" }) do
+      _G[name] = nil
+    end
+    _G.Enum.LootMethod, _G.Enum.TooltipDataLineType = nil, nil
+  end)
+
+  describe("1 take all", function()
+    it("gives every slot to oneself on the Take all button's click", function()
+      masterLoot()
+      local original, made = _G.CreateFrame, {}
+      _G.CreateFrame = function(...)
+        local f = original(...)
+        made[#made + 1] = f
+        return f
+      end
+      wow.slash("/bfprobe loot 1")
+      _G.CreateFrame = original
+      local button
+      for _, f in ipairs(made) do
+        if f.text == "Take all" then button = f end
+      end
+      assert.is_table(button)
+      assert.same({}, wow.gives)
+      wow.click(function() button.scripts.OnClick(button) end)
+      assert.equals(2, #wow.gives)
+      assert.matches("LOOT_TAKE ; click; give;", logged())
+    end)
+
+    it("takes all from a typed command: the second slot goes to oneself, the first to the right index", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 now")
+      assert.same({ { slot = 1, candidate = 2 }, { slot = 2, candidate = 1 } }, wow.gives)
+      assert.matches("LOOT_TAKE ; typed command; give;", logged())
+      assert.matches("slot 1 %(%[Sword%]%) to Mas Looter %(candidate 2%): ran", logged())
+    end)
+
+    it("logs a call that raises, with its text, and one that is blocked", function()
+      masterLoot()
+      _G.GiveMasterLoot = function(slot)
+        if slot == 1 then error("cannot assign") end
+        wow.fire("ADDON_ACTION_BLOCKED", "BFProbe", "GiveMasterLoot")
+      end
+      wow.slash("/bfprobe loot 1 now")
+      assert.matches("slot 1 .-raised an error: .-cannot assign", logged())
+      assert.matches("slot 2 .-blocked %(ADDON_ACTION_BLOCKED%)", logged())
+    end)
+
+    it("loots slot by slot with LootSlot, and logs LootSlot as an error when missing", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 slots")
+      assert.matches("slot 1 .-raised an error", logged())
+      local looted = {}
+      _G.LootSlot = function(slot) looted[#looted + 1] = slot end
+      wow.slash("/bfprobe loot 1 slots")
+      assert.same({ 1, 2 }, looted)
+      assert.same({}, wow.gives)
+    end)
+
+    it("logs no master loot, no group and no loot window as such", function()
+      masterLoot()
+      wow.state.lootMethod = { 1, 0, 0 }
+      wow.slash("/bfprobe loot 1 now")
+      assert.matches("not tried: Group, so no master loot", logged())
+      wow.state.group, wow.state.groupIsRaid = { "Mas Looter" }, false
+      wow.slash("/bfprobe loot 1 now")
+      assert.matches("not tried: no group, so no master loot", logged())
+      wow.closeLoot()
+      wow.slash("/bfprobe loot 1 now")
+      assert.matches("no loot window open %(count 0%)", logged())
+      assert.same({}, wow.gives)
+    end)
+
+    it("takes nothing with no click on LOOT_OPENED until armed, once, then switches itself off", function()
+      masterLoot()
+      assert.same({}, wow.gives)
+      wow.slash("/bfprobe loot 1 auto")
+      assert.same({}, wow.gives)
+      wow.fire("LOOT_OPENED", false)
+      assert.equals(2, #wow.gives)
+      assert.matches("LOOT_AUTO ; LOOT_OPENED; armed take all runs once", logged())
+      wow.fire("LOOT_READY")
+      wow.fire("LOOT_OPENED", false)
+      assert.equals(2, #wow.gives)
+    end)
+
+    it("takes all on LOOT_READY when armed, and the same window's LOOT_OPENED then takes nothing more", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 auto")
+      wow.fire("LOOT_READY")
+      assert.equals(2, #wow.gives)
+      wow.fire("LOOT_OPENED", false)
+      assert.equals(2, #wow.gives)
+    end)
+
+    it("can be switched off before the window opens", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 auto")
+      wow.slash("/bfprobe loot 1 off")
+      wow.fire("LOOT_OPENED", false)
+      assert.same({}, wow.gives)
+    end)
+
+    it("logs the error and bags-full messages after a take, with the time since it", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 now")
+      wow.advance(2)
+      wow.fire("UI_ERROR_MESSAGE", 50, "Inventory is full.")
+      wow.fire("BAG_UPDATE_DELAYED")
+      assert.matches("UI_ERROR_MESSAGE ; 2.0s after the last Take all; t=2.00; 50, Inventory is full.", logged())
+      assert.matches("BAG_UPDATE_DELAYED ; 2.0s after the last Take all", logged())
+    end)
+
+    it("logs no error message once the minute is up", function()
+      masterLoot()
+      wow.slash("/bfprobe loot 1 now")
+      wow.advance(61)
+      wow.fire("UI_ERROR_MESSAGE", 50, "Inventory is full.")
+      assert.not_matches("UI_ERROR_MESSAGE", logged())
+    end)
+  end)
+
+  describe("2 copies", function()
+    local function fillBags(items)
+      bags = items
+      _G.NUM_BAG_SLOTS = 1
+      _G.C_Container = {
+        GetContainerNumSlots = function(bag) return bag == 0 and 3 or 0 end,
+        GetContainerItemInfo = function(bag, slot)
+          local item = bags[bag .. ":" .. slot]
+          return item and { hyperlink = item.link, itemID = item.id, stackCount = 1, quality = 4 } or nil
+        end,
+      }
+      _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+      _G.C_Item.GetItemGUID = function(location)
+        local item = bags[location.bag .. ":" .. location.slot]
+        return item and item.guid
+      end
+    end
+
+    it("logs a missing bag call as missing", function()
+      wow.slash("/bfprobe loot 2")
+      assert.matches("LOOT_MISSING ; bags: C_Container.GetContainerNumSlots is missing", logged())
+    end)
+
+    it("says each copy has its own id", function()
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "Item-1" }, ["0:2"] = { link = "[Ring]", id = 7, guid = "Item-2" } })
+      wow.slash("/bfprobe loot 2")
+      assert.matches("item 7 x2 places: 0:1=Item%-1, 0:2=Item%-2 %-> each copy has its own id", logged())
+    end)
+
+    it("says copies share an id when they do", function()
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "Item-1" }, ["0:2"] = { link = "[Ring]", id = 7, guid = "Item-1" } })
+      wow.slash("/bfprobe loot 2")
+      assert.matches("SAME id for different copies %(unresolved%)", logged())
+    end)
+
+    it("logs a missing GetItemGUID", function()
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "x" } })
+      _G.C_Item.GetItemGUID = nil
+      wow.slash("/bfprobe loot 2")
+      assert.matches("C_Item.GetItemGUID is missing", logged())
+    end)
+
+    it("saves a list and then reports each id kept (moved) or gone", function()
+      fillBags({ ["0:1"] = { link = "[Ring]", id = 7, guid = "Item-1" }, ["0:2"] = { link = "[Cape]", id = 8, guid = "Item-2" } })
+      wow.slash("/bfprobe loot 2 save")
+      assert.equals(2, #BFProbeDB.lootGuids)
+      fillBags({ ["0:3"] = { link = "[Ring]", id = 7, guid = "Item-1" }, ["0:2"] = { link = "[Cape]", id = 8, guid = "Item-9" } })
+      wow.slash("/bfprobe loot 2")
+      assert.matches("%[Ring%]: same id, was 0:1 now 0:3", logged())
+      assert.matches("%[Cape%]: id Item%-2 is gone", logged())
+    end)
+  end)
+
+  describe("3 trade time", function()
+    local function bagWith(link, quality)
+      _G.NUM_BAG_SLOTS = 0
+      _G.C_Container = {
+        GetContainerNumSlots = function() return 1 end,
+        GetContainerItemInfo = function() return { hyperlink = link, itemID = 5, stackCount = 1, quality = quality } end,
+      }
+      _G.ItemLocation = { CreateFromBagAndSlot = function() return {} end }
+      _G.C_Item.GetItemGUID = function() return "Item-1" end
+    end
+
+    it("logs a missing tooltip call as missing", function()
+      bagWith("[Sword]", 4)
+      wow.slash("/bfprobe loot 3")
+      assert.matches("C_TooltipInfo.GetBagItem is missing", logged())
+    end)
+
+    it("finds the trade line by its line type and shows its text", function()
+      bagWith("[Sword]", 4)
+      _G.Enum.TooltipDataLineType = { TradeTimeRemaining = 20, Blank = 0 }
+      _G.C_TooltipInfo = { GetBagItem = function()
+        return { lines = { { type = 0, leftText = "Sword" },
+          { type = 20, leftText = "You may trade this item for 1 hour 59 min." } } }
+      end }
+      wow.slash("/bfprobe loot 3")
+      assert.matches("trade line: You may trade this item for 1 hour 59 min. %(TradeTimeRemaining line%)", logged())
+      assert.matches("1 item%(s%) with a trade line, 0 without", logged())
+    end)
+
+    it("finds the trade line by the game's own text when the line type is unknown", function()
+      bagWith("[Sword]", 4)
+      _G.BIND_TRADE_TIME_REMAINING = "You may trade this item for %s."
+      _G.C_TooltipInfo = { GetBagItem = function()
+        return { lines = { { type = 1, leftText = "You may trade this item for 30 min." } } }
+      end }
+      wow.slash("/bfprobe loot 3")
+      assert.matches("%(text matches BIND_TRADE_TIME_REMAINING%)", logged())
+    end)
+
+    it("shows every line of an item with no trade line (not tradeable or expired)", function()
+      bagWith("[Sword]", 4)
+      _G.C_TooltipInfo = { GetBagItem = function()
+        return { lines = { { type = 1, leftText = "Sword" }, { type = 2, leftText = "Soulbound" } } }
+      end }
+      wow.slash("/bfprobe loot 3")
+      assert.matches("no trade line; lines: 1:Sword | 2:Soulbound", logged())
+      wow.slash("/bfprobe loot 3 0 1")
+      assert.matches("bag 0 slot 1; trade line: none; lines: 1:Sword | 2:Soulbound", logged())
+    end)
+
+    it("logs an error from the tooltip call with its text, never raised", function()
+      bagWith("[Sword]", 4)
+      _G.C_TooltipInfo = { GetBagItem = function() error("no tooltip") end }
+      wow.slash("/bfprobe loot 3")
+      assert.matches("C_TooltipInfo.GetBagItem raised: .-no tooltip", logged())
+    end)
+
+    it("logs a hidden tooltip text as hidden", function()
+      bagWith("[Sword]", 4)
+      _G.C_TooltipInfo = { GetBagItem = function() return { lines = { { type = 1, leftText = wow.secret } } } end }
+      wow.slash("/bfprobe loot 3")
+      assert.matches("1:<secret>", logged())
+    end)
+  end)
+
+  it("lists the tests, and logs a test that errors, never raised", function()
+    wow.slash("/bfprobe loot")
+    assert.matches("/bfprobe loot 3", lines())
+    _G.GetNumLootItems = function() error("loot broke") end
+    wow.slash("/bfprobe loot 1 now")
+    assert.matches("GetNumLootItems raised: .-loot broke", logged())
   end)
 end)
