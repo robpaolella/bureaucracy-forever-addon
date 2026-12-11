@@ -1,0 +1,41 @@
+# Design decisions: the add-on's look, window and Settings (design A)
+
+- Design issue: #212; covered build issues: #226, #227, #228 (and #244 through #228)
+- Revision: 1; replaces: `design/9-loot-ui` (revision 1) as the add-on's visual authority
+- Maker: anthropic/claude-opus-5-5
+
+## Choice and approval
+Not chosen yet. The versions differ on two independent decisions, asked one by one:
+
+| # | Decision | Options (version) | Robert's pick and why |
+| --- | --- | --- | --- |
+| 1 | Navigation and status | a: the site's header, section links with the sand underline, a footer with this run and the loot master; b: a side rail with the sections, this run and the loot master at its foot | — |
+| 2 | Settings layout | a: one scrolling page of three cards; b: each card its own page under Settings | — |
+
+## Alternatives
+To fill at freeze.
+
+## Independent critique
+To fill after step 5.
+
+## Comments and changes
+| ID / source | Version / element | Original note | Agreed change and verification | Resolved |
+| --- | --- | --- | --- | --- |
+
+Before the critique, the maker's own checks of the captures fixed: the wordmark size,
+B's duplicate mark, footer gaps, Practice moved into This add-on, the kit menu overlapping
+its caption, the roll-off pop-up's timer bar removed (design C decides it), a script error,
+B's Loaded raids table clipping its last column (raid names now cut at 220, 150 beside the
+rail), Cinzel eyebrows reading "11" as "II" (eyebrows now hold no numbers), a "Not a guild
+run" sentence repeating its pill, and "/bf practice" breaking across lines.
+
+## Experiment
+None.
+
+## Open items
+The two decisions above.
+
+## Build handoff
+Merged folder/revision is the feature authority; DESIGN.md/live site govern site-wide
+look. Reconcile issues and paused branches in prep before marking ready. Without a
+conductor, the design session owns that follow-up. Later revisions use new issues/PRs.

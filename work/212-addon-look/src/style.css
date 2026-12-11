@@ -168,6 +168,7 @@ button, input { font-family:inherit; }
 .tbl .r { text-align:right; font-variant-numeric:tabular-nums; }
 .tbl-wrap { border:1px solid var(--line); border-radius:4px; overflow:hidden; background:var(--ink-900); }
 .tbl tbody tr:last-child td { border-bottom:0; }
+.tbl .trunc { display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
 .cls { font-weight:500; }
 .cicon { display:inline-block; width:14px; height:14px; border-radius:2px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
 .item { display:inline-flex; align-items:center; gap:6px; font-weight:500; }

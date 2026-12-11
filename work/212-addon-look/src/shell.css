@@ -33,3 +33,4 @@
 .vb .rail .foot .sm { font:400 12px/1.45 var(--ui); color:var(--fg-3); }
 .vb .rail .foot .gap { height:10px; }
 .vb .content { flex:1; }
+.vb .tbl .trunc { max-width:150px; }

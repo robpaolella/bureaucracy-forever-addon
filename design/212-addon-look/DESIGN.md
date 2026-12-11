@@ -87,7 +87,7 @@ variable Archivo: it draws as semibold (part one).
 | Section title | Newsreader-Regular | 24 | `fg` | `headline-section` (Newsreader 500), scaled down |
 | Notice title | Newsreader-Regular | 20 | `fg` | `Modal` title, Newsreader 22 |
 | Card title | Newsreader-SemiBold | 16 | `fg` | Configured title type (20/1.3), scaled down |
-| Eyebrow | Cinzel-SemiBold | 10, upper case | `sand` | `eyebrow-section` (Cinzel 600, 11) |
+| Eyebrow | Cinzel-SemiBold | 10, upper case; words only, never numbers or dates (Cinzel's 1 reads as I) | `sand` | `eyebrow-section` (Cinzel 600, 11) |
 | Header links | Archivo-Medium | 14 | `fg-2`; selected `fg` | Header links, Archivo 14/500 |
 | Body | Archivo-Regular | 13 | `fg-2` | `small` (13); the site's 16 body is too large for a game window |
 | Strong body, setting names | Archivo-Medium | 13 | `fg` | — (weight 500 as on header links) |
@@ -174,7 +174,7 @@ immediate: the site's 120 ms fades aren't needed in the game.
   For plain labels such as "Disenchant/bank"; never an action.
 - **Table** (site: `DataTable`): frame `line` at radius 4 on `ink-900`; header `ink-850`
   with 11 upper-case `fg-3` labels; rows 32 with `line-faint` lines; hover `ink-800`;
-  selected `teal-wash`; numbers right-aligned. Long text is cut with `…`.
+  selected `teal-wash`; numbers right-aligned. Long text is cut with `…` at a set width (a raid name at 220, 150 beside a side rail), and hovering it shows the whole text in a tooltip.
 - **A list that scrolls**: the add-on's own scroll frame, with a 4-unit `ink-800` track and
   a `line-strong` thumb, shown only when the content is taller than the list.
 - **Toggle** (site: `Toggle.tsx`): off `ink-700` with a `line-strong` line and an `fg-3`

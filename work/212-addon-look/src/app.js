@@ -121,7 +121,7 @@
   }
   function lootBody() {
     var officer = S.role === "officer";
-    var h = head(officer ? RAID + ", Thu 11 Dec" : "", "Loot") + banners();
+    var h = head(officer ? RAID : "", "Loot") + banners();
     if (S.role === "council") h += note("info", "You're on the loot council tonight. Items the loot master sends to the council show here for your vote.");
     h += officer
       ? empty("No loot yet tonight", "Loot a boss and its drops show here, each with who should get it.")
@@ -129,7 +129,7 @@
     return h;
   }
   function groupBody() {
-    return head(RAID + ", Thu 11 Dec", "Group") + banners() +
+    return head(RAID, "Group") + banners() +
       empty("No group yet", "Form or join a raid group. Who's in it, and who signed up for the raid, show here.");
   }
 
@@ -170,7 +170,7 @@
     }
     return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Raid</th><th>Starts</th><th class="r">Signed up</th><th class="r">Awards</th><th>From</th></tr></thead><tbody>' +
       rows.map(function (r) {
-        return "<tr" + (r[5] && !S.notGuild ? ' class="sel"' : "") + '><td style="max-width:300px"><span class="strong">' + esc(r[0]) + "</span>" +
+        return "<tr" + (r[5] && !S.notGuild ? ' class="sel"' : "") + '><td style="max-width:none"><span class="strong trunc">' + esc(r[0]) + "</span>" +
           (r[5] && !S.notGuild ? " &nbsp;" + pill("ok", "This run", true) : "") + '</td><td class="num">' + r[1] + '</td><td class="r">' + r[2] + '</td><td class="r">' + r[3] +
           "</td><td>" + esc(r[4]) + (/Pasted/.test(r[4]) ? " &nbsp;" + btn("quiet", "Remove", { sm: true }) : "") + "</td></tr>";
       }).join("") + "</tbody></table></div>";
@@ -179,7 +179,7 @@
     var h = '<section class="card" id="c-sync"><div class="card-head"><h2 class="h2">Raid sync</h2>' +
       (S.notGuild ? pill("neutral", "Not a guild run", true) : S.fight ? pill("warn", "Waiting for the fight to end", true) : pill("ok", "In sync with 2 officers", true)) + "</div>";
     if (S.notGuild) {
-      h += '<p class="body">Not a guild run. The add-on is off for this group until you leave it: nothing is recorded or sent to the site.</p>' +
+      h += '<p class="body">The add-on is off for this group until you leave it: nothing is recorded or sent to the site.</p>' +
         '<div style="margin:12px 0 16px">' + btn("secondary", "It's a guild run after all") + "</div>";
     } else {
       h += '<dl class="kv"><dt>This run</dt><dd><span class="strong">' + RAID + "</span>, Thu 11 Dec 20:00</dd>" +
@@ -212,7 +212,7 @@
   }
   function cardAddon() {
     return '<section class="card" id="c-addon"><h2 class="h2" style="margin-bottom:4px">This add-on</h2>' +
-      (S.role === "officer" ? srow("Practice mode", "Made-up reserves from your group, to try the add-on out. Nothing is recorded or sent to the site. /bf practice does the same.",
+      (S.role === "officer" ? srow("Practice mode", "Made-up reserves from your group, to try the add-on out. Nothing is recorded or sent to the site. /bf&nbsp;practice does the same.",
         toggle(!!S.practice, { act: "practice", label: "Practice mode" })) : "") +
       srow("Minimap button", "The guild logo by the minimap. Click it to open or close this window.", toggle(S.minimap !== false, { act: "minimap", label: "Minimap button" })) +
       srow("Window size", "Shrink the window while you raid, or grow it to read.", seg(["60%", "80%", "100%", "120%", "140%"], (S.scale || 100) + "%", "scale")) +
