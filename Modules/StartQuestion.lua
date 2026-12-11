@@ -5,7 +5,13 @@
 -- arrived: "Is this a guild run?", the loaded raids with the suggestion pre-selected and "No, not a
 -- guild run" last. A raid already selected is asked about again only in a different instance
 -- (ask-again). The question only draws: the answer goes through Selection, which shares it with the
--- group (an S message). Saved beside the selection: questionKept, the instance where the officer
+-- group (an S message). Its decisions are functions that return data and draw nothing, for any
+-- screen to call: Q.Due(id) (the kind due, "entry" or "again", and why; nil when none),
+-- Q.Question(kind, id, name, raid) (that kind's view and the raid to pre-select; "gone" needs no
+-- instance), Q.Choices(view, pick) (the rows to pick from, "No, not a guild run" last, each with
+-- `picked`), Q.Buttons(view, pick) (each button with `enabled`, and `reason` when it isn't: Start
+-- waits for a pick), Q.Picked() and Q.Showing() (the question on screen: its pick, its kind).
+-- Saved beside the selection: questionKept, the instance where the officer
 -- answered Keep to ask-again.
 local _, ns = ...
 
@@ -58,11 +64,41 @@ end
 -- while no raid is chosen; with one chosen, only a different instance from its own.
 local function due(id)
   local status = ns.Selection.Status()
-  if status.activeBy == "none" then return "entry" end
+  if status.activeBy == "none" then return "entry", "no raid is chosen" end
   if status.activeBy == "off" then return nil end
   local snapshot = ns.Raids.Get(status.activeRaid)
-  if snapshot and snapshot.instance and snapshot.instance ~= id and kept() ~= id then return "again" end
+  if snapshot and snapshot.instance and snapshot.instance ~= id and kept() ~= id then
+    return "again", "the instance differs from the selected raid's"
+  end
 end
+
+function Q.Due(id) return due(id) end
+
+-- The rows to pick from: the view's raids, then "No, not a guild run", each with `picked` (whether
+-- it is the pick). Nil for a view without rows.
+function Q.Choices(view, pick)
+  if not view.rows then return nil end
+  local choices = {}
+  for _, raid in ipairs(view.rows) do choices[#choices + 1] = raid end
+  choices[#choices + 1] = { choice = "off", name = "No, not a guild run", facts = OFF_FACTS }
+  for _, c in ipairs(choices) do c.picked = c.choice == pick end
+  return choices
+end
+
+-- The view's buttons with whether each is enabled given the pick; Start (needsPick) waits for one.
+function Q.Buttons(view, pick)
+  local list = {}
+  for i, b in ipairs(view.buttons) do
+    local enabled = not b.needsPick or pick ~= nil
+    list[i] = { label = b.label, onClick = b.onClick, enabled = enabled,
+      reason = not enabled and "Pick a raid event, or No, first" or nil }
+  end
+  return list
+end
+
+-- For the screen: the pick and the kind of the question on screen, or nil with none.
+function Q.Picked() return shown and shown.pick or nil end
+function Q.Showing() return shown and shown.kind or nil end
 
 -- The loaded raids for instance id: the candidates (spec 2.1) and how many are under way.
 local function candidates(raids, id)
@@ -156,13 +192,8 @@ draw = function()
     place(frame.note, y, 20)
     y = y + frame.note:GetHeight() + 6
   end
-  local choices = {}
-  for _, raid in ipairs(view.rows or {}) do choices[#choices + 1] = raid end
-  if view.rows then
-    choices[#choices + 1] = { choice = "off", name = "No, not a guild run", facts = OFF_FACTS }
-  end
-  for i, c in ipairs(choices) do
-    local r, on = row(i), c.choice == shown.pick
+  for i, c in ipairs(Q.Choices(view, Q.Picked()) or {}) do
+    local r, on = row(i), c.picked
     r.choice = c.choice
     r.radio:SetText(p.RADIO[on])
     r.name:SetText(p.WHITE:format(c.name))
@@ -173,14 +204,15 @@ draw = function()
     y = y + 34
   end
   local width = 0
-  for i, b in ipairs(view.buttons) do
+  local buttons = Q.Buttons(view, Q.Picked())
+  for i, b in ipairs(buttons) do
     local button = frame.buttons[i]
-    setButton(button, b.label, not b.needsPick or shown.pick ~= nil)
+    setButton(button, b.label, b.enabled)
     button.onClick = b.onClick
     width = width + button:GetWidth() + (i > 1 and 10 or 0)
   end
   local x = (WIDTH - width) / 2
-  for i in ipairs(view.buttons) do
+  for i in ipairs(buttons) do
     local button = frame.buttons[i]
     place(button, y + 4, x)
     x = x + button:GetWidth() + 10
@@ -310,6 +342,24 @@ local function againView(id, name, raid)
     buttons = { { label = "Start", needsPick = true, onClick = function() answer(true) end }, keep } }
 end
 
+-- ask-gone: lists only the raids still loaded, nothing picked.
+local function goneView()
+  local gone = ns.Selection.Gone()
+  local lead = gone and p.WHITE:format(p.goneName(gone)) .. " has left the helper's list. " or ""
+  return { title = "Is this a guild run?",
+    lead = lead .. "If this is still a guild run, pick its raid event. If not, choose the last option.",
+    rows = rows(ns.Raids.Status()),
+    buttons = { { label = "Start", needsPick = true, onClick = function() answer(false) end },
+      { label = "Decide later", onClick = decideLater } } }
+end
+
+-- The view of a question kind ("entry", "again" or "gone") and the raid to pre-select.
+function Q.Question(kind, id, name, raid)
+  if kind == "entry" then return entryView(id, name, raid) end
+  if kind == "again" then return againView(id, name, raid), nil end
+  if kind == "gone" then return goneView(), nil end
+end
+
 local function show(kind, view, suggested, raid)
   local status = ns.Selection.Status()
   shown = { kind = kind, view = view, pick = suggested, raid = raid,
@@ -326,10 +376,10 @@ local function check(id)
   asker = ns.Hub.Chooser()
   if asker ~= me() then return end
   local kind = due(id)
-  if kind == "entry" then
-    local view, suggested = entryView(id, name, raid)
+  if kind then
+    local view, suggested = Q.Question(kind, id, name, raid)
     show(kind, view, suggested, raid)
-  elseif kind == "again" then show(kind, againView(id, name, raid), nil, raid) end
+  end
 end
 
 -- Waits 5 seconds (a timer: no click is behind it, and it sends nothing), then checks.
@@ -346,13 +396,7 @@ end
 -- ask-gone: from Choose a raid now on the notice that the selected raid has left the helper's list.
 -- Lists only the raids still loaded, nothing picked.
 function Q.AskGone()
-  local gone = ns.Selection.Gone()
-  local lead = gone and p.WHITE:format(p.goneName(gone)) .. " has left the helper's list. " or ""
-  show("gone", { title = "Is this a guild run?",
-    lead = lead .. "If this is still a guild run, pick its raid event. If not, choose the last option.",
-    rows = rows(ns.Raids.Status()),
-    buttons = { { label = "Start", needsPick = true, onClick = function() answer(false) end },
-      { label = "Decide later", onClick = decideLater } } })
+  show("gone", (Q.Question("gone")))
 end
 
 -- The selection changed (another officer's choice, leaving the group): a question asked about the
