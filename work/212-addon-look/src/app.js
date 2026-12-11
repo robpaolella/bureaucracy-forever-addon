@@ -31,13 +31,13 @@
   function pill(tone, word, dot) { return '<span class="pill ' + tone + '">' + (dot ? '<span class="dot"></span>' : "") + esc(word) + "</span>"; }
   function toggle(on, o) {
     o = o || {};
-    return '<span class="toggle' + (on ? " on" : "") + (o.disabled ? " disabled" : "") + '" role="switch" tabindex="0" aria-checked="' + on + '"' +
-      (o.act ? ' data-act="' + o.act + '"' : "") + (o.label ? ' aria-label="' + esc(o.label) + '"' : "") + "><i></i></span>" +
+    return '<span class="toggle' + (on ? " on" : "") + (o.disabled ? " disabled" : "") + '" role="switch" ' + (o.disabled ? 'tabindex="-1" aria-disabled="true"' : 'tabindex="0"') + ' aria-checked="' + on + '"' +
+      (o.act && !o.disabled ? ' data-act="' + o.act + '"' : "") + (o.label ? ' aria-label="' + esc(o.label) + '"' : "") + "><i></i></span>" +
       '<span class="toggle-word">' + (on ? "On" : "Off") + "</span>";
   }
   function check(on, label, o) {
     o = o || {};
-    return '<span class="check' + (on ? " on" : "") + (o.disabled ? " disabled" : "") + '" role="checkbox" tabindex="0" aria-checked="' + on + '" data-act="check"><span class="box">' +
+    return '<span class="check' + (on ? " on" : "") + (o.disabled ? " disabled" : "") + '" role="checkbox" ' + (o.disabled ? 'tabindex="-1" aria-disabled="true"' : 'tabindex="0" data-act="check"') + ' aria-checked="' + on + '"><span class="box">' +
       (on ? '<span style="color:var(--ink-950);display:flex">' + TICK + "</span>" : "") + "</span>" + esc(label) + "</span>";
   }
   function seg(opts, sel, act) {
@@ -439,7 +439,7 @@
   function live() { render(); }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-sec],[data-page],[data-act]");
-    if (!t || !S || S.kit) return;
+    if (!t || !S || S.kit || t.getAttribute("aria-disabled") === "true") return;
     if (t.dataset.sec) { S.sec = t.dataset.sec; S.page = S.page || "connection"; S.menu = false; return live(); }
     if (t.dataset.page) { S.page = t.dataset.page; return live(); }
     var a = t.dataset.act;

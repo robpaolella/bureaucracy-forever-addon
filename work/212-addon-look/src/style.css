@@ -24,6 +24,7 @@ button, input { font-family:inherit; }
 .proto label { display:flex; align-items:center; gap:6px; }
 .proto select, .proto button { font:13px system-ui, sans-serif; padding:3px 6px; }
 .proto .hint { color:#cbd; font-size:12px; }
+.proto .hint-inline { color:#cbd; font-size:12px; }
 
 /* ── The game screen: 1440 × 900 units, shrunk only when the page is narrower ── */
 .viewport { position:relative; overflow:hidden; }

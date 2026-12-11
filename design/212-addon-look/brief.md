@@ -27,6 +27,9 @@ Settings section. It is the style authority for designs B, C and D (#213, #214, 
 | #244 (through #228) | The Settings section: site connection, raid sync, this add-on | The Loot and Group sections' content |
 
 ## Boundaries and visual authority
+- **No PRODUCT.md:** the add-on repo has none. Product authority is the repo's
+  `AGENTS.md` (what the add-on does, the game's limits), the plan #206 and its round-1
+  decisions, and this design issue, #212.
 - Site design language: `/git/bureaucracy-forever/DESIGN.md` and `app/tokens.css`, read
   at site commit `ac394c2`. DESIGN.md in this folder maps each token to what the game
   draws; the site wins on the look, DESIGN.md's Limits win on what the game can draw.
@@ -115,3 +118,9 @@ For Robert in step 6, each its own question:
    left, this run and the loot master at its foot). Recommendation: B.
 2. Settings layout: A, one scrolling page of three cards; or B, each card its own page
    under Settings. Recommendation: A's one page.
+
+The prototypes pair these (A: header and one page; B: rail and own pages). If Robert's
+picks come from different versions, they are combined into one version in `versions/`
+before approval (design-feature, step 6). A header with Settings sub-pages would need a
+sub-navigation that neither version has, so that pairing is a new design point to ask
+about, not a mechanical combination.
