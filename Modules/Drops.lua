@@ -2,7 +2,8 @@
 -- logout (#221; plan #206, Q4). The loot master takes every drop at the kill and awards it later,
 -- so taking an item is not awarding it. Saved as BureaucracyForeverDB.drops = { next, items }:
 -- items[id] = { id, n (its number), raid, boss, item, link, corpse, index, seen, taken, delivered,
--- state, copy (the bag copy's id), bag, slot, before (the copies' ids in the bags when taken), key
+-- state, copy (the bag copy's id), bag, slot, before (the copies' ids in the bags when taken, nil
+-- if the bags couldn't be read), key
 -- and char (its award), practice, why (unresolved) }.
 -- The key is made on the first record, so saved data from before loads as it was.
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
@@ -24,8 +25,6 @@ local CORPSE, TAKEN, HELD, OWED, DELIVERED, UNRESOLVED =
 
 -- Seconds after the last bag change before the bags are checked, so a burst of changes is one check.
 Drops.checkWait = 0.5
--- Delivered drops older than this are dropped from the saved data at login.
-local KEEP = 30 * 24 * 3600
 
 -- The saved data; with create false, an empty stand-in that is never saved.
 local function store(create)
@@ -111,11 +110,11 @@ local function recheck(drop, bags, count)
 end
 
 -- Taken drops find their copies. A batch is the drops of one item taken from one corpse with the
--- same bags before (one Take all): interchangeable, so they take the new copies in order. Batches
--- go latest first, so a later take's copies, which an earlier take sees as new too, are claimed
--- first. More new copies than drops, or a new copy with no id or a shared id, is unresolved: the
--- add-on can't tell which copy is the drop's (ASSUMPTION 1's fallback). Fewer: the rest wait, or on
--- the check at login are unresolved.
+-- same bags before (one Take all): interchangeable, so they take the copies new to them in order.
+-- The add-on can't tell which copy is the drop's (ASSUMPTION 1's fallback), so the batch is
+-- unresolved, when a new copy has no id or a shared id, when another batch could own a new copy
+-- too, when there are more new copies than drops, or when the bags couldn't be read at the take and
+-- a copy of the item turns up. Fewer: the rest wait, or on the check at login are unresolved.
 local function match(bags, count, full)
   local claimed = {}
   for _, drop in pairs(store(false).items) do
@@ -123,48 +122,43 @@ local function match(bags, count, full)
   end
   local batches, order = {}, {}
   for _, drop in ipairs(sorted(function(d) return d.state == TAKEN end)) do
-    local sig = table.concat({ drop.item, tostring(drop.corpse), table.concat(drop.before or {}, ",") }, ";")
+    local seen = drop.before and table.concat(drop.before, ",") or "unread"
+    local sig = table.concat({ drop.item, tostring(drop.corpse), seen }, ";")
     if not batches[sig] then
-      batches[sig] = { item = drop.item, before = {}, drops = {}, last = 0 }
+      batches[sig] = { item = drop.item, unread = drop.before == nil, before = {}, drops = {} }
       for _, guid in ipairs(drop.before or {}) do batches[sig].before[guid] = true end
       order[#order + 1] = batches[sig]
     end
-    local batch = batches[sig]
-    batch.drops[#batch.drops + 1] = drop
-    batch.last = math.max(batch.last, drop.n)
+    table.insert(batches[sig].drops, drop)
   end
-  table.sort(order, function(a, b) return a.last > b.last end)
+  local owners = {} -- how many batches each new copy is new to
   for _, batch in ipairs(order) do
-    local new, unclear = {}, false
+    batch.new = {}
     for _, c in ipairs(bags) do
       if c.item == batch.item and not (c.guid and (batch.before[c.guid] or claimed[c.guid])) then
-        new[#new + 1] = c
-        if not c.guid or count[c.guid] > 1 then unclear = true end
-      end
-    end
-    if unclear or #new > #batch.drops then
-      for _, drop in ipairs(batch.drops) do
-        unresolve(drop, unclear and "copies share an id or have none" or "more copies than drops")
-      end
-    else
-      for i, drop in ipairs(batch.drops) do
-        if new[i] then
-          place(drop, new[i])
-          claimed[drop.copy] = true
-          drop.state, drop.before = HELD, nil
-        elseif full then
-          unresolve(drop, "not in the bags")
-        end
+        batch.new[#batch.new + 1] = c
+        if not c.guid or count[c.guid] > 1 then batch.why = "copies share an id or have none" end
+        if c.guid then owners[c.guid] = (owners[c.guid] or 0) + 1 end
       end
     end
   end
-end
-
--- Drops delivered more than KEEP ago.
-local function prune()
-  local items, cutoff = store(false).items, time() - KEEP
-  for id, drop in pairs(items) do
-    if drop.state == DELIVERED and (drop.delivered or drop.seen) < cutoff then items[id] = nil end
+  for _, batch in ipairs(order) do
+    local new = batch.new
+    for _, c in ipairs(new) do
+      if c.guid and owners[c.guid] > 1 then batch.why = batch.why or "a copy another take could own" end
+    end
+    if #new > 0 and batch.unread then batch.why = batch.why or "bags unread when taken" end
+    if #new > #batch.drops then batch.why = batch.why or "more copies than drops" end
+    for i, drop in ipairs(batch.drops) do
+      if batch.why then
+        unresolve(drop, batch.why)
+      elseif new[i] then
+        place(drop, new[i])
+        drop.state, drop.before = HELD, nil
+      elseif full then
+        unresolve(drop, "not in the bags")
+      end
+    end
   end
 end
 
@@ -181,7 +175,6 @@ function Drops.Check(full)
     recheck(drop, bags, count)
   end
   match(bags, count, full)
-  if full then prune() end
   return true
 end
 
@@ -245,16 +238,22 @@ end
 local function get(id) return ns.db.drops and ns.db.drops.items[id] end
 
 -- The item left the corpse for the loot master's bags. The copies of it already in the bags are
--- noted, so the check tells the new one apart.
+-- noted, so the check tells the new one apart; with the bags unread, none are (before stays nil).
 function Drops.Take(id)
   local drop = get(id)
   if not drop then return nil, "unknown" end
   if drop.state ~= CORPSE then return true, "already" end
-  drop.state, drop.taken, drop.before = TAKEN, time(), {}
-  for _, c in ipairs(readBags() or {}) do
-    if c.item == drop.item and c.guid then drop.before[#drop.before + 1] = c.guid end
+  -- Earlier takes first claim the copies that have arrived since, so this take's own is told apart.
+  Drops.Check(false)
+  drop.state, drop.taken = TAKEN, time()
+  local bags = readBags()
+  if bags then
+    drop.before = {}
+    for _, c in ipairs(bags) do
+      if c.item == drop.item and c.guid then drop.before[#drop.before + 1] = c.guid end
+    end
+    table.sort(drop.before)
   end
-  table.sort(drop.before)
   return true
 end
 
@@ -292,13 +291,15 @@ function Drops.Award(id, key, char)
   return true
 end
 
--- The award with this key was undone: the drop is held again, owed to no one.
+-- The award with this key was undone: the drop is held again, owed to no one (an unresolved one
+-- stays unresolved, awarded to no one).
 function Drops.Unaward(id, key)
   local drop = get(id)
   if not drop then return nil, "unknown" end
-  if drop.state == HELD and drop.key == nil then return true, "already" end
-  if drop.state ~= OWED or drop.key ~= key then return nil, "refused" end
-  drop.state, drop.key, drop.char = HELD, nil, nil
+  if (drop.state == HELD or drop.state == UNRESOLVED) and drop.key == nil then return true, "already" end
+  if (drop.state ~= OWED and drop.state ~= UNRESOLVED) or drop.key ~= key then return nil, "refused" end
+  if drop.state == OWED then drop.state = HELD end
+  drop.key, drop.char = nil, nil
   return true
 end
 
