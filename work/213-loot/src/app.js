@@ -28,6 +28,9 @@
   var NAMES20 = Object.keys(P).slice(0, 20), NAMES40 = Object.keys(P);
   var NO_ADDON = { "Garrow Pike": 1, "Edric Stone": 1, "Yara Dunmore": 1, "Osric Lark": 1, "Jory Halloway": 1, "Nell Cartwright": 1 };
   var ME = "Ashla Brightwater";
+  // Items won tonight, from the sample Awards (one each).
+  var WON = { "Odalys Fenwick": 1, "Sefa Oakhollow": 1, "Doran Fairweather": 1, "Tessaly Quill": 1, "Wilhelminaar Thistlewoode": 1, "Ivo Marchbank": 1, "Hollis Grey": 1 };
+  function won(n) { return WON[n] || 0; }
   var COUNCIL = ["Ashla Brightwater", "Corwin Ashdown", "Maelis Thornbury", "Doran Fairweather"];
 
   // Tonight: Hyjal Summit (20). Boss names are sample names, not checked for WoW Forever.
@@ -294,7 +297,7 @@
     h += '<table class="mini"><thead><tr><th>Player</th><th>Reserve</th><th class="r">Roll</th><th class="r">Won tonight</th></tr></thead><tbody>' +
       rows.map(function (x, i) {
         var top = x[1] === 87;
-        return "<tr" + (top ? ' class="top"' : x[1] == null ? ' class="wait"' : "") + "><td>" + cicon(x[0]) + who(x[0]) + "</td><td>" + pill("sr", "SR") + '</td><td class="r">' + (x[1] == null ? "Not rolled yet" : x[1]) + '</td><td class="r">' + (x[0] === "Tessaly Quill" ? 1 : 0) + "</td></tr>";
+        return "<tr" + (top ? ' class="top"' : x[1] == null ? ' class="wait"' : "") + "><td>" + cicon(x[0]) + who(x[0]) + "</td><td>" + pill("sr", "SR") + '</td><td class="r">' + (x[1] == null ? "Not rolled yet" : x[1]) + '</td><td class="r">' + won(x[0]) + "</td></tr>";
       }).join("") + "</tbody></table>";
     h += '<div class="ia"><span class="small">' + (r === "called" ? "Rolls show as they arrive. You can award before everyone has rolled." : r === "tie" ? "Re-roll posts a new call for the two tied players only." : "Award goes to the highest roll. Pick another name in the table to award them instead.") + "</span>" +
       btn("quiet", "Call again", { sm: true }) + btn("quiet", "Stop", { sm: true }) + "</div></div>";
@@ -304,15 +307,15 @@
     if (!(S.council && d.id === "cloak")) return "";
     var narrow = V === "b"; // B's detail pane is narrower: what they wear now moves under the name
     var rows = [
-      ["Wilhelminaar Thistlewoode", "Shroud of Dusk", 0, "HR", ["Ashla (you)", "Corwin"]],
+      ["Wilhelminaar Thistlewoode", "Shroud of Dusk", 1, "HR", ["Ashla (you)", "Corwin"]],
       ["Ivo Marchbank", "Tattered Cape", 1, "HR", ["Maelis"]],
-      ["Tessaly Quill", "Cloak of the Magi", 2, "–", []]
+      ["Tessaly Quill", "Cloak of the Magi", 1, "–", []]
     ];
-    var h = '<div class="inset"><div class="ih"><b>Loot council</b> · sent at 21:55 · 3 want it, 9 passed, 8 haven\'t answered (3 without the add-on) · votes: 3 of 4</div>' +
-      '<table class="mini"><thead><tr><th>Wants it</th>' + (narrow ? "" : '<th>Wears now</th><th class="r">Won tonight</th>') + '<th>Reserve</th><th>Votes</th><th></th></tr></thead><tbody>' +
+    var h = '<div class="inset"><div class="ih"><b>Loot council</b><span>sent at 21:55 · 3 want it, 9 passed, 8 haven\'t answered (3 without the add-on) · votes: 3 of 4</span></div>' +
+      '<table class="mini"><thead><tr><th>Wants it</th>' + (narrow ? "" : '<th>Wears now</th><th class="r">Won tonight</th>') + (narrow ? "" : '<th>Reserve</th>') + '<th>Votes</th><th></th></tr></thead><tbody>' +
       rows.map(function (x, i) {
-        return "<tr" + (i === 0 ? ' class="top"' : "") + "><td>" + cicon(x[0]) + who(x[0]) + (narrow ? '<div class="wear" style="margin-left:20px">Wears ' + x[1] + " · won " + x[2] + " tonight</div></td><td>" : '</td><td><span class="wear">' + x[1] + '</span></td><td class="r">' + x[2] + "</td><td>") + (x[3] === "HR" ? pill("hr", "HR") : '<span class="small">None</span>') +
-          '</td><td><span class="num" style="color:var(--fg);font-weight:600;margin-right:6px">' + x[4].length + '</span><span class="votes">' + x[4].map(function (v) { return '<span class="vote' + (/you/.test(v) ? " me" : "") + '">' + v + "</span>"; }).join("") + "</span></td><td>" +
+        return "<tr" + (i === 0 ? ' class="top"' : "") + "><td>" + cicon(x[0]) + who(x[0]) + (narrow ? (x[3] === "HR" ? " " + pill("hr", "HR") : "") + '<div class="wear" style="margin-left:20px">Wears ' + x[1] + " · won " + x[2] + " tonight</div></td><td>" : '</td><td><span class="wear">' + x[1] + '</span></td><td class="r">' + x[2] + "</td><td>" + (x[3] === "HR" ? pill("hr", "HR") : '<span class="small">None</span>') + "</td><td>") +
+          '<span class="num" style="color:var(--fg);font-weight:600;margin-right:6px">' + x[4].length + '</span><span class="votes">' + x[4].map(function (v) { return '<span class="vote' + (/you/.test(v) ? " me" : "") + '">' + v + "</span>"; }).join("") + "</span></td><td>" +
           (i === 0 ? '<span class="small">Your vote</span>' : btn("quiet", "Vote", { sm: true })) + "</td></tr>";
       }).join("") + "</tbody></table>" +
       '<div class="ia"><span class="small">Doran hasn\'t voted. Votes are open to the council. You award: usually the most votes, and a tie is your call.</span>' + btn("quiet", "Add someone by hand", { sm: true }) + btn("quiet", "Take it back", { sm: true }) + "</div></div>";
@@ -392,7 +395,7 @@
       '<div class="tlcol">' + tl(o) + '<div class="small">' + (o.st ? "" : "left") + "</div></div>" + '<div class="acts">' + owedActs(o) + "</div></div></div>";
   }
   function tradeHint() {
-    return '<p class="small" style="margin:0 0 10px">Open a trade with the winner (right-click their portrait, Trade): the add-on puts their items in, and you both click Accept. Reminders come at 30 and 10 minutes left.</p>';
+    return '<p class="small" style="margin:0 0 10px">Open a trade with the winner (right-click their portrait, Trade): the add-on puts their items in, and you both click Trade. Reminders come at 30 and 10 minutes left.</p>';
   }
   function owedRows() {
     var list = owed(S.all);
@@ -429,7 +432,7 @@
     var h = "";
     Object.keys(rows).forEach(function (b) {
       h += '<div class="boss"><div class="boss-head"><span class="bn">' + b + '</span><span class="bm">' + rows[b].length + " awards</span></div>" +
-        '<div class="tbl-wrap"><table class="tbl" style="table-layout:fixed"><colgroup><col style="width:58px"><col><col style="width:180px"><col style="width:120px"><col style="width:48px"><col style="width:136px"><col style="width:96px"></colgroup><thead><tr><th>Time</th><th>Item</th><th>Winner</th><th>How</th><th class="r">Roll</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<div class="tbl-wrap"><table class="tbl" style="table-layout:fixed"><colgroup><col style="width:56px"><col><col style="width:196px"><col style="width:128px"><col style="width:44px"><col style="width:132px"><col style="width:104px"></colgroup><thead><tr><th>Time</th><th>Item</th><th>Winner</th><th>How</th><th class="r">Roll</th><th>Status</th><th></th></tr></thead><tbody>' +
         rows[b].map(function (r) {
           var winner = r[6] === "winner" ? '<span class="small">Undone after it left the corpse</span>' : r[6] === "answer" ? who(r[3]) + ' <span class="small">· loot menu</span>' : who(r[3]);
           return "<tr" + (r[6] === "notconf" ? ' class="notconf"' : "") + '><td class="num">' + r[0] + "</td><td>" + item(r[1], r[2]) + "</td><td>" + winner + "</td><td>" + how(r[4]) + '</td><td class="r">' + (r[5] || "–") + "</td><td>" + status(r[6]) +
@@ -442,19 +445,20 @@
     return '<p class="small" style="margin:0 0 10px">Every award for ' + esc(run().raid) + " tonight, sent to the other officers and, through the helper, to the site.</p>" + h;
   }
   function reservesBody() {
-    var list = NAMES20.map(function (n, i) {
-      var hr = ["Band of Endless Night", "Rimeheart Pendant", "", "Nightmare Cloak", "", "", "Rimeheart Pendant", "Nightmare Cloak", "", "Gloves of the Dread Pact"][i % 10] || "";
-      var sr = [["Dreadlord's Seal"], [], ["Frostbound Signet", "Felbark Bracers"], ["Doomforged Gauntlets"], ["Doomforged Gauntlets", "Chillwind Mantle"], ["Doomforged Gauntlets"], [], [], ["Chillwind Mantle"], []][i % 10];
-      if (n === "Corwin Ashdown") sr = ["Dreadlord's Seal"];
-      return [n, hr, sr, i === 0 ? 1 : i === 8 ? 1 : 0];
-    });
+    // Matches Drops, To trade and Awards: who reserved what.
+    var HR = { "Ashla Brightwater": "Band of Endless Night", "Maelis Thornbury": "Rimeheart Pendant", "Brannoc Hale": "Rimeheart Pendant",
+      "Wilhelminaar Thistlewoode": "Nightmare Cloak", "Ivo Marchbank": "Nightmare Cloak", "Odalys Fenwick": "Frostbound Signet", "Hollis Grey": "Gloves of the Dread Pact" };
+    var SR = { "Corwin Ashdown": ["Dreadlord's Seal"], "Sefa Oakhollow": ["Chillwind Mantle", "Doomforged Gauntlets"],
+      "Tessaly Quill": ["Doomforged Gauntlets"], "Doran Fairweather": ["Doomforged Gauntlets"] };
+    var list = NAMES20.map(function (n) { return [n, HR[n] || "", SR[n] || [], won(n)]; });
     return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="small" style="flex:1">' + esc(run().raid) + "'s reserves from the site, read at 19:42. Won items are marked.</span>" +
       '<span class="picker" style="min-width:160px">All players' + CARET + "</span></div>" +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Hard reserve</th><th>Soft reserves</th><th class="r">Won tonight</th></tr></thead><tbody>' +
       list.map(function (r) {
-        var won = r[0] === "Odalys Fenwick" ? "Frostbound Signet" : r[0] === "Sefa Oakhollow" ? "Chillwind Mantle" : "";
-        return "<tr><td>" + cicon(r[0]) + who(r[0]) + "</td><td>" + (r[1] ? pill("hr", "HR") + " " + esc(r[1]) : '<span class="small">None</span>') + "</td><td>" +
-          (r[2].length ? r[2].map(function (s) { return pill("sr", "SR") + " " + (s === won ? '<span style="color:var(--fg-3)">' + esc(s) + " (won)</span>" : esc(s)); }).join(" &nbsp;") : '<span class="small">None</span>') +
+        var got = { "Odalys Fenwick": "Frostbound Signet", "Sefa Oakhollow": "Chillwind Mantle", "Hollis Grey": "Gloves of the Dread Pact" }[r[0]] || "";
+        var mark = function (s) { return s === got ? '<span style="color:var(--fg-3)">' + esc(s) + " (won)</span>" : esc(s); };
+        return "<tr><td>" + cicon(r[0]) + who(r[0]) + "</td><td>" + (r[1] ? pill("hr", "HR") + " " + mark(r[1]) : '<span class="small">None</span>') + "</td><td>" +
+          (r[2].length ? r[2].map(function (s) { return pill("sr", "SR") + " " + mark(s); }).join(" &nbsp;") : '<span class="small">None</span>') +
           '</td><td class="r">' + r[3] + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
@@ -469,13 +473,13 @@
   function pillShort(d) {
     if (rollState(d)) return pill(S.roll === "tie" || S.roll === "hidden" ? "warn" : "neutral", S.roll === "called" ? "Rolling" : S.roll === "tie" ? "Tie" : S.roll === "hidden" ? "Hidden" : "Rolled", true);
     if (S.council && d.id === "cloak") return pill("council", "Council");
-    if (S.elig && d.id === "seal") return pill("warn", "Check", true);
+    if (S.elig && d.boss === "an") return pill("warn", "Check", true);
     if (S.unresolved && d.id === "pend1") return pill("warn", "Which copy?", true);
     return "";
   }
   function detail(d) {
     var a = liveAnswer(d), b = BOSSES[d.boss];
-    var who2 = d.who.length && !S.noSnap ? d.who.map(function (n) { return '<div style="display:flex;align-items:center;gap:8px;height:24px">' + cicon(n) + who(n) + '<span class="small">' + (d.kind.indexOf("hr") === 0 ? "Hard reserve" : "Soft reserve") + " · won " + (n === "Tessaly Quill" ? 1 : 0) + " tonight</span></div>"; }).join("") : '<p class="small">Nobody reserved it.</p>';
+    var who2 = d.who.length && !S.noSnap ? d.who.map(function (n) { return '<div style="display:flex;align-items:center;gap:8px;height:24px">' + cicon(n) + who(n) + '<span class="small">' + (d.kind.indexOf("hr") === 0 ? "Hard reserve" : "Soft reserve") + " · won " + won(n) + " tonight</span></div>"; }).join("") : '<p class="small">Nobody reserved it.</p>';
     return '<div class="detail"><div class="dh">' + item(d.name, d.q) + pills(d) + '</div><div class="dmeta">' + esc(b.name) + " · killed " + b.killed + (d.copy ? " · " + d.copy : "") + " · in your bags</div>" +
       '<p class="dans">' + a.text + '</p><div class="dacts" style="position:relative">' + actions(d, true) + "</div>" +
       (insets(d) || '<hr><div class="field-label" style="color:var(--fg-3)">Reserved by</div>' + who2) + "</div>";
@@ -504,9 +508,10 @@
   function versionC() {
     var list = dropList(), h = "";
     var ol = owed(S.all);
-    h += '<div class="part"><div class="part-head"><span class="pt">To trade</span><span class="pm">' + ol.length + " owed · most urgent first</span></div>" + owedRows() + "</div>";
+    // Nothing owed: To trade is left out, and To award leads.
+    if (ol.length) h += '<div class="part"><div class="part-head"><span class="pt">To trade</span><span class="pm">' + ol.length + " owed · most urgent first</span></div>" + owedRows() + "</div>";
     h += '<div class="part" id="p-award"><div class="part-head"><span class="pt">To award</span><span class="pm">' + (typeof list === "string" ? 0 : list.length) + " waiting</span></div>" + takeNotes() + dropsRows() + "</div>";
-    h += '<div class="part"><div class="folded" data-tab="awards"><span>Done tonight: 8 awards, 3 handed over</span><span class="small">See Awards</span></div></div>';
+    if (!S.none) h += '<div class="part"><div class="folded" data-tab="awards"><span>Done tonight: 8 awards, 3 handed over</span><span class="small">See Awards</span></div></div>';
     return h;
   }
 
@@ -659,7 +664,7 @@
       btn("secondary", "Later", { act: "notice-close" }) + btn("primary", "Record and announce", { act: "notice-close" }), true);
   }
   function handoverNotice() {
-    return noticeBox("You're now the loot master", '<p class="lead">Corwin Ashdown\'s 9 awards for Hyjal Summit are loaded as history. Your add-on now hands out and records awards, and other officers\' add-ons follow you. Items Corwin still holds stay on his To trade list.</p>',
+    return noticeBox("You're now the loot master", '<p class="lead">Corwin Ashdown\'s 9 awards for Hyjal Summit are loaded as history. Your add-on now hands out and records awards, and other officers\' add-ons follow you. Items Corwin still holds stay on their To trade list.</p>',
       btn("secondary", "OK", { act: "notice-close" }) + btn("primary", "Open Loot", { act: "notice-close" }));
   }
   function goneNotice() {
