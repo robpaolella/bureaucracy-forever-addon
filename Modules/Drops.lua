@@ -123,7 +123,8 @@ local function seconds(text)
   local total, found = 0, false
   for n, unit in text:gmatch("(%d+)%s*(%a+)") do
     local per = UNITS[unit:lower()]
-    if per then total, found = total + tonumber(n) * per, true end
+    if not per then return nil end
+    total, found = total + tonumber(n) * per, true
   end
   return found and total or nil
 end

@@ -460,6 +460,9 @@ describe("Drops", function()
         return { D.ReadTradeTime(0, 1) }
       end
       assert.same({ "tradeable", 3 * 3600 + 58 * 60 }, read("3 |4hour:hrs; 58 min"))
+      wow.setBag(0, 1, copy(1, "g1", {
+        trade = TRADE:gsub("%%s%.$", "") .. "3 |4hour:hrs; 58 min (including time offline)." }))
+      assert.same({ "tradeable", 3 * 3600 + 58 * 60 }, { D.ReadTradeTime(0, 1) })
       assert.same({ "tradeable", 3600 }, read("1 |4hour:hrs;"))
       assert.same({ "tradeable", 3600 + 58 * 60 }, read("1 |4hour:hrs; 58 |4min:mins;"))
       assert.same({ "tradeable", 58 * 60 }, read("58 |4min:mins;"))
@@ -470,7 +473,7 @@ describe("Drops", function()
     end)
 
     it("reads a malformed plural code as missing, never a wrong time", function()
-      for _, time in ipairs({ "3 |4hour 58 min", "3 |4hour:hrs 58 min", "3 |4hour;hrs; 58 min" }) do
+      for _, time in ipairs({ "3 |4hour 58 min", "3 |4hour:hrs 58 min", "3 |4hour;hrs; 58 min", "3 |4fortnight:fortnights; 58 min" }) do
         wow.setBag(0, 1, copy(1, "g1", { trade = TRADE:format(time) }))
         assert.same({ "missing" }, { D.ReadTradeTime(0, 1) }, time)
       end
