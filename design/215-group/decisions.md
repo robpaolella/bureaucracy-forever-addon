@@ -30,7 +30,22 @@ for building.
 Filled at freeze.
 
 ## Independent critique
-Pending.
+Maker claude-bridge/claude-opus-5-5; reviewer openai/gpt-5.6-terra, thinking medium
+(`route.ts role checker`), 2026-12-11. Command:
+`node /git/maestro/scripts/read-only-run.ts "$PWD" review /git/maestro/skills/design-feature/reviewer-prompt.md "<design folder, evidence, maker>" -- --model openai/gpt-5.6-terra --thinking medium`.
+Evidence: 138 captures (3 versions × 23 states × default × 390/1440), all opened.
+
+First verdict **FIXES**:
+1. Caret, tick and state dot are drawn as SVG and CSS, not the images DESIGN.md requires.
+   Fixed by the reviewer's stated alternative: brief.md names them as browser stand-ins
+   for `Media/Icons/Caret.tga`, `Tick.tga` and `Media/Circle.tga`, as approved design A's
+   prototype does (same SVGs, `work/212-addon-look/src/app.js` lines 23–24).
+2. Greyed-out buttons stayed in the tab order. Fixed: `btn()` adds `tabindex="-1"` with
+   `aria-disabled`; checked in the rebuilt files (every greyed-out button in
+   `auto-party` skips Tab, all three versions).
+
+Fixes-only re-check: **PASS** (138/138 captures opened). Trade-offs it named, not
+defects: A one whole-section scroll; B two scroll positions; C denser.
 
 ## Comments and changes
 None yet.
