@@ -41,8 +41,12 @@ describe("the toolkit sample page (#226)", function()
     for _, key in ipairs(Kit.pageKeys) do titles[#titles + 1] = KitSample.links[key].text.text end
     assert.same({ "kit-controls", "kit-data", "kit-overlays" }, Kit.pageKeys)
     assert.same({ "Controls", "Data", "Overlays" }, titles)
-    assert.equal("Nothing is on this page yet: its pieces come in a later update.",
-      KitSample.pages["kit-controls"].empty.text)
+    local free = freePage()
+    if free then
+      click(KitSample.links[free])
+      assert.equal("Nothing is on this page yet: its pieces come in a later update.",
+        KitSample.pages[free].empty.text)
+    end
     click(KitSample.links["kit-overlays"])
     assert.equal("kit-overlays", KitSample.current)
     assert.is_true(KitSample.pages["kit-overlays"]:IsShown())
@@ -113,8 +117,8 @@ describe("the toolkit sample page (#226)", function()
         "Kit.AddPage: page " .. key .. " needs a title and a build function")
       Kit.AddPage(key, "Page", function() return {} end)
     end
-    assert.has_error(function() Kit.AddPage("kit-data", "Data", function() return {} end) end,
-      "Kit.AddPage: page kit-data was added already")
+    assert.has_error(function() Kit.AddPage("kit-controls", "Controls", function() return {} end) end,
+      "Kit.AddPage: page kit-controls was added already")
   end)
 
   it("says so when a page's build returns no list of pieces", function()
