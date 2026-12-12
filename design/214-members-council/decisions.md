@@ -68,6 +68,8 @@ Not chosen yet.
      frames get no keyboard focus in the game. Fixed in brief.md: in the game the buttons
      are clicks, Esc closes the top layer and typing /roll counts as Roll; Tab and Enter are
      the prototype's own access for checking it.
+- **Re-check: PASS** on both (commit 609b625, same command as a fixes-only re-check,
+  2026-12-12); it reran the keyboard proof offline.
 - Before the critique, this session fixed on sight: `passed` now scrolls to the row that
   says so; `caught-up` and `council-removed` keep their note at the top in view;
   `catching-up` no longer says the same thing twice; version B's For you card shows for
