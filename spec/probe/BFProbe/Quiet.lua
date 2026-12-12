@@ -14,11 +14,13 @@ local Quiet = {}
 ns.Quiet = Quiet
 
 local WATCH_SECONDS = 15
+local LEAVE_HOLD = 5
 
 local seq = 0
 local window, windowButton
 local filtered, filters = 0, {}
 local chan
+local leaving -- the channel just left: its notices stay hidden a little longer
 local seen = {}
 
 local function log(event, detail)
@@ -157,10 +159,11 @@ local function whisperFilter(_, event, text, sender)
 end
 
 local function channelNoticeFilter(_, event, ...)
-  if not chan then return false end
+  if not (chan or leaving) then return false end
   for i = 1, select("#", ...) do
     local value = select(i, ...)
-    if type(value) == "string" and not isSecret(value) and value:find(chan.name, 1, true) then
+    if type(value) == "string" and not isSecret(value)
+        and ((chan and value:find(chan.name, 1, true)) or (leaving and value:find(leaving.name, 1, true))) then
       filtered = filtered + 1
       logEvent("FILTER " .. tostring(event), nil, "hid a channel notice: " .. show((...)))
       return true
@@ -181,10 +184,14 @@ end
 
 local function removeFilters()
   for event, fn in pairs(filters) do
-    local path, ok, err = firstPath({ "ChatFrameUtil.RemoveMessageEventFilter", "ChatFrame_RemoveMessageEventFilter" }, event, fn)
-    log("QUIET_FILTER", ("remove filter for %s: %s %s"):format(event, path,
-      ok and "ran" or (err == "missing" and "is missing" or "raised: " .. show(err))))
-    filters[event] = nil
+    -- The channel notice filters stay while a channel is joined or was just left.
+    if not ((chan or leaving) and event:find("CHANNEL_NOTICE", 1, true)) then
+      local path, ok, err = firstPath({ "ChatFrameUtil.RemoveMessageEventFilter",
+        "ChatFrame_RemoveMessageEventFilter" }, event, fn)
+      log("QUIET_FILTER", ("remove filter for %s: %s %s"):format(event, path,
+        ok and "ran" or (err == "missing" and "is missing" or "raised: " .. show(err))))
+      filters[event] = nil
+    end
   end
 end
 
@@ -278,8 +285,15 @@ local function leaveChannel(why)
   local ok, err = callPath("LeaveChannelByName", chan.name)
   log("QUIET_CHANNEL", ("%s; %s; LeaveChannelByName(%s) %s; still in it: %s"):format(clock(), why, chan.name,
     ok and "ran" or (err == "missing" and "is missing" or "raised: " .. show(err)), show(channelId(chan.name) ~= nil)))
-  chan = nil
-  removeFilters()
+  -- The game may deliver the leave notice after the call returns: keep hiding it for 5 seconds.
+  local left = chan
+  leaving, chan = left, nil
+  after(LEAVE_HOLD, function()
+    if leaving == left then leaving = nil end
+    log("QUIET_CHANNEL", ("%s; %s s after leaving %s: its notice filters are released"):format(clock(), LEAVE_HOLD,
+      left.name))
+    removeFilters()
+  end)
 end
 
 local function channelJoin(how)
@@ -500,7 +514,8 @@ local function chatHandler(event)
   return function(text, sender, _, channelName)
     local question = markerQuestion(text)
     if event:find("CHANNEL_NOTICE", 1, true) then
-      if chan and (show(channelName)):find(chan.name, 1, true) then
+      local current = chan or leaving
+      if current and (show(channelName)):find(current.name, 1, true) then
         logEvent(event, nil, ("notice %s; sender %s; channel %s"):format(show(text), show(sender), show(channelName)))
       end
       return
