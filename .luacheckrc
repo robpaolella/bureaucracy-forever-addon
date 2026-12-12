@@ -12,7 +12,7 @@ read_globals = {
   "GetLootSlotInfo", "GetLootSlotLink", "GetLootSourceInfo", "GetLootThreshold",
   "GetMasterLootCandidate", "GetNumLootItems", "GiveMasterLoot", "LoggingChat",
   "SendChatMessage", "UnitIsUnit", "UnitName", "GetUnitName", "UnitFullName", "strtrim", "date", "time", "GetTime",
-  "UIParent", "Minimap", "GameTooltip", "UISpecialFrames", "GetCursorPosition", "GetInstanceInfo",
+  "UIParent", "Minimap", "GameTooltip", "UISpecialFrames", "UIMenus", "GetCursorPosition", "GetInstanceInfo",
   "GetItemInfo", "IsInRaid", "IsInGroup", "IsInGuild", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsConnected", "ItemRefTooltip",
   "TooltipDataProcessor", "UnitIsGroupLeader", "UnitIsGroupAssistant", "issecretvalue", "Enum", "C_PartyInfo", "C_RestrictedActions",
   "IsShiftKeyDown", "C_Container", "ItemLocation", "NUM_BAG_SLOTS",

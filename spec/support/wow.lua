@@ -48,7 +48,7 @@ end
 local frameMethods = {}
 local frameMeta = { __index = frameMethods }
 for _, name in ipairs({
-  "SetFrameStrata", "SetMovable", "EnableMouse", "SetClampedToScreen", "RegisterForDrag",
+  "SetMovable", "EnableMouse", "SetClampedToScreen", "RegisterForDrag",
   "RegisterForClicks", "SetAllPoints",
   "EnableMouseWheel", "SetMultiLine", "SetAutoFocus", "SetTextInsets",
   -- The toolkit's (#226, design/212-addon-look/DESIGN.md) that tests don't read.
@@ -120,6 +120,7 @@ function frameMethods.SetHeight(self, h) resized(self, self.width, h) end
 function frameMethods.GetWidth(self) return self.width or 0 end
 function frameMethods.GetHeight(self) return self.height or 0 end
 function frameMethods.GetEffectiveScale() return 1 end
+function frameMethods.SetFrameStrata(self, strata) self.strata = strata end
 function frameMethods.GetFrameLevel(self) return self.level or 1 end
 function frameMethods.SetFrameLevel(self, level) self.level = level end
 function frameMethods.ClearAllPoints(self) self.points = {} end
@@ -256,6 +257,7 @@ local function installGlobals(metadata)
   _G.Minimap = newFrame("Frame", "Minimap")
   _G.Minimap.width, _G.Minimap.center = 140, { 1300, 800 }
   _G.UISpecialFrames = {}
+  _G.UIMenus = {}
   _G.GetCursorPosition = function() return wow.state.cursor[1], wow.state.cursor[2] end
   -- The tooltip records the lines the add-on gave it, and whether it is showing.
   _G.GameTooltip = newFrame("GameTooltip", "GameTooltip")
@@ -596,6 +598,22 @@ function wow.slash(input)
     end
   end
   error("no slash command " .. command)
+end
+
+-- The Esc key, as the game's own handles it: it hides the open frames named in UIMenus and stops
+-- there; with none open, it hides the open frames named in UISpecialFrames.
+function wow.escape()
+  for _, list in ipairs({ _G.UIMenus, _G.UISpecialFrames }) do
+    local closed = false
+    for _, name in ipairs(list) do
+      local frame = _G[name]
+      if frame and frame:IsShown() then
+        frame:Hide()
+        closed = true
+      end
+    end
+    if closed then return end
+  end
 end
 
 -- Moves time forward, running the timers that fall due (never in a hardware event).
