@@ -1,0 +1,1044 @@
+{
+  "images": [
+    {
+      "image": "approved-drops-default-390.png",
+      "version": "approved",
+      "state": "drops",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-drops-default-1440.png",
+      "version": "approved",
+      "state": "drops",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-take-all-corpse-default-390.png",
+      "version": "approved",
+      "state": "take-all-corpse",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-take-all-corpse-default-1440.png",
+      "version": "approved",
+      "state": "take-all-corpse",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-take-all-done-default-390.png",
+      "version": "approved",
+      "state": "take-all-done",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-take-all-done-default-1440.png",
+      "version": "approved",
+      "state": "take-all-done",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-take-all-failed-default-390.png",
+      "version": "approved",
+      "state": "take-all-failed",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-take-all-failed-default-1440.png",
+      "version": "approved",
+      "state": "take-all-failed",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-loot-by-hand-default-390.png",
+      "version": "approved",
+      "state": "loot-by-hand",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-loot-by-hand-default-1440.png",
+      "version": "approved",
+      "state": "loot-by-hand",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-roll-called-default-390.png",
+      "version": "approved",
+      "state": "roll-called",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-roll-called-default-1440.png",
+      "version": "approved",
+      "state": "roll-called",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-roll-done-default-390.png",
+      "version": "approved",
+      "state": "roll-done",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-roll-done-default-1440.png",
+      "version": "approved",
+      "state": "roll-done",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-roll-tie-default-390.png",
+      "version": "approved",
+      "state": "roll-tie",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-roll-tie-default-1440.png",
+      "version": "approved",
+      "state": "roll-tie",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-roll-hidden-default-390.png",
+      "version": "approved",
+      "state": "roll-hidden",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-roll-hidden-default-1440.png",
+      "version": "approved",
+      "state": "roll-hidden",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-default-390.png",
+      "version": "approved",
+      "state": "council",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-default-1440.png",
+      "version": "approved",
+      "state": "council",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-more-menu-default-390.png",
+      "version": "approved",
+      "state": "more-menu",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-more-menu-default-1440.png",
+      "version": "approved",
+      "state": "more-menu",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-award-menu-default-390.png",
+      "version": "approved",
+      "state": "award-menu",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-award-menu-default-1440.png",
+      "version": "approved",
+      "state": "award-menu",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-eligibility-unknown-default-390.png",
+      "version": "approved",
+      "state": "eligibility-unknown",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-eligibility-unknown-default-1440.png",
+      "version": "approved",
+      "state": "eligibility-unknown",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-unresolved-default-390.png",
+      "version": "approved",
+      "state": "unresolved",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-unresolved-default-1440.png",
+      "version": "approved",
+      "state": "unresolved",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-boss-fight-default-390.png",
+      "version": "approved",
+      "state": "boss-fight",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-boss-fight-default-1440.png",
+      "version": "approved",
+      "state": "boss-fight",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-practice-default-390.png",
+      "version": "approved",
+      "state": "practice",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-practice-default-1440.png",
+      "version": "approved",
+      "state": "practice",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-no-snapshot-default-390.png",
+      "version": "approved",
+      "state": "no-snapshot",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-no-snapshot-default-1440.png",
+      "version": "approved",
+      "state": "no-snapshot",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-officer-view-default-390.png",
+      "version": "approved",
+      "state": "officer-view",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-officer-view-default-1440.png",
+      "version": "approved",
+      "state": "officer-view",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-lm-not-officer-default-390.png",
+      "version": "approved",
+      "state": "lm-not-officer",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-lm-not-officer-default-1440.png",
+      "version": "approved",
+      "state": "lm-not-officer",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-crowded-default-390.png",
+      "version": "approved",
+      "state": "crowded",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-crowded-default-1440.png",
+      "version": "approved",
+      "state": "crowded",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-empty-default-390.png",
+      "version": "approved",
+      "state": "empty",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-empty-default-1440.png",
+      "version": "approved",
+      "state": "empty",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-to-trade-default-390.png",
+      "version": "approved",
+      "state": "to-trade",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-to-trade-default-1440.png",
+      "version": "approved",
+      "state": "to-trade",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-to-trade-menu-default-390.png",
+      "version": "approved",
+      "state": "to-trade-menu",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-to-trade-menu-default-1440.png",
+      "version": "approved",
+      "state": "to-trade-menu",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-trade-placed-default-390.png",
+      "version": "approved",
+      "state": "trade-placed",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-trade-placed-default-1440.png",
+      "version": "approved",
+      "state": "trade-placed",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-trade-by-hand-default-390.png",
+      "version": "approved",
+      "state": "trade-by-hand",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-trade-by-hand-default-1440.png",
+      "version": "approved",
+      "state": "trade-by-hand",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-trade-wrong-default-390.png",
+      "version": "approved",
+      "state": "trade-wrong",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-trade-wrong-default-1440.png",
+      "version": "approved",
+      "state": "trade-wrong",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reminder-default-390.png",
+      "version": "approved",
+      "state": "reminder",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reminder-default-1440.png",
+      "version": "approved",
+      "state": "reminder",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-minimap-count-default-390.png",
+      "version": "approved",
+      "state": "minimap-count",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-minimap-count-default-1440.png",
+      "version": "approved",
+      "state": "minimap-count",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-awards-default-390.png",
+      "version": "approved",
+      "state": "awards",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-awards-default-1440.png",
+      "version": "approved",
+      "state": "awards",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reserves-default-390.png",
+      "version": "approved",
+      "state": "reserves",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reserves-default-1440.png",
+      "version": "approved",
+      "state": "reserves",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-start-question-default-390.png",
+      "version": "approved",
+      "state": "start-question",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-start-question-default-1440.png",
+      "version": "approved",
+      "state": "start-question",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-start-not-guild-default-390.png",
+      "version": "approved",
+      "state": "start-not-guild",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-start-not-guild-default-1440.png",
+      "version": "approved",
+      "state": "start-not-guild",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-change-default-390.png",
+      "version": "approved",
+      "state": "council-change",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-change-default-1440.png",
+      "version": "approved",
+      "state": "council-change",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-handout-question-default-390.png",
+      "version": "approved",
+      "state": "handout-question",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-handout-question-default-1440.png",
+      "version": "approved",
+      "state": "handout-question",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-notice-handover-default-390.png",
+      "version": "approved",
+      "state": "notice-handover",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-notice-handover-default-1440.png",
+      "version": "approved",
+      "state": "notice-handover",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-notice-gone-default-390.png",
+      "version": "approved",
+      "state": "notice-gone",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-notice-gone-default-1440.png",
+      "version": "approved",
+      "state": "notice-gone",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-loot-default-390.png",
+      "version": "approved",
+      "state": "settings-loot",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-loot-default-1440.png",
+      "version": "approved",
+      "state": "settings-loot",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-lock-default-390.png",
+      "version": "approved",
+      "state": "reload-lock",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-lock-default-1440.png",
+      "version": "approved",
+      "state": "reload-lock",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-lock-paste-default-390.png",
+      "version": "approved",
+      "state": "reload-lock-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-lock-paste-default-1440.png",
+      "version": "approved",
+      "state": "reload-lock-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-same-default-390.png",
+      "version": "approved",
+      "state": "reload-same",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-same-default-1440.png",
+      "version": "approved",
+      "state": "reload-same",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-other-raid-default-390.png",
+      "version": "approved",
+      "state": "reload-other-raid",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-other-raid-default-1440.png",
+      "version": "approved",
+      "state": "reload-other-raid",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-other-raid-paste-default-390.png",
+      "version": "approved",
+      "state": "reload-other-raid-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-other-raid-paste-default-1440.png",
+      "version": "approved",
+      "state": "reload-other-raid-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-combat-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-combat",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-combat-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-combat",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-takeall-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-takeall",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-takeall-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-takeall",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-roll-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-roll",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-roll-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-roll",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-trade-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-trade",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-trade-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-trade",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-type-default-390.png",
+      "version": "approved",
+      "state": "reload-type",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-type-default-1440.png",
+      "version": "approved",
+      "state": "reload-type",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-start-question-pasted-default-390.png",
+      "version": "approved",
+      "state": "start-question-pasted",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-start-question-pasted-default-1440.png",
+      "version": "approved",
+      "state": "start-question-pasted",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-default-390.png",
+      "version": "approved",
+      "state": "settings-connection",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-unsafe-default-390.png",
+      "version": "approved",
+      "state": "settings-connection-unsafe",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-unsafe-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection-unsafe",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-paste-default-390.png",
+      "version": "approved",
+      "state": "settings-connection-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-paste-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    }
+  ]
+}
