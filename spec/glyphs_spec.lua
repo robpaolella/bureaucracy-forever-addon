@@ -3,12 +3,15 @@
 -- anything else is a texture escape (frames) or plain ASCII (chat). Comments count too, so the scan
 -- never has to tell a comment from a string.
 local ALLOWED = { ["\194\183"] = "middle dot", ["\226\128\148"] = "em dash" }
--- The toolkit's files (Modules/Kit*.lua) draw only in the site's fonts, which also draw these
--- (BF Probe v7 part one; design/212-addon-look/DESIGN.md, Limits).
+-- The toolkit's files (Modules/Kit*.lua) and the screens built only from it (SITE_FILES) draw only in
+-- the site's fonts, which also draw these (BF Probe v7 part one; design/212-addon-look/DESIGN.md,
+-- Limits).
 local SITE_FONTS = {
   ["\195\151"] = "times", ["\226\128\166"] = "ellipsis", ["\226\128\147"] = "en dash",
   ["\194\171"] = "left guillemet", ["\194\187"] = "right guillemet", ["\226\128\162"] = "bullet",
 }
+
+local SITE_FILES = { ["Modules/Loot.lua"] = true }
 
 local function files()
   local list = { "Core.lua", "Inbox.lua" }
@@ -21,7 +24,7 @@ end
 -- The characters in a line of a file that may not be drawn there.
 local function bad(path, line)
   local found = {}
-  local kit = path:match("^Modules/Kit%w*%.lua$")
+  local kit = path:match("^Modules/Kit%w*%.lua$") or SITE_FILES[path]
   for char in line:gmatch("[\194-\244][\128-\191]*") do
     if not ALLOWED[char] and not (kit and SITE_FONTS[char]) then found[#found + 1] = char end
   end
