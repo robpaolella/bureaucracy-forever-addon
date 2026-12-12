@@ -50,6 +50,7 @@
       { id: "brace", name: "Felbark Bracers", q: "rare", kind: "open" }
     ];
     if (S.several) list.push({ id: "mantle", name: "Mantle of the Dreadlord", q: "epic", kind: "open" });
+    if (S.plate) list.push({ id: "plate", name: "Dreadforged Pauldrons", q: "epic", kind: "open" });
     return list;
   }
 
@@ -108,7 +109,8 @@
     "caught-up":        { role: "member", caught: true, roll: true, pop: "roll", top: true, label: "Joined late or /reload: caught up" },
     "update-notice":    { role: "member", closed: true, notice: "update", label: "Update notice (from the loot master's version)" },
     "empty":            { role: "member", none: true, label: "No loot yet tonight" },
-    "crowded":          { role: "member", crowded: true, label: "Onyxia's Lair, 40 players: the most content" }
+    "crowded":          { role: "member", crowded: true, label: "Onyxia's Lair, 40 players: the most content" },
+    "council-cant-use": { role: "member", plate: true, focus: "plate", label: "Member: a council item you can't use (not asked)" }
   };
   var S, stateName;
 
@@ -130,12 +132,12 @@
   }
   function banners() {
     var h = "";
-    if (S.fight) h += note("warn", '<span class="w">Boss fight.</span> Roll-offs and loot council requests reach you when it ends.');
-    if (S.removed) h += note("warn", '<span class="w">You\'re off the loot council.</span> ' + first(LM) + " took you off at 21:57. Your vote on Nightmare Cloak no longer counts.");
-    else if (S.role === "council") h += note("info", "You're on the loot council tonight. Items the loot master sends to the council show here for your vote.");
-    if (S.lm === "noaddon") h += note("warn", '<span class="w">' + LM + " is the loot master but doesn't have the add-on,</span> so drops and roll-offs can't show here. Watch raid chat, and type /roll when a roll-off names you.");
-    if (S.lm === "member") h += note("warn", '<span class="w">Brannoc Hale is the loot master, but their add-on has no reserves loaded,</span> so it doesn\'t send drops or roll-offs. Watch raid chat, and type /roll when a roll-off names you.');
-    if (S.caught) h += note("info", "Caught up with " + first(LM) + "'s loot: you joined after 2 bosses, so tonight's drops so far are below.", btn("quiet", "OK", { sm: true, act: "dismiss" }));
+    if (S.fight) h += note("warn", '<span class="w">Boss fight.</span> Loot waits until it\'s over.');
+    if (S.removed) h += note("warn", '<span class="w">You\'re no longer on tonight\'s loot council.</span> ' + first(LM) + " took you off at 21:57, so your vote on Nightmare Cloak was removed.");
+    else if (S.role === "council") h += note("info", "You're on tonight's loot council.");
+    if (S.lm === "noaddon") h += note("warn", '<span class="w">' + LM + " is running loot without the add-on tonight.</span> Watch raid chat and /roll when you're called.");
+    if (S.lm === "member") h += note("warn", '<span class="w">Brannoc Hale is running loot without tonight\'s reserves.</span> Watch raid chat and /roll when you\'re called.');
+    if (S.caught) h += note("info", "Welcome in. Here's tonight's loot from the first 2 bosses.", btn("quiet", "OK", { sm: true, act: "dismiss" }));
     return h;
   }
   function cloakInCouncil() { return S.council; }
@@ -158,37 +160,43 @@
     }
     if (d.id === "cloak" && cloakInCouncil()) {
       r.pills += pill("council", "Loot council");
-      if (S.role === "council") { r.l2 = "With the loot council: 3 want it, " + (S.vote ? "3" : "2") + " of 4 voted. You passed on it yourself."; return r; }
-      if (a === "want") { r.l2 = "You want it. The council is voting."; r.acts = btn("quiet", "Pass instead", { sm: true, act: "pass", id: "cloak" }); return r; }
-      if (a === "pass" || S.removed) { r.l2 = "You passed. The council is voting."; return r; }
-      r.l2 = "With the loot council. Do you want it?";
+      if (S.role === "council") { r.l2 = "The loot council is deciding: 3 would like it, " + (S.vote ? "3" : "2") + " of 4 votes in. You passed on it."; return r; }
+      if (a === "want") { r.l2 = "The council has been told you'd like it."; r.acts = btn("quiet", "Pass instead", { sm: true, act: "pass", id: "cloak" }); return r; }
+      if (a === "pass" || S.removed) { r.l2 = "You passed. The loot council is deciding."; return r; }
+      r.l2 = "The loot council is deciding on this item. Would you like it?";
       if (!S.fight) { r.acts = btn("secondary", "Pass", { sm: true, act: "pass", id: "cloak" }) + btn("primary", "Want it", { sm: true, act: "want", id: "cloak" }); r.tone = " warnrow"; }
       return r;
     }
     if (d.id === "mantle" && S.several) {
       r.pills += pill("council", "Loot council");
-      if (a) { r.l2 = a === "want" ? "You want it. The council is voting." : "You passed. The council is voting."; return r; }
-      r.l2 = "With the loot council. Do you want it?";
+      if (a) { r.l2 = a === "want" ? "The council has been told you'd like it." : "You passed. The loot council is deciding."; return r; }
+      r.l2 = "The loot council is deciding on this item. Would you like it?";
       r.acts = btn("secondary", "Pass", { sm: true, act: "pass", id: "mantle" }) + btn("primary", "Want it", { sm: true, act: "want", id: "mantle" }); r.tone = " warnrow";
+      return r;
+    }
+    // A council item the player can't use (class list, armour or weapon type): they aren't asked.
+    if (d.id === "plate") {
+      r.pills += pill("council", "Loot council") + '<span class="tag">Plate</span>';
+      r.l2 = "The loot council is deciding. Not for shamans (plate).";
       return r;
     }
     var called = (d.id === "gaunt" && S.roll) || (d.id === "brace" && S.open);
     if (called) r.pills += pill("neutral", "Rolling", true);
     if (d.kind === "hr" || d.kind === "sr") {
       var w = d.kind === "hr" ? "Hard reserve" : "Soft reserve";
-      r.l2 = mine ? w + ": you. Waiting for the loot master to award it." : w + ": " + who(d.who[0]) + ". Waiting for the loot master.";
+      r.l2 = mine ? "Your " + w.toLowerCase() + "." : w + "d by " + who(d.who[0]) + ".";
       return r;
     }
     var label = d.kind === "hrroll" ? "Hard reserve roll-off" : d.kind === "srroll" ? "Soft reserve roll-off" : "Open roll";
     if (!called) {
-      r.l2 = d.kind === "open" ? "Nobody reserved it. An open roll when the loot master calls it." : label + ": " + people(d.who) + ". Waiting for the loot master to call it.";
+      r.l2 = d.kind === "open" ? "Nobody reserved it: open roll." : label + " between " + people(d.who) + ".";
       return r;
     }
     var inIt = d.kind === "open" || mine;
-    if (!inIt) { r.l2 = label + ": " + people(d.who) + ". Rolling now."; return r; }
-    if (a === "rolled") { r.l2 = "You rolled 87, the highest so far. 2 of 3 have rolled."; return r; }
+    if (!inIt) { r.l2 = label + " between " + people(d.who) + ", rolling now."; return r; }
+    if (a === "rolled") { r.l2 = "You rolled 87, the highest so far. Waiting on Doran."; return r; }
     if (a === "passed") { r.l2 = "You passed. " + label + " for " + people(d.who.filter(function (n) { return n !== m; })) + "."; return r; }
-    r.l2 = (d.kind === "open" ? "Open roll: anyone can roll." : label + ": " + people(d.who) + ".") + " Roll or pass.";
+    r.l2 = d.kind === "open" ? "Open roll: anyone can roll." : label + " between " + people(d.who) + ". Roll now!";
     r.acts = rollBtns(d.id); r.tone = " warnrow";
     return r;
   }
@@ -218,9 +226,9 @@
   function lootBody() {
     var h = head() + banners();
     if (S.lm) return h + empty(S.lm === "none" ? "No loot master yet" : "Nothing to show",
-      S.lm === "none" ? "Drops show here once the raid leader turns on master loot and names a loot master." : "Drops and roll-offs show here when the loot master's add-on sends them.");
-    if (S.catching) return h + empty("Getting tonight's loot", "Getting tonight's drops so far from " + LM + ". They show here in a moment.");
-    if (S.none) return h + empty("No loot yet tonight", "When the loot master takes a boss's drops, they show here with what happens to each.");
+      S.lm === "none" ? "Loot shows here once the raid has a loot master." : "Loot shows here when the loot master uses the add-on with tonight's reserves.");
+    if (S.catching) return h + empty("Catching up on tonight's loot", "One moment.");
+    if (S.none) return h + empty("No loot yet tonight", "Each boss's loot shows here once it's down.");
     if (V === "b") h += forYou();
     return h + '<div class="list">' + drops().map(dropRow).join("") + "</div>";
   }
@@ -242,7 +250,7 @@
           return "<tr" + (i === 0 ? ' class="top"' : ' class="wait"') + "><td>" + cicon(x[0]) + who(x[0]) + '</td><td><span class="wear">' + x[1] + '</span></td><td class="r">' + x[2] + "</td><td>" +
             (x[3] === "HR" ? pill("hr", "HR") : '<span class="small">None</span>') + '</td><td><span class="num" style="color:var(--fg);font-weight:600;margin-right:6px">' + x[4].length + '</span><span class="votes">' +
             x[4].map(function (v) { return '<span class="vote' + (/you/.test(v) ? " me" : "") + '">' + v + "</span>"; }).join("") + "</span></td></tr>";
-        }).join("") + '</tbody></table><div class="ia"><span class="small">Voting is over. Your vote for Ivo Marchbank is kept with the votes; only the award goes to the site.</span>' +
+        }).join("") + '</tbody></table><div class="ia"><span class="small">Voting is over. You voted for Ivo Marchbank.</span>' +
         btn("quiet", "Close", { sm: true, act: "unsel" }) + "</div></div>";
     }
     return '<div class="inset"><div class="ih"><b>Loot council</b><span>sent at 21:55 · 3 want it, 9 passed, 8 haven\'t answered (3 without the add-on) · votes: ' + nVotes + ' of 4</span></div>' +
@@ -254,8 +262,8 @@
           x[4].map(function (v) { return '<span class="vote' + (/you/.test(v) ? " me" : "") + '">' + v + "</span>"; }).join("") + "</span></td><td>" +
           (mineRow ? '<span class="small">Your vote</span>' : btn("quiet", "Vote", { sm: true, act: "vote", id: x[0], aria: "Vote for " + x[0] })) + "</td></tr>";
       }).join("") + "</tbody></table>" +
-      '<div class="ia"><span class="small">' + (vote ? "You can change your vote until the award. " : "Vote for one person. ") + (vote ? "Doran hasn't voted. " : "Doran and you haven't voted. ") +
-      "Votes are open to the council. " + first(LM) + " awards: usually the most votes, and a tie is their call.</span></div></div>";
+      '<div class="ia"><span class="small">' + (vote ? "Waiting on Doran's vote. You can change yours until " + first(LM) + " decides." : "Waiting on votes from Doran and you. " + first(LM) + " makes the final call.") +
+      "</span></div></div>";
   }
 
   // ── The shell (design A, members' mode: no Group) ────────────────────
@@ -280,15 +288,15 @@
     var m = me(), a = ans(id);
     if (id === "gaunt") {
       var called = { eb: "Roll-off", item: item("Doomforged Gauntlets", "epic"), pill: pill("sr", "Your SR") };
-      if (a === "rolled") return Object.assign(called, { pill: pill("neutral", "Rolled", true), text: "You rolled <b>87</b>, the highest so far. 2 of 3 have rolled.", small: "This closes when the loot master awards it.", acts: "" });
+      if (a === "rolled") return Object.assign(called, { pill: pill("neutral", "Rolled", true), text: "You rolled <b>87</b>, the highest so far. Waiting on Doran.", acts: "" });
       if (a === "passed") return Object.assign(called, { pill: pill("neutral", "Passed", true), text: "You passed.", acts: "" });
-      return Object.assign(called, { text: "Soft reserve roll-off for you, " + who("Tessaly Quill") + " and " + who("Doran Fairweather") + ".",
-        small: compact ? "" : "Roll is the same as typing /roll, which counts too.", acts: btn("secondary", "Pass", { sm: compact, act: "pass", id: "gaunt" }) + btn("primary", "Roll", { sm: compact, act: "roll", id: "gaunt" }) });
+      return Object.assign(called, { text: "You, " + who("Tessaly Quill") + " and " + who("Doran Fairweather") + " soft reserved it. Roll for it!",
+        small: compact ? "" : "Or type /roll.", acts: btn("secondary", "Pass", { sm: compact, act: "pass", id: "gaunt" }) + btn("primary", "Roll", { sm: compact, act: "roll", id: "gaunt" }) });
     }
     if (id === "brace") {
       var o = { eb: "Open roll", item: item("Felbark Bracers", "rare"), pill: "" };
-      if (a === "rolled") return Object.assign(o, { pill: pill("neutral", "Rolled", true), text: "You rolled <b>44</b>. 6 have rolled so far.", small: "This closes when the loot master awards it.", acts: "" });
-      return Object.assign(o, { text: "Nobody reserved it, so anyone can roll.", small: "Roll is the same as typing /roll, which counts too.",
+      if (a === "rolled") return Object.assign(o, { pill: pill("neutral", "Rolled", true), text: "You rolled <b>44</b>. Good luck!", acts: "" });
+      return Object.assign(o, { text: "Nobody reserved it. Anyone can roll.", small: "Or type /roll.",
         acts: btn("secondary", "Pass", { act: "pass", id: "brace" }) + btn("primary", "Roll", { act: "roll", id: "brace" }) });
     }
     if (id === "cloak" || id === "mantle") {
@@ -296,12 +304,11 @@
       var worn = id === "cloak" ? WORN[m] : ["Mantle of the Cinderfall", "rare"];
       var c = { eb: "Loot council", item: item(nm, "epic"), pill: '<span class="tag">' + slot + "</span>" };
       var wears = '<div class="wearline"><span class="small">You wear</span>' + item(worn[0], worn[1]) + "</div>";
-      if (a === "want") return Object.assign(c, { pill: pill("ok", "Sent", true), text: "You want it. The council sees it with your " + esc(worn[0]) + ".", small: "The loot master awards once the council has voted.",
+      if (a === "want") return Object.assign(c, { pill: pill("ok", "Sent", true), text: "The council has been told you'd like it.",
         acts: btn("quiet", "Pass instead", { act: "pass", id: id }) });
       if (a === "pass") return Object.assign(c, { pill: pill("neutral", "Passed", true), text: "You passed.", acts: "" });
       var council = S.role === "council";
-      return Object.assign(c, { text: first(LM) + " sent this to the loot council. Do you want it?", extra: wears,
-        small: compact ? "" : "Want it sends what you wear in this slot to the council." + (council ? " You're on the council: Vote opens Loot at this item." : ""),
+      return Object.assign(c, { text: "The loot council is deciding on this item. Would you like it?", extra: wears,
         acts: (council ? btn("quiet", "Vote", { sm: compact, act: "open-vote" }) : "") + btn("secondary", "Pass", { sm: compact, act: "pass", id: id }) + btn("primary", "Want it", { sm: compact, act: "want", id: id }) });
     }
     return null;
@@ -318,14 +325,14 @@
     if (!S.pop) return "";
     if (S.pop === "won") {
       return popBox('<div class="ph"><span class="eyebrow">You won</span></div><div class="pitem">' + item("Doomforged Gauntlets", "epic") + pill("ok", "Won", true) + "</div>" +
-        '<p class="body" style="margin-top:6px">' + who(LM) + " will trade it to you.</p>" +
-        '<div class="wearline"><span class="small">Trade time left</span><span class="tl">1 h 58 min</span></div>' +
-        '<p class="small" style="margin-top:6px">Stay near ' + first(LM) + " when they open a trade with you, then click Trade.</p>" +
+        '<p class="body" style="margin-top:6px">Congratulations! ' + who(LM) + " will trade it to you.</p>" +
+        '<div class="wearline"><span class="small">Time left to trade</span><span class="tl">1 h 58 min</span></div>' +
+        '<p class="small" style="margin-top:6px">Stay near ' + first(LM) + " and accept the trade.</p>" +
         '<div class="acts">' + btn("primary", "OK", { act: "pop-close" }) + "</div>", "You won");
     }
     if (S.pop === "gone") {
       return popBox('<div class="ph"><span class="eyebrow">Loot council</span></div><div class="pitem">' + item("Nightmare Cloak", "epic") + pill("neutral", "Awarded", true) + "</div>" +
-        '<p class="body" style="margin-top:6px">Awarded to ' + who("Wilhelminaar Thistlewoode") + " before you answered.</p>" +
+        '<p class="body" style="margin-top:6px">The council gave it to ' + who("Wilhelminaar Thistlewoode") + ".</p>" +
         '<div class="acts">' + btn("primary", "OK", { act: "pop-close" }) + "</div>", "Awarded");
     }
     if (S.pop === "several") {
@@ -338,7 +345,7 @@
             var r = request(id, true);
             if (ans(id)) return '<div class="preq done"><div class="pitem">' + r.item + r.pill + "</div></div>";
             return '<div class="preq"><div class="pitem">' + r.item + r.pill + '</div><p class="small" style="margin-top:3px;color:var(--fg-2)">' + r.text + "</p>" + (r.extra || "") + '<div class="acts">' + r.acts + "</div></div>";
-          }).join("") + '<p class="small" style="margin-top:8px">Roll is the same as typing /roll. Want it sends what you wear in that slot.</p>', "Waiting for you", true);
+          }).join("") + '<p class="small" style="margin-top:8px">Or type /roll for the roll-off.</p>', "Waiting for you", true);
       }
       // Version B: one request at a time, the next shown once this one is answered.
       var left = ids.filter(function (id) { return !ans(id); });

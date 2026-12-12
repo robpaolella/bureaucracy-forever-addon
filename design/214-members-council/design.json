@@ -34,7 +34,8 @@
     "caught-up",
     "update-notice",
     "empty",
-    "crowded"
+    "crowded",
+    "council-cant-use"
   ],
   "themes": [
     "default"

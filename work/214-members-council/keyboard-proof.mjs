@@ -63,7 +63,7 @@ for (const f of files) {
   // Loot council: Want it, then Pass instead.
   await open(f, 'council-popup');
   await enterOn('.mpop [data-act="want"]');
-  ok(await has('You want it. The council sees it with your Stormweave Cloak.'), 'Want it (Enter): the pop-up says it was sent');
+  ok(await has("The council has been told you'd like it."), "Want it (Enter): the pop-up says it was sent");
   await enterOn('.mpop [data-act="pass"]');
   ok(await js(`!document.querySelector('.mpop')`), 'Pass instead (Enter) closes the pop-up');
   // A council member's Vote opens Loot at the voting table; voting moves the mark.
@@ -82,7 +82,10 @@ for (const f of files) {
   // A closed pop-up: the row keeps the answer buttons.
   await open(f, 'popup-closed');
   await enterOn('.win [data-act="want"][data-id="cloak"]');
-  ok(await has('You want it. The council is voting.'), 'Want it (Enter) in the row answers it');
+  ok(await has("The council has been told you'd like it."), "Want it (Enter) in the row answers it");
+  // A council item the player can't use: no pop-up, no buttons in its row.
+  await open(f, 'council-cant-use');
+  ok(await js(`!document.querySelector('.mpop') && !document.querySelector('[data-row="plate"] button')`) && await has('Not for shamans (plate).'), 'A council item the player can\'t use: not asked');
   // Esc closes the top layer: the notice, then the pop-up, then the window.
   await open(f, 'update-notice');
   await key('Escape');

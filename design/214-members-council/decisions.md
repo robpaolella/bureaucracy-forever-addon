@@ -12,9 +12,9 @@ they are shown, with a third question both versions share:
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
-| i | Several requests at once (after a boss fight) | a: one pop-up that stacks them, each with its buttons, answered ones folding to a line; b: one at a time, "Roll-off · 1 of 3", with "Next: …" under it | Open (recommended: a) |
-| ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | Open (recommended: b) |
-| iii | May a council member vote when they want the item themselves? | Both versions: yes (votes are open to the council) | Open (recommended: yes) |
+| i | Several requests at once (after a boss fight) | a: one pop-up that stacks them, each with its buttons, answered ones folding to a line; b: one at a time, "Roll-off · 1 of 3", with "Next: …" under it | **a.** Robert, 2026-12-12: "I think A is fine, it should never be too many at once." |
+| ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | Open (recommended: b); Robert asked which state shows it (2026-12-12), answered: `drops` and `popup-closed` |
+| iii | May a council member vote when they want the item themselves? | Both versions: yes (votes are open to the council) | **Yes.** Robert, 2026-12-12: "Yes." |
 
 **Each decision has its own states**, so Robert can judge one without the other: decision i
 is the pop-up alone, with the window closed (`several`); decision ii is the window alone,
@@ -78,6 +78,10 @@ Not chosen yet.
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
 | --- | --- | --- | --- | --- |
+| herdr, 2026-12-12 | a, b / council pop-up | "\"Ashla sent this to the loot council. Do you want it?\" … strange wording. I'd prefer it to say, \"The loot council is deciding on this item. Would you like it?\"" | Pop-up and row use his line. Checked a/b council-popup, several, popup-closed at 1440. | Yes |
+| herdr, 2026-12-12 | a, b / council items | Don't ask a player who can't use the item (class list, 2H weapon, armour type) | New state `council-cant-use`: no pop-up, row "The loot council is deciding. Not for shamans (plate)."; rule in brief 4b; keyboard proof checks it. | Yes |
+| herdr, 2026-12-12 | a, b / after Want it | "should say something like \"The council has been notified of your interest in this item.\"" | "The council has been told you'd like it." in pop-up and row. | Yes, to confirm with Robert |
+| herdr, 2026-12-12 | a, b / all wording | "far too explanatory … so software like instead of like it's part of the game/guild" | Every string rewritten to short in-game lines (brief 4a). Checked won, council-voted, popup-closed, several, drops at 1440; keyboard proof 35 ok. | Yes, to confirm with Robert |
 
 ## Experiment
 None.

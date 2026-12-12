@@ -98,6 +98,7 @@ council); the loot master is **Ashla Brightwater**, as in design B.
 | update-notice | The loot master's version is newer | Design A's notice: "The loot master, Ashla Brightwater, has version 2.1.0 of the add-on; you have 2.0.0…", the Releases link to copy | OK |
 | empty | Nothing yet | "No loot yet tonight" | — |
 | crowded | Onyxia's Lair, 40 | Longest item name, 3 copies, 7 soft reserves ("you, Aurelianthe Castellmoore and 5 more") | — |
+| council-cant-use | A council item the player can't use (Dreadforged Pauldrons, plate; Sefa is a shaman) | No pop-up; the row: Loot council and Plate tags, "The loot council is deciding. Not for shamans (plate)." | — |
 
 No loading state beyond `catching-up` (the add-on reads its data at login or `/reload`).
 No-permission: members see no award actions at all (not greyed: they never had them), and
@@ -141,6 +142,20 @@ Robert's answers in the design tab, 2026-12-12:
    "Sounds good."
 3. **Council members get the same Want it/Pass pop-up plus Vote**, which opens Loot at the
    item's voting table; no separate voting pop-up. Robert: "Yeah, this sounds good to me."
+
+4a. **Wording speaks as the guild, not as software** (Robert, 2026-12-12: "The wording for
+   this full design is far too explanatory … It feels so software like instead of like it's
+   part of the game/guild."). His lines: "The loot council is deciding on this item. Would
+   you like it?" and, after Want it, a line like "The council has been notified of your
+   interest in this item." (used: "The council has been told you'd like it."). Every
+   string was rewritten to short in-game lines; the versions' text is the wording
+   authority and the quotes in the States table above may be older.
+4b. **Only players who can use a council item are asked** (Robert, 2026-12-12): not when the
+   item lists classes and theirs isn't one ("Classes: Shaman, Warlock, Warrior"), when
+   their class can't use its weapon type (a two-handed weapon), or its armour type (leather
+   for a cloth wearer). Their row says so ("Not for shamans (plate).") with no buttons, and
+   they get no pop-up (`council-cant-use`). Which classes use which armour and weapon types
+   is not checked for WoW Forever yet; the build checks it (e.g. wago.tools data).
 
 Decided by this session (Robert may change any when the versions are shown):
 4. Members' Loot lists every copy tonight, done ones too (dimmed, with their result), since
