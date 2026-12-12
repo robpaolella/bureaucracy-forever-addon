@@ -1,0 +1,91 @@
+/* Design #215 (design D): the Group section, in design A's toolkit. Only what the section adds. */
+.hdr nav a.inert { cursor:default; }
+
+/* The toolbar: the raid picker and "as of" line; Invite roster, Skip people who declined, the group and add-on counts. */
+.tb { display:flex; align-items:center; gap:8px; margin-bottom:8px; min-height:28px; }
+.tb-l { margin:0 4px 0 0; line-height:28px; }
+.tb-asof { margin-left:6px; }
+.tb-act { display:flex; align-items:center; gap:16px; }
+.tb-right { margin-left:auto; display:flex; gap:14px; white-space:nowrap; }
+.tb + .reason { margin:-4px 0 10px; }
+.pk-wrap { position:relative; display:inline-block; }
+.pk-sub { color:var(--fg-3); font-size:12px; margin-left:6px; }
+.picker .pk-sub + .caret, .picker > .caret { margin-left:auto; }
+.pk-menu { left:0; top:32px; min-width:360px; }
+.pk-menu .mi { cursor:pointer; }
+.pk-menu .mi:hover { background:var(--ink-700); color:var(--fg); }
+.pk-menu .mi.sel:hover { background:var(--teal-wash); }
+.pk-foot { padding:4px 8px 6px 28px; font:400 12px/1.45 var(--ui); color:var(--fg-3); white-space:normal; max-width:340px; }
+.note { margin-bottom:10px; }
+.tb ~ .note:first-of-type { margin-top:4px; }
+
+/* A person's row: the character in its class colour, then state, add-on and their own Invite. 32 high. */
+.gr { display:flex; align-items:center; height:32px; padding:0 10px; border-bottom:1px solid var(--line-faint); font:400 13px/1 var(--ui); color:var(--fg-2); }
+.gr:last-child { border-bottom:0; }
+.gr:hover { background:var(--ink-800); }
+.gr.me, .sb.me { background:var(--teal-wash); }
+.gr .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gr .rl { width:64px; flex:none; color:var(--fg-3); font-size:12px; }
+.gr .sc { width:150px; flex:none; }
+.gr .ac { width:80px; flex:none; }
+.gr .bc { width:96px; flex:none; text-align:right; }
+.gr.gh { height:24px; background:var(--ink-850); border-bottom:1px solid var(--line); font:600 11px/1 var(--ui); color:var(--fg-3); text-transform:uppercase; }
+.gr.gh:hover { background:var(--ink-850); }
+.gr .nm .cls { font-weight:500; }
+
+/* The state: a dot (Circle.tga) and a word in the state's colour, never colour alone. */
+.st { display:inline-flex; align-items:center; gap:6px; font:600 12px/1 var(--ui); white-space:nowrap; }
+.st i { width:6px; height:6px; border-radius:50%; background:currentColor; display:block; flex:none; }
+.st.neutral { color:var(--fg-3); }
+.st.teal { color:var(--teal); }
+.st.ok { color:var(--ok); }
+.st.warn { color:var(--warn); }
+.st.stop { color:var(--stop); }
+.ad { font:400 12px/1 var(--ui); color:var(--fg-2); font-variant-numeric:tabular-nums; }
+.ad.old { color:var(--warn); font-weight:600; }
+.ad.none { color:var(--fg-3); }
+
+/* A: stacked role cards, like the site's raid page. */
+.gh3 { font:600 13px/1 var(--ui); color:var(--fg-2); margin:16px 0 8px; }
+.gh3 .cnt, .pane-h .cnt, .grole .cnt { font-weight:400; color:var(--fg-3); margin-left:4px; font-size:12px; }
+.gcard { border:1px solid var(--line); border-radius:4px; background:var(--ink-900); overflow:hidden; }
+.gl-empty { padding:10px 12px; border:1px solid var(--line); border-radius:4px; background:var(--ink-850); font:400 13px/1.4 var(--ui); color:var(--fg-3); }
+.gcard .gl-empty { border:0; border-radius:0; border-bottom:1px solid var(--line-faint); }
+.va .run-meta { align-self:flex-end; }
+
+/* B and C fit the window; their lists scroll on their own. */
+.scroll.fixed { overflow:hidden; display:flex; flex-direction:column; }
+.scroll.fixed > .note, .scroll.fixed > .tb, .scroll.fixed > .sect-head, .scroll.fixed > .reason { flex:none; }
+.cols { flex:1; min-height:0; display:flex; gap:12px; }
+.pane { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:4px; background:var(--ink-900); overflow:hidden; }
+.sbpane { flex:0 0 268px; }
+.pane-h { flex:none; display:flex; align-items:center; height:32px; padding:0 10px; background:var(--ink-850); border-bottom:1px solid var(--line); font:600 13px/1 var(--ui); color:var(--fg); }
+.pane .gr.gh { flex:none; }
+.pane-s, .clist-s { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
+.pane-s::-webkit-scrollbar, .clist-s::-webkit-scrollbar { display:none; }
+.pane .pane-s { padding-right:8px; }
+.lwrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
+.grole { display:flex; align-items:center; height:26px; padding:0 10px; background:var(--ink-850); border-bottom:1px solid var(--line-faint); font:600 12px/1 var(--ui); color:var(--fg-2); }
+.sb { padding:7px 10px 6px; border-bottom:1px solid var(--line-faint); }
+.sb1 { display:flex; align-items:center; gap:8px; font:400 13px/18px var(--ui); }
+.sb1 .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sb1 .rl { color:var(--fg-3); font-size:12px; }
+.sb2 { display:flex; align-items:center; gap:6px; height:24px; margin-top:3px; }
+.sb2 .ad-sep { color:var(--fg-3); font-size:12px; }
+.sb2 .bc { margin-left:auto; }
+
+/* C: the summary panel, then one list. */
+.ccols { flex:1; min-height:0; display:flex; gap:16px; }
+.spanel { flex:0 0 232px; align-self:flex-start; padding:14px; background:var(--ink-850); border:1px solid var(--line); border-radius:8px; }
+.spanel .pk-wrap, .spanel .picker { width:100%; min-width:0; }
+.spanel .pk-menu { min-width:360px; }
+.sp-sec { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; }
+.sp-big { font:600 14px/1.3 var(--ui); color:var(--fg); margin-bottom:6px; }
+.cr { display:flex; align-items:center; justify-content:space-between; height:22px; font:400 12px/1 var(--ui); color:var(--fg-2); }
+.cr .num { color:var(--fg); font-weight:500; }
+.sp-act .btn { width:100%; }
+.clist { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; }
+.clist > .note { flex:none; }
+.clist-s { border:1px solid var(--line); border-radius:4px; background:var(--ink-900); padding-right:8px; }
+.clist-s .gcard { border:0; border-radius:0; overflow:visible; }
+.clist-s .empty { border:0; }
