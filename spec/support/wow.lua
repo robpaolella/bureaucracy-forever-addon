@@ -79,8 +79,14 @@ end
 -- A text whose SetFont returned false has no font until SetFont is called again (assumed: a width
 -- of 0 is what the game showed on the first page drawn), and while wow.state.unmeasurable is set
 -- no text measures (a text not drawn yet).
+-- A text anchored to a frame other than its own parent, which has no place of its own yet, measures 0
+-- (assumed: the game's measure of a text whose anchor can't be resolved; the cause of #301).
 function frameMethods.GetStringWidth(self)
   if self.fontMissing or wow.state.unmeasurable then return 0 end
+  for _, p in ipairs(self.points or {}) do
+    local to = p.relativeTo
+    if to and to ~= self.parent and #(to.points or {}) == 0 then return 0 end
+  end
   return shownLength(self.text or "") * 6
 end
 function frameMethods.SetSpacing(self, spacing) self.spacing = spacing end

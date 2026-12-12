@@ -313,17 +313,43 @@ describe("the toolkit's controls (#272)", function()
       assert.equal(5 * 6 + 28, button:GetWidth())
     end)
 
+    -- #301: the row drew nothing in the game: a reason line anchored to a button with no place of its
+    -- own doesn't measure there, and the buttons were placed only after it measured.
+    local function disabledRow()
+      local award, copy
+      for _, f in ipairs(wow.allFrames()) do
+        if f.reasonText and f.reasonText.text == "Only the loot master can award." then award = f end
+        if f.reasonText and f.reasonText.text == "No awards to copy yet." then copy = f end
+      end
+      return award, copy
+    end
+
     it("places the disabled buttons row, with its reasons", function()
       firstPage()
       ready()
-      local award
-      for _, f in ipairs(wow.allFrames()) do
-        if f.reasonText and f.reasonText.text == "Only the loot master can award." then award = f end
-      end
+      local award, copy = disabledRow()
       assert.is_truthy(award)
       assert.equal(1, #award.points)
       assert.equal(-188, award.points[1].y)
       assert.is_true(award.reasonText:IsShown())
+      assert.equal(1, #copy.points)
+      assert.equal(-188, copy.points[1].y)
+      -- side by side: Copy awards starts past the wider of Award and its reason line
+      assert.equal(Kit.space.card + math.max(award:GetWidth(), #"Only the loot master can award." * 6) + 10, copy.points[1].x)
+    end)
+
+    it("places the disabled buttons and their reasons even when no text can be measured", function()
+      firstPage()
+      wow.state.fontsStuck = true
+      local award, copy = disabledRow()
+      for _, button in ipairs({ award, copy }) do
+        assert.equal(1, #button.points)
+        assert.is_true(button.reasonText:IsShown())
+        assert.same({ "TOPLEFT", button, "BOTTOMLEFT", -4 }, { button.reasonText.points[1].point,
+          button.reasonText.points[1].relativeTo, button.reasonText.points[1].relativePoint,
+          button.reasonText.points[1].y })
+      end
+      assert.equal(award, copy.points[1].relativeTo)
     end)
 
     it("makes the paste box 56 high, and keeps it so if the game resizes it", function()

@@ -514,12 +514,16 @@ local function buildPage(page)
   KitControls.DisableButton(copy, "No awards to copy yet.")
   add("button-primary", "disabled")
   add("button-secondary", "disabled")
+  -- Both are placed at once: a reason line anchored to an unplaced button doesn't measure, so the
+  -- measure below would wait for a place that waits for it. Once measured, Copy awards moves clear
+  -- of the wider of Award and its reason.
+  award:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card, -188)
+  copy:SetPoint("TOPLEFT", award, "TOPRIGHT", 10, 0)
   Kit.AfterFonts(function()
     local reason = Kit.Width(award.reasonText)
     if not reason then return false end
-    award:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card, -188)
-    local x = math.max(award:GetWidth(), reason) + 10
-    copy:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card + x, -188)
+    copy:ClearAllPoints()
+    copy:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card + math.max(award:GetWidth(), reason) + 10, -188)
   end)
   local note = caption(card, "Disabled always says why, in a line under the button or its tooltip.")
   note:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card, -242)
