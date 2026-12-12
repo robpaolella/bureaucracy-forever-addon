@@ -58,6 +58,7 @@ local strays = {}    -- notes on game replies tied to no one
 local shown          -- the raid whose lists are shown
 local listeners = {}
 local tokens = 0
+local lastSent       -- when the latest invite went, so every batch keeps the pace
 local step           -- sends a batch's next invite, or moves it on (below)
 local fullNote       -- writes a batch's Raid full note (below)
 
@@ -173,14 +174,14 @@ local function running()
   return status == "sending" or status == "party" or status == "converting"
 end
 
--- The reason while a batch waits for the raid, or is still sending.
-local function busyReason()
+-- The reason while a batch waits for the raid, or (rows aside) is still sending.
+local function busyReason(row)
   if not running() then return nil end
   if #batch.rest > 0 then
     return string.format("The other %d %s invited as soon as the party is a raid.", #batch.rest,
       plural(#batch.rest, "is", "are"))
   end
-  return Invites.REASONS.busy
+  return not row and Invites.REASONS.busy or nil
 end
 
 local function raidFull()
@@ -212,7 +213,7 @@ end
 function Invites.RowRefusal()
   local ok, why = Invites.Rights()
   if not ok then return why end
-  local busy = busyReason()
+  local busy = busyReason(true)
   if busy then return busy end
   if raidFull() then return Invites.REASONS.full end
   return nil
@@ -410,13 +411,13 @@ step = function(b)
     for _, name in ipairs(b.rest) do b.queue[#b.queue + 1] = { name = name, rest = true } end
     b.rest = {}
   end
-  local since = b.lastAt and GetTime() - b.lastAt
+  local since = lastSent and GetTime() - lastSent
   if #b.queue > 0 and since and since < Invites.PACE then return kick(b, Invites.PACE - since) end
   while #b.queue > 0 do
     local item = table.remove(b.queue, 1)
     local used, cap, inGroup = places(item.name)
     -- Someone who joined, or was invited, since the batch began needs nothing sent.
-    local done = inGroup[item.name] or (waiting(item.name, inGroup) and not b.single)
+    local done = inGroup[item.name] or (waiting(item.name, inGroup) and not item.single)
     if done then
       ns.Log("Invites: " .. item.name .. " is in the group or invited already; skipped.")
     elseif used >= cap and IsInRaid() then
@@ -427,7 +428,7 @@ step = function(b)
       table.insert(b.rest, 1, item.name)
     else
       send(item.name)
-      b.sent, b.lastAt = b.sent + 1, GetTime()
+      b.sent, lastSent = b.sent + 1, GetTime()
       b.grouped = b.grouped or IsInGroup()
       if item.rest then b.restSent = b.restSent + 1 end
       changed()
@@ -458,7 +459,7 @@ local function start(names, single)
   local free = cap - used
   for i, name in ipairs(names) do
     if i <= free then
-      b.queue[#b.queue + 1] = { name = name }
+      b.queue[#b.queue + 1] = { name = name, single = single }
     elseif IsInRaid() then
       markFull(b, name)
     else
@@ -496,7 +497,13 @@ function Invites.InviteOne(name)
   if ns.IsPlayer(name) or Invites.State(name) == "in" then return false end
   local why = Invites.RowRefusal()
   if why then return false, why end
-  start({ name }, true)
+  if running() then
+    -- A batch is sending: the row's invite joins its queue, at the same pace.
+    table.insert(batch.queue, { name = name, single = true })
+    step(batch)
+  else
+    start({ name }, true)
+  end
   return true
 end
 

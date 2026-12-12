@@ -436,6 +436,30 @@ describe("Invites", function()
       assert.equal(31, I.RosterCount())
     end)
 
+    it("keeps one invite a second across row invites and batches", function()
+      raid({})
+      show(members(1, 6))
+      wow.click(function()
+        for i = 1, 3 do assert.is_true(I.InviteOne("Member " .. i)) end
+      end)
+      assert.same({ "Member 1" }, wow.invites)
+      wait(1)
+      assert.same(members(1, 2), wow.invites)
+      wait(1)
+      assert.same(members(1, 3), wow.invites)
+      wow.click(function() I.InviteRoster() end)
+      assert.equal(3, #wow.invites) -- the last went less than a second ago
+      wait(1)
+      assert.same(members(1, 4), wow.invites)
+      wow.click(function() assert.is_true(I.InviteOne("Member 9")) end) -- joins the running batch
+      assert.is_nil(I.RowRefusal())
+      assert.equal("Invites are being sent.", I.RosterRefusal())
+      wait(3)
+      assert.same({ "Member 1", "Member 2", "Member 3", "Member 4", "Member 5", "Member 6", "Member 9" },
+        wow.invites)
+      assert.equal("done", I.Batch().status)
+    end)
+
     it("invites a stand-by name with its row's own Invite", function()
       raid({})
       show(members(1, 1), { "Member 8" })
