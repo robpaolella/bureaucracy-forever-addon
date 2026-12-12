@@ -11,8 +11,8 @@ Pending. The versions differ on two independent decisions, asked one by one:
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
-| i | Where per-item work happens | a, c: in the row, an inset opening under it; b: a list on the left and the chosen item's detail on the right | Pending |
-| ii | Where To trade sits | a, b: its own sub-tab; c: the top of one "Tonight" page, then To award, then a folded Done tonight | Pending |
+| i | Where per-item work happens | a, c: in the row, an inset opening under it; b: a list on the left and the chosen item's detail on the right | **a/c, in the row.** Robert, 2026-12-11: "I think A/C is best for this." |
+| ii | Where To trade sits | a, b: its own sub-tab; c: the top of one "Tonight" page, then To award, then a folded Done tonight | **a/b, its own sub-tab.** Robert, 2026-12-11: "I agree, A/B is fine for this." |
 
 ## Part two assumption
 Robert, 2026-12-11 (#213 comment 7627345363): "Just assume that BFA30 is going to work
@@ -74,6 +74,7 @@ Pending Robert's choice.
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
 | --- | --- | --- | --- | --- |
+| herdr, 2026-12-11 | all / Drops, To trade | "I don't think it matters what boss each item dropped from insomuch as it's separate out. The item is what the item is." | Drops is one list, oldest drop first, with no boss headings (A and C rows, B's left list); the boss and kill time leave B's detail line and To trade's rows. Kept: the boss on each award in Awards (the night's record, as sent to the site) and in the group-not-known note, which is about one kill. Checked in a, b, c drops, eligibility-unknown, to-trade, crowded at 1440; keyboard proof 34 ok. | Yes |
 
 ## Experiment
 None.

@@ -34,11 +34,6 @@
   var COUNCIL = ["Ashla Brightwater", "Corwin Ashdown", "Maelis Thornbury", "Doran Fairweather"];
 
   // Tonight: Hyjal Summit (20). Boss names are sample names, not checked for WoW Forever.
-  var BOSSES = {
-    an: { name: "Anetheron", killed: "21:12", at: "All 20 were at the kill." },
-    kz: { name: "Kaz'rogal", killed: "21:40", at: "All 20 were at the kill." },
-    ony: { name: "Onyxia", killed: "21:05", at: "All 40 were at the kill." }
-  };
   function drops() {
     return [
       { id: "seal", boss: "an", name: "Dreadlord's Seal", q: "epic", kind: "sr", who: ["Corwin Ashdown"] },
@@ -339,16 +334,6 @@
     if (S.corpse === "failed" || S.byHand) list = list.filter(function (d) { return d.boss === "an" || d.id === "gaunt"; });
     return list.filter(function (d) { return !(S.gone && S.gone[d.id]); });
   }
-  function byBoss(list) {
-    var groups = [], seen = {};
-    list.forEach(function (d) { if (!seen[d.boss]) { seen[d.boss] = { b: d.boss, items: [] }; groups.push(seen[d.boss]); } seen[d.boss].items.push(d); });
-    return groups;
-  }
-  function bossHead(g) {
-    var b = BOSSES[g.b];
-    var at = S.elig && g.b === "an" ? "18 of 20 recorded at the kill." : b.at;
-    return '<div class="boss-head"><span class="bn">' + esc(b.name) + '</span><span class="bm">Killed ' + b.killed + " · " + at + "</span></div>";
-  }
   // A copy as a row (versions A and C).
   function dropRow(d) {
     var a = liveAnswer(d), open = S.sel === d.id && (rollState(d) || S.council || S.elig || S.unresolved);
@@ -359,7 +344,8 @@
   function dropsRows() {
     var list = dropList();
     if (typeof list === "string") return list;
-    return byBoss(list).map(function (g) { return '<div class="boss">' + bossHead(g) + '<div class="list">' + g.items.map(dropRow).join("") + "</div></div>"; }).join("");
+    // One list, oldest drop first: which boss dropped an item doesn't change what to do with it (Robert, 2026-12-11).
+    return '<div class="list">' + list.map(dropRow).join("") + "</div>";
   }
 
   // To trade.
@@ -375,7 +361,7 @@
     if (o.st === "missing") return "Its trade time couldn't be read from the item. Trade it soon.";
     if (o.st === "notrade") return "This copy has no trade time: the game won't let you trade it.";
     if (o.st === "unresolved") return "You hold 2 of these. Pick which copy is " + first(o.to) + "'s before you trade.";
-    return (S.noSnap ? "Open roll" : o.how) + " · " + esc(o.boss);
+    return S.noSnap ? "Open roll" : o.how;
   }
   function owedActs(o) {
     var dis = !isLM(), r = "Only the loot master can change awards.";
@@ -479,15 +465,15 @@
     return "";
   }
   function detail(d) {
-    var a = liveAnswer(d), b = BOSSES[d.boss];
+    var a = liveAnswer(d);
     var who2 = d.who.length && !S.noSnap ? d.who.map(function (n) { return '<div style="display:flex;align-items:center;gap:8px;height:24px">' + cicon(n) + who(n) + '<span class="small">' + (d.kind.indexOf("hr") === 0 ? "Hard reserve" : "Soft reserve") + " · won " + won(n) + " tonight</span></div>"; }).join("") : '<p class="small">Nobody reserved it.</p>';
-    return '<div class="detail"><div class="dh">' + item(d.name, d.q) + pills(d) + '</div><div class="dmeta">' + esc(b.name) + " · killed " + b.killed + (d.copy ? " · " + d.copy : "") + " · in your bags</div>" +
+    return '<div class="detail"><div class="dh">' + item(d.name, d.q) + pills(d) + '</div><div class="dmeta">' + (d.copy ? d.copy + " · " : "") + "in your bags</div>" +
       '<p class="dans">' + a.text + '</p><div class="dacts" style="position:relative">' + actions(d, true) + "</div>" +
       (insets(d) || '<hr><div class="field-label" style="color:var(--fg-3)">Reserved by</div>' + who2) + "</div>";
   }
   function detailOwed(o) {
     return '<div class="detail"><div class="dh"><span class="strong" style="font:500 13px var(--ui)">Trade</span>' + item(o.name, o.q) + "</div>" +
-      '<div class="dmeta">' + esc(o.boss) + " · " + o.how + '</div><p class="dans">To ' + who(o.to) + ". " + tl(o) + (o.st ? "" : " left") + '.</p><p class="small" style="margin-top:6px">' + owedLine(o) + "</p>" +
+      '<div class="dmeta">' + o.how + '</div><p class="dans">To ' + who(o.to) + ". " + tl(o) + (o.st ? "" : " left") + '.</p><p class="small" style="margin-top:6px">' + owedLine(o) + "</p>" +
       '<div class="dacts" style="position:relative">' + owedActs(o) + "</div><hr>" + tradeHint() + "</div>";
   }
   function versionB() {
@@ -499,9 +485,7 @@
     var list = dropList();
     if (typeof list === "string") return list;
     var sel = list.filter(function (d) { return d.id === S.sel; })[0] || list[0];
-    var left = byBoss(list).map(function (g) {
-      return '<div class="grp">' + esc(BOSSES[g.b].name) + "</div>" + '<div class="list">' + g.items.map(function (d) { return listItem(d, false, sel.id); }).join("") + "</div>";
-    }).join("");
+    var left = '<div class="list">' + list.map(function (d) { return listItem(d, false, sel.id); }).join("") + "</div>";
     return '<div class="split"><div class="left">' + left + "</div>" + detail(sel) + "</div>";
   }
 
