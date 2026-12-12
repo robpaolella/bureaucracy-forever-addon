@@ -349,7 +349,8 @@ describe("the toolkit's controls (#272)", function()
           button.reasonText.points[1].relativeTo, button.reasonText.points[1].relativePoint,
           button.reasonText.points[1].y })
       end
-      assert.equal(award, copy.points[1].relativeTo)
+      -- and side by side: Copy awards starts past where Award's reason line can end
+      assert.is_true(copy.points[1].x >= Kit.space.card + #"Only the loot master can award." * 6 + 10)
     end)
 
     it("makes the paste box 56 high, and keeps it so if the game resizes it", function()

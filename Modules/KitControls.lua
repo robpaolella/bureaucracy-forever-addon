@@ -515,10 +515,10 @@ local function buildPage(page)
   add("button-primary", "disabled")
   add("button-secondary", "disabled")
   -- Both are placed at once: a reason line anchored to an unplaced button doesn't measure, so the
-  -- measure below would wait for a place that waits for it. Once measured, Copy awards moves clear
-  -- of the wider of Award and its reason.
+  -- measure below would wait for a place that waits for it. Until it measures, Copy awards sits
+  -- clear of Award's reason at a guess of 7 units a character (12 size text); then of the real width.
   award:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card, -188)
-  copy:SetPoint("TOPLEFT", award, "TOPRIGHT", 10, 0)
+  copy:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card + #award.reason * 7 + 10, -188)
   Kit.AfterFonts(function()
     local reason = Kit.Width(award.reasonText)
     if not reason then return false end
