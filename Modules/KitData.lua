@@ -184,18 +184,19 @@ end
 
 -- Sets a one-line text's words, cut with … to fit width once the fonts have loaded (never
 -- between the bytes of one letter). A cut text keeps its whole words in text.whole and has
--- text.cut set, for its tooltip.
+-- text.cut set, for its tooltip. Only the latest call's cut is made.
 function Kit.SetCutText(text, words, width)
   text:SetWordWrap(false)
-  text.whole, text.cut = words, false
+  local request = {}
+  text.whole, text.cut, text.cutRequest = words, false, request
   Kit.SetText(text, words)
   Kit.AfterFonts(function()
-    if text.whole ~= words or text:GetStringWidth() <= width then return end
+    if text.cutRequest ~= request or text:GetStringWidth() <= width then return end
     local keep = #words
     repeat
       keep = keep - 1
       while keep > 0 and inside(words, keep + 1) do keep = keep - 1 end
-      text:SetText(words:sub(1, keep):gsub("%s+$", "") .. "…")
+      Kit.SetText(text, words:sub(1, keep):gsub("%s+$", "") .. "…")
     until keep <= 0 or text:GetStringWidth() <= width
     text.cut = true
   end)

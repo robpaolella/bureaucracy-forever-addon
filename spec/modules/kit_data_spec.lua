@@ -365,6 +365,16 @@ describe("the toolkit's table (#279)", function()
     assert.equal(string.rep("é", #kept / 2), kept)
   end)
 
+  it("makes only the latest cut asked for before the fonts load", function()
+    local text = UIParent:CreateFontString()
+    Kit.SetType(text, "body")
+    Kit.SetCutText(text, string.rep("a", 30), 60)
+    Kit.SetCutText(text, string.rep("a", 30), 220)
+    wow.advance(0)
+    assert.equal(string.rep("a", 30), text.text)
+    assert.is_false(text.cut)
+  end)
+
   it("refuses columns that don't fill the table", function()
     assert.has_error(function() Kit.Table(UIParent, 300, { { "A", width = 100 } }, {}) end,
       "Kit.Table: the columns are 100 wide, not 298")
