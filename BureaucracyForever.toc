@@ -6,6 +6,11 @@
 ## SavedVariables: BureaucracyForeverDB
 
 Core.lua
+Modules\Kit.lua
+Modules\KitSample.lua
+Modules\KitControls.lua
+Modules\KitData.lua
+Modules\KitOverlays.lua
 Modules\Rules.lua
 Modules\Records.lua
 Modules\Tracking.lua

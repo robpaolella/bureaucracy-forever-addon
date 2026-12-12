@@ -403,6 +403,15 @@ describe("BF Probe v7 /bfprobe look", function()
     addMethod("SetMovable", function() end)
     addMethod("SetAllPoints", function() end)
     addMethod("SetTextColor", function() end)
+    -- The toolkit's drawing calls the stand-in gained (#226) are taken away again, so the probe's
+    -- tests see the client they were written for and add each call they need.
+    for _, name in ipairs({ "SetSnapToPixelGrid", "SetTexelSnappingBias", "SetBlendMode", "SetDrawLayer",
+      "SetRotation", "SetDesaturated", "SetGradient", "SetAlpha", "GetAlpha", "SetClipsChildren",
+      "CreateMaskTexture", "AddMaskTexture", "RemoveMaskTexture", "SetJustifyV", "IsMouseOver", "GetFont",
+      "SetShown", "SetEnabled", "SetSpacing", "SetNonSpaceWrap", "SetHighlightColor", "SetCursorPosition",
+      "SetToplevel", "Raise", "EnableKeyboard", "SetPropagateKeyboardInput", "SetHitRectInsets" }) do
+      addMethod(name, nil)
+    end
     _G.IsInInstance = function() return false, "none" end
     _G.InCombatLockdown = function() return false end
     _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
@@ -1427,6 +1436,43 @@ describe("BF Probe v7 /bfprobe loot 4 to 8", function()
     it("reads a hidden message from the other player, with the sender", function()
       wow.fire("CHAT_MSG_ADDON", "BFProbe", "fight 3 12:00:00", "RAID", "Guild Mate")
       assert.matches("CHAT_MSG_ADDON ; from Guild Mate in RAID: fight 3", logged())
+    end)
+  end)
+
+  describe("guild messages", function()
+    it("sends one hidden message on GUILD and logs the result and the group state", function()
+      wow.state.inGuild = true
+      wow.slash("/bfprobe guild")
+      assert.equals(1, #wow.addonMessages)
+      assert.equals("GUILD", wow.addonMessages[1].channel)
+      assert.equals("BFProbe", wow.addonMessages[1].prefix)
+      assert.matches("GUILD_SEND ; GUILD 'guild .-'; call ok true; result Success; in group false, in raid false",
+        logged())
+      assert.matches("sent a hidden message to your guild", lines())
+    end)
+
+    it("logs an error from the call", function()
+      wow.state.inGuild = true
+      _G.C_ChatInfo.SendAddonMessage = function() error("nope") end
+      wow.slash("/bfprobe guild")
+      assert.matches("GUILD_SEND ;.-call ok false;.-nope", logged())
+    end)
+
+    it("sends nothing when not in a guild", function()
+      wow.state.inGuild = false
+      wow.slash("/bfprobe guild")
+      assert.same({}, wow.addonMessages)
+      assert.matches("GUILD_SEND ; not sent: not in a guild", logged())
+    end)
+
+    it("logs a received GUILD message with its sender, and the player's own echo", function()
+      wow.fire("CHAT_MSG_ADDON", "BFProbe", "guild 12:00:00", "GUILD", "Ana Smith")
+      assert.matches("CHAT_MSG_ADDON ; from Ana Smith in GUILD: guild 12:00:00", logged())
+    end)
+
+    it("lists the command in the help", function()
+      wow.slash("/bfprobe")
+      assert.matches("/bfprobe guild", lines())
     end)
   end)
 
