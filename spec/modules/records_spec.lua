@@ -392,9 +392,9 @@ describe("Records", function()
       before = copy(ns.db)
     end)
 
-    it("records no new award, confirmation or attach, not even as no raid", function()
+    it("records no new award, confirmation of one not held, or attach, not even as no raid", function()
       local results = {
-        { Records.Award(ana()) }, { Records.Confirm(key) }, { Records.NotConfirmed(key) },
+        { Records.Award(ana()) }, { Records.Confirm("aw-7f3k2m9q") }, { Records.NotConfirmed(key) },
         { Records.Void("aw-7f3k2m9q") }, { Records.Replace("aw-7f3k2m9q", ana()) },
         { Records.Attach(RAID) },
       }
@@ -402,6 +402,13 @@ describe("Records", function()
       assert.are.same(before, ns.db)
       assert.is_nil(ns.db.noRaid)
       assert.is_nil(ns.db.noRaidOps)
+    end)
+
+    it("still confirms an award made earlier, for an owed item handed over later (#223)", function()
+      local conf, outcome = Records.Confirm(key)
+      assert.are.same({ "recorded", RAID }, { outcome, conf.raid })
+      assert.are.equal("confirmed", Records.Get(key).state)
+      assert.are.same({ nil, "quiet" }, { Records.NotConfirmed(key) })
     end)
 
     it("still voids and replaces an award made earlier (Robert, #7, 2026-10-15)", function()

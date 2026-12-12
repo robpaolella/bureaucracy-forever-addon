@@ -35,4 +35,5 @@ Modules\StartQuestion.lua
 Modules\Notice.lua
 Modules\OutsideHandout.lua
 Modules\TakeAll.lua
+Modules\Owed.lua
 Inbox.lua
