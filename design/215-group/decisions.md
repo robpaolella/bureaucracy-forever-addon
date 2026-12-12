@@ -70,8 +70,8 @@ None.
 
 ## Open items
 None affecting the approved scope. Outside it, for the conductor: the guild-channel
-presence check (#211), the ADDON-SPEC change and #243's extension (#215, comment
-7643433973).
+presence check is in part two's probe (#280) and waits for its run (#211); the
+ADDON-SPEC change and #243's extension are still to do (#215, comment 7643433973).
 
 ## Build handoff
 Merged folder/revision is the feature authority; design A's DESIGN.md governs the
