@@ -1,0 +1,57 @@
+{
+  "design_issue": 213,
+  "covers": [
+    229,
+    230,
+    231,
+    233
+  ],
+  "revision": 1,
+  "versions": {
+    "a": "versions/a.html",
+    "b": "versions/b.html",
+    "c": "versions/c.html"
+  },
+  "states": [
+    "drops",
+    "take-all-corpse",
+    "take-all-done",
+    "take-all-failed",
+    "loot-by-hand",
+    "roll-called",
+    "roll-done",
+    "roll-tie",
+    "roll-hidden",
+    "council",
+    "more-menu",
+    "award-menu",
+    "eligibility-unknown",
+    "unresolved",
+    "boss-fight",
+    "practice",
+    "no-snapshot",
+    "officer-view",
+    "lm-not-officer",
+    "crowded",
+    "empty",
+    "to-trade",
+    "to-trade-menu",
+    "trade-placed",
+    "trade-by-hand",
+    "trade-wrong",
+    "reminder",
+    "minimap-count",
+    "awards",
+    "reserves",
+    "start-question",
+    "start-not-guild",
+    "council-change",
+    "handout-question",
+    "notice-handover",
+    "notice-gone",
+    "settings-loot"
+  ],
+  "themes": [
+    "default"
+  ]
+}

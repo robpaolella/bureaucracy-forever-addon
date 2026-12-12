@@ -1,0 +1,234 @@
+/* Design #212 (design A): the add-on's look. One unit in the game = one CSS pixel here, at window size 100%.
+   Tokens: the guild site's (/git/bureaucracy-forever/DESIGN.md, app/tokens.css), mapped by this folder's DESIGN.md.
+   The game has no letter spacing, blur, shadows or dashed lines for add-on text and frames (DESIGN.md, Limits),
+   so none are used inside the add-on's frames. The backdrop and the prototype bar are not part of the add-on. */
+:root {
+  --ink-950:#06080B; --ink-900:#0A0D12; --ink-850:#0E1219; --ink-800:#141922; --ink-700:#1B222E;
+  --line:#232B38; --line-strong:#323C4C; --line-faint:#141922;
+  --fg:#E8EDF7; --fg-2:#A3AFC2; --fg-3:#6F7C90; --fg-muted:#8D97A8;
+  --sand:#E4C08A; --sand-dim:#8A7350; --sand-wash:#241E14; --sand-hover:#EDD0A5;
+  --teal:#6FC8DC; --teal-dim:#2A6B7C; --teal-wash:#0E2830; --teal-line:#1B4450; --teal-text:#A8DCE8;
+  --ok:#79D0A0; --ok-wash:#12251C; --ok-line:#2E5C44;
+  --warn:#E9B872; --warn-wash:#241E14; --warn-line:#6B5530;
+  --stop:#E08A8A; --stop-wash:#241416; --stop-line:#5A3434;
+  --ui:"Archivo", sans-serif; --display:"Newsreader", serif; --eyebrow:"Cinzel", serif;
+}
+* { box-sizing:border-box; letter-spacing:0; font-synthesis:none; }
+html, body { margin:0; background:#000; color:var(--fg); font-family:var(--ui); -webkit-font-smoothing:antialiased; }
+button, input { font-family:inherit; }
+
+/* ── Prototype bar (not part of the add-on) ───────────────────────────── */
+.proto { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:8px 12px; background:#2b2f36;
+  color:#fff; font:13px/1.3 system-ui, sans-serif; border-bottom:2px dashed #f0a; }
+.proto b { color:#f9c; font-weight:700; }
+.proto label { display:flex; align-items:center; gap:6px; }
+.proto select, .proto button { font:13px system-ui, sans-serif; padding:3px 6px; }
+.proto .hint { color:#cbd; font-size:12px; }
+.proto .hint-inline { color:#cbd; font-size:12px; }
+
+/* ── The game screen: 1440 × 900 units, shrunk only when the page is narrower ── */
+.viewport { position:relative; overflow:hidden; }
+.screen { position:absolute; left:0; top:0; width:1440px; height:900px; transform-origin:0 0; overflow:hidden;
+  background:
+    radial-gradient(ellipse 60% 45% at 30% 75%, #1d2a22 0%, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 75% 30%, #2a2438 0%, transparent 70%),
+    linear-gradient(180deg, #23303d 0%, #1a2129 55%, #141a14 100%); }
+.screen .world-note { position:absolute; left:16px; bottom:70px; font:12px system-ui, sans-serif; color:#ffffff55; }
+.actionbar { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); display:flex; gap:4px; }
+.actionbar i { width:40px; height:40px; border:2px solid #0008; background:#3a3326aa; border-radius:4px; display:block; }
+.minimap { position:absolute; right:22px; top:22px; width:150px; height:150px; border-radius:50%;
+  background:radial-gradient(circle at 40% 40%, #4b5a3a, #263020); border:4px solid #5c5240; }
+.minimap .zone { position:absolute; top:-18px; left:0; right:0; text-align:center; font:12px system-ui; color:#ffd100; }
+
+/* ── Minimap button (the guild logo, Media/Logo.tga) ─────────────────── */
+.mmb { position:absolute; width:32px; height:32px; border-radius:50%; right:18px; top:140px; padding:0; cursor:pointer;
+  background:var(--ink-900) center/30px 30px no-repeat; border:1px solid var(--line-strong); }
+.mmb:hover, .mmb.hover { border-color:var(--sand-dim); filter:brightness(1.1); }
+
+/* ── Shared frame pieces ─────────────────────────────────────────────── */
+.win { position:absolute; left:50%; top:50%; width:880px; height:580px; display:flex; flex-direction:column;
+  background:var(--ink-950); border:1px solid var(--line-strong); border-radius:8px; overflow:hidden;
+  transform:translate(-50%, -50%) scale(var(--s, 1)); transform-origin:center; }
+.wordmark { display:block; height:30px; width:auto; }
+.mark { display:block; width:18px; height:20px; }
+.xbtn { width:28px; height:28px; border:0; border-radius:4px; background:transparent; color:var(--fg-2);
+  font:400 20px/28px var(--ui); cursor:pointer; padding:0; }
+.xbtn:hover, .xbtn.hover { background:var(--ink-800); color:var(--fg); }
+.content { position:relative; flex:1; min-height:0; overflow:hidden; }
+.scroll { position:absolute; inset:0; overflow-y:auto; padding:20px 24px 24px; scrollbar-width:none; }
+.scroll::-webkit-scrollbar { display:none; }
+/* The add-on's own scroll bar: a 4-unit track and thumb, drawn as flat colour. */
+.sbar { position:absolute; right:4px; top:8px; bottom:8px; width:4px; border-radius:2px; background:var(--ink-800); }
+.sbar i { position:absolute; left:0; right:0; border-radius:2px; background:var(--line-strong); display:block; }
+.sbar.hidden { display:none; }
+
+.eyebrow { font:600 10px/1.2 var(--eyebrow); color:var(--sand); text-transform:uppercase; }
+.h1 { font:400 24px/1.15 var(--display); color:var(--fg); margin:4px 0 0; }
+.h2 { font:600 16px/1.25 var(--display); color:var(--fg); margin:0; }
+.body { font:400 13px/1.5 var(--ui); color:var(--fg-2); margin:0; }
+.small { font:400 12px/1.45 var(--ui); color:var(--fg-3); margin:0; }
+.strong { font-weight:500; color:var(--fg); }
+.num { font-variant-numeric:tabular-nums; }
+.sect-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:16px; }
+
+/* Buttons: 28 high (24 small), radius 4. Hover is a brighter fill; the game has no filter. */
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:28px; padding:0 14px; border-radius:4px;
+  font:600 13px/1 var(--ui); border:1px solid transparent; cursor:pointer; white-space:nowrap; }
+.btn.sm { height:24px; padding:0 10px; font-size:12px; }
+.btn.primary { background:var(--sand); color:var(--ink-950); }
+.btn.primary:hover, .btn.primary.hover { background:var(--sand-hover); }
+.btn.secondary { background:transparent; color:var(--fg); border-color:var(--line-strong); }
+.btn.secondary:hover, .btn.secondary.hover { background:var(--ink-800); }
+.btn.quiet { background:transparent; color:var(--fg-2); }
+.btn.quiet:hover, .btn.quiet.hover { background:var(--ink-800); color:var(--fg); }
+.btn.danger { background:transparent; color:var(--stop); border-color:var(--stop-line); }
+.btn.danger:hover, .btn.danger.hover { background:var(--stop-wash); }
+.btn:disabled, .btn.disabled { background:var(--ink-700); color:var(--fg-3); border-color:transparent; cursor:not-allowed; }
+/* Pressed: the hover fill, the label 1 unit lower (height kept). */
+.btn.pressed, .btn:active:not(.disabled) { padding-top:2px; }
+.reason { font:400 12px/1.4 var(--ui); color:var(--fg-3); margin-top:4px; }
+.caret { width:8px; height:8px; flex:none; }
+
+/* Pills: full round, 18 high. Status pills carry a dot (Circle.tga) and a word. */
+.pill { display:inline-flex; align-items:center; gap:6px; height:18px; padding:0 8px; border-radius:9px; border:1px solid;
+  font:600 11px/1 var(--ui); white-space:nowrap; }
+.pill .dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
+.pill.ok { color:var(--ok); background:var(--ok-wash); border-color:var(--ok-line); }
+.pill.warn { color:var(--warn); background:var(--warn-wash); border-color:var(--warn-line); }
+.pill.stop { color:var(--stop); background:var(--stop-wash); border-color:var(--stop-line); }
+.pill.neutral { color:var(--fg-muted); background:var(--ink-700); border-color:var(--line-strong); }
+.pill.officer { color:var(--sand); background:var(--sand-wash); border-color:var(--sand-dim); }
+.pill.council { color:var(--teal-text); background:var(--teal-wash); border-color:var(--teal-line); }
+.pill.hr { color:var(--sand); background:var(--sand-wash); border-color:var(--sand-dim); }
+.pill.sr { color:var(--teal); background:var(--teal-wash); border-color:var(--teal-line); }
+.tag { display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:2px; border:1px solid var(--line-strong);
+  background:var(--ink-700); color:var(--fg-2); font:600 11px/1 var(--ui); }
+
+/* Cards and setting rows */
+.card { background:var(--ink-850); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:12px; }
+.card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 0; border-top:1px solid var(--line-faint); }
+.row:first-of-type { border-top:0; }
+.row .lbl { font:500 13px/1.35 var(--ui); color:var(--fg); }
+.row .help { font:400 12px/1.45 var(--ui); color:var(--fg-3); margin-top:2px; }
+.row .ctl { display:flex; align-items:center; gap:8px; flex:none; }
+.kv { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font:400 13px/1.4 var(--ui); color:var(--fg-2); }
+.kv dt { font:600 11px/1.6 var(--ui); color:var(--fg-3); text-transform:uppercase; }
+.kv dd { margin:0; }
+
+/* Toggle: 36 × 20 track, 14 knob. Off: ink-700 with a line; on: teal-dim with a teal knob. */
+.toggle { width:36px; height:20px; border-radius:10px; padding:2px; border:1px solid var(--line-strong); background:var(--ink-700);
+  display:inline-flex; align-items:center; cursor:pointer; flex:none; }
+.toggle i { width:14px; height:14px; border-radius:50%; background:var(--fg-3); display:block; }
+.toggle.on { background:var(--teal-dim); border-color:var(--teal-dim); justify-content:flex-end; }
+.toggle.on i { background:var(--teal); }
+.toggle.disabled { opacity:.5; cursor:not-allowed; }
+.toggle-word { font:600 12px/1 var(--ui); color:var(--fg-2); min-width:22px; }
+
+/* Checkbox: 16 square, radius 2; ticked shows Tick.tga in ink on teal. */
+.check { display:inline-flex; align-items:center; gap:8px; font:400 13px/1.3 var(--ui); color:var(--fg-2); cursor:pointer; }
+.check .box { width:16px; height:16px; border-radius:2px; border:1px solid var(--line-strong); background:var(--ink-700);
+  display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.check.on .box { background:var(--teal); border-color:var(--teal); }
+.check.disabled { opacity:.5; cursor:not-allowed; }
+
+/* Segmented control: 28 high, 4 gap, selected teal. */
+.seg { display:inline-flex; gap:4px; }
+.seg button { height:28px; padding:0 10px; border-radius:4px; border:1px solid var(--line-strong); background:var(--ink-800);
+  color:var(--fg-2); font:600 12px/1 var(--ui); cursor:pointer; }
+.seg button:hover, .seg button.hover { background:var(--ink-700); color:var(--fg); }
+.seg button.sel { border-color:var(--teal); background:var(--teal-wash); color:var(--fg); }
+
+/* Text field: 28 high (a paste box is taller), ink-700, strong line, radius 4. */
+.field-label { display:block; font:600 11px/16px var(--ui); color:var(--fg-2); text-transform:uppercase; margin-bottom:4px; }
+.input { height:28px; width:100%; padding:0 10px; border-radius:4px; border:1px solid var(--line-strong); background:var(--ink-700);
+  color:var(--fg); font:400 13px/26px var(--ui); white-space:nowrap; overflow:hidden; text-overflow:clip; }
+.input.ph { color:var(--fg-3); }
+.input.focus { border-color:var(--teal); }
+.input.invalid { border-color:var(--stop); background:var(--stop-wash); }
+.input.ro { background:var(--ink-800); border-color:var(--line); color:var(--fg-2); }
+.input.area { height:56px; line-height:1.4; padding:6px 10px; white-space:normal; }
+.field-error { font:400 12px/1.4 var(--ui); color:var(--stop); margin-top:4px; }
+.field-hint { font:400 12px/1.4 var(--ui); color:var(--fg-3); margin-top:4px; }
+.paste { display:flex; gap:8px; align-items:flex-start; }
+.paste .input { flex:1; }
+
+/* Note bar: a full-width message in the window, washed by its status. */
+.note { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:4px; border:1px solid; font:400 13px/1.4 var(--ui); margin-bottom:14px; }
+.note.warn { background:var(--warn-wash); border-color:var(--warn-line); color:var(--fg); }
+.note.warn .w { color:var(--warn); font-weight:600; }
+.note.info { background:var(--teal-wash); border-color:var(--teal-line); color:var(--teal-text); }
+.note.stop { background:var(--stop-wash); border-color:var(--stop-line); color:var(--fg); }
+
+/* Table: 24 header (11 uppercase), 32 rows, faint separators, numbers right-aligned. */
+.tbl { width:100%; border-collapse:collapse; font:400 13px/1.3 var(--ui); color:var(--fg-2); }
+.tbl th { height:24px; padding:0 10px; text-align:left; font:600 11px/1 var(--ui); color:var(--fg-3); text-transform:uppercase;
+  background:var(--ink-850); border-bottom:1px solid var(--line); white-space:nowrap; }
+.tbl td { height:32px; padding:0 10px; border-bottom:1px solid var(--line-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px; }
+.tbl tr.hover td, .tbl tbody tr:hover td { background:var(--ink-800); }
+.tbl tr.sel td { background:var(--teal-wash); }
+.tbl .r { text-align:right; font-variant-numeric:tabular-nums; }
+.tbl-wrap { border:1px solid var(--line); border-radius:4px; overflow:hidden; background:var(--ink-900); }
+.tbl tbody tr:last-child td { border-bottom:0; }
+.tbl .trunc { display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+.cls { font-weight:500; }
+.cicon { display:inline-block; width:14px; height:14px; border-radius:2px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
+.item { display:inline-flex; align-items:center; gap:6px; font-weight:500; }
+.item .ic { width:18px; height:18px; border-radius:2px; border:1px solid; background:linear-gradient(135deg,#3b3f4a,#1c1f26); flex:none; }
+
+/* Menu and picker: ink-800, strong line, radius 4, 28 rows, selected teal-wash with a tick. */
+.menu { position:absolute; z-index:20; min-width:220px; padding:4px; background:var(--ink-800); border:1px solid var(--line-strong); border-radius:4px; }
+.menu .mi { display:flex; align-items:center; gap:8px; height:28px; padding:0 8px; border-radius:2px; font:400 13px/1 var(--ui); color:var(--fg-2); white-space:nowrap; }
+.menu .mi .sub { margin-left:auto; font-size:12px; color:var(--fg-3); padding-left:16px; }
+.menu .mi.hover { background:var(--ink-700); color:var(--fg); }
+.menu .mi.sel { background:var(--teal-wash); color:var(--fg); }
+.menu .mi.dis { color:var(--fg-3); }
+.menu .mi .tk { width:12px; flex:none; }
+.menu .sep { height:1px; background:var(--line); margin:4px 0; }
+.picker { display:inline-flex; align-items:center; justify-content:space-between; gap:10px; height:28px; padding:0 10px; min-width:200px;
+  border-radius:4px; border:1px solid var(--line-strong); background:var(--ink-700); color:var(--fg); font:400 13px/1 var(--ui); cursor:pointer; }
+.picker.open { border-color:var(--teal); }
+
+/* Tooltip: ink-800, strong line, radius 4. */
+.tip { position:absolute; z-index:30; max-width:260px; padding:8px 10px; background:var(--ink-800); border:1px solid var(--line-strong); border-radius:4px; }
+.tip .t1 { font:600 13px/1.3 var(--ui); color:var(--fg); }
+.tip .t2 { font:400 12px/1.45 var(--ui); color:var(--fg-2); margin-top:2px; }
+.tip .t3 { font:400 12px/1.45 var(--ui); color:var(--fg-3); }
+
+/* Notice: a window in the middle of the screen. Small pop-up: outside the window, movable. */
+.notice { position:absolute; z-index:40; left:50%; top:50%; width:420px; transform:translate(-50%,-50%); padding:20px;
+  background:var(--ink-800); border:1px solid var(--line-strong); border-radius:8px; }
+.notice .h2 { font:400 20px/1.2 var(--display); margin-bottom:8px; }
+.notice .acts, .popup .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+.notice .xbtn { position:absolute; right:10px; top:10px; }
+.popup { position:absolute; z-index:35; width:300px; padding:12px 14px; background:var(--ink-800); border:1px solid var(--line-strong); border-radius:8px; }
+.popup .ph { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.popup .ph .eyebrow { flex:1; }
+.popup .acts { margin-top:12px; }
+.timebar { height:3px; background:var(--ink-700); border-radius:2px; margin-top:12px; overflow:hidden; }
+.timebar i { display:block; height:100%; background:var(--teal); }
+
+/* Empty state: card fill, a 1-unit line (the game draws no dashes), the guild mark at 28%. */
+.empty { display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:36px 24px;
+  background:var(--ink-850); border:1px solid var(--line-strong); border-radius:8px; }
+.empty img { width:28px; height:32px; opacity:.28; }
+.empty .t { font:600 15px/1.3 var(--ui); color:var(--fg); }
+.empty .d { font:400 13px/1.5 var(--ui); color:var(--fg-2); max-width:340px; }
+
+/* Toolkit sample sheet (the /bf toolkit page) */
+.sheet { position:absolute; inset:20px; display:flex; flex-direction:column; background:var(--ink-950); border:1px solid var(--line-strong); border-radius:8px; overflow:hidden; }
+.sheet-head { display:flex; align-items:center; gap:14px; height:44px; padding:0 16px; background:var(--ink-900); border-bottom:1px solid var(--line); }
+.sheet-head .ttl { font:500 14px/1 var(--ui); color:var(--fg-2); }
+.sheet-body { position:relative; flex:1; padding:20px 24px; display:grid; gap:16px 20px; grid-template-columns:repeat(3, 1fr); align-content:start; }
+.kit { background:var(--ink-850); border:1px solid var(--line); border-radius:8px; padding:14px 16px; position:relative; }
+.kit > .eyebrow { margin-bottom:10px; display:block; }
+.kit .line { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-bottom:10px; }
+.kit .line:last-child { margin-bottom:0; }
+.kit .cap { font:400 11px/1.3 var(--ui); color:var(--fg-3); width:100%; margin:-4px 0 0; }
+.span2 { grid-column:span 2; }
+.span3 { grid-column:span 3; }
+.mini-list { position:relative; height:160px; border:1px solid var(--line); border-radius:4px; overflow:hidden; background:var(--ink-900); }
+.mini-list .rows { padding-right:10px; }
+.mini-list .lr { display:flex; align-items:center; justify-content:space-between; height:28px; padding:0 10px; border-bottom:1px solid var(--line-faint); font:400 13px/1 var(--ui); color:var(--fg-2); }
+.focusring { outline:2px solid var(--teal); outline-offset:2px; }
+.proto-only { outline:1px dashed #f0a; }
