@@ -139,6 +139,7 @@ only each had:
   and `-trade` (the last with the game's trade window open, on the other-raid notice).
   Everything else passed: authority, usability, the helper and paste paths, the
   prototype contract (keyboard proof 12/12, no outbound request).
+  **Re-check: PASS** on the fix (commit a62b4b8, 52 states, 104 images).
 
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
