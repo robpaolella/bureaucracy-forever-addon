@@ -26,8 +26,8 @@
 .gr.me, .sb.me { background:var(--teal-wash); }
 .gr .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .gr .rl { width:64px; flex:none; color:var(--fg-3); font-size:12px; }
-.gr .sc { width:150px; flex:none; }
-.gr .ac { width:80px; flex:none; }
+.gr .sc { width:140px; flex:none; }
+.gr .ac { width:112px; flex:none; white-space:nowrap; }
 .gr .bc { width:96px; flex:none; text-align:right; }
 .gr.gh { height:24px; background:var(--ink-850); border-bottom:1px solid var(--line); font:600 11px/1 var(--ui); color:var(--fg-3); text-transform:uppercase; }
 .gr.gh:hover { background:var(--ink-850); }
@@ -79,9 +79,9 @@
 .spanel { flex:0 0 232px; align-self:flex-start; padding:14px; background:var(--ink-850); border:1px solid var(--line); border-radius:8px; }
 .spanel .pk-wrap, .spanel .picker { width:100%; min-width:0; }
 .spanel .pk-menu { min-width:360px; }
-.sp-sec { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; }
+.sp-sec { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
 .sp-big { font:600 14px/1.3 var(--ui); color:var(--fg); margin-bottom:6px; }
-.cr { display:flex; align-items:center; justify-content:space-between; height:22px; font:400 12px/1 var(--ui); color:var(--fg-2); }
+.cr { display:flex; align-items:center; justify-content:space-between; height:19px; font:400 12px/1 var(--ui); color:var(--fg-2); }
 .cr .num { color:var(--fg); font-weight:500; }
 .sp-act .btn { width:100%; }
 .clist { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; }

@@ -104,7 +104,7 @@
     "auto-raid": "The party became a raid: the rest invited",
     "typical": "Forming: a raid of 26, every state",
     "skip-off": "Skip people who declined: off",
-    "row-tips": "Tooltips: a state and the add-on",
+    "row-tips": "Tooltips: a state and a missing add-on",
     "unmatched": "A game message tied to no one",
     "stopped": "A batch stopped (lost the right to invite)",
     "refused": "The game didn't make the party a raid",
@@ -224,7 +224,10 @@
     }
     m.roster = show ? people(m.lists.roster, false) : [];
     m.standby = show ? people(m.lists.standby, true) : [];
-    m.roster.concat(m.standby).forEach(function (p) { if (p.st === "notfound") p.addon = null; });
+    m.roster.concat(m.standby).forEach(function (p) {
+      if (p.st === "notfound") p.addon = null;
+      p.inGroup = p.st === "in" || (p.st === "you" && m.group.kind !== "none"); // alone, you're not in a group
+    });
     var why = { raid: "Only the raid leader or an assistant can invite.", party: "Only the party leader can invite." }[m.rights];
     m.canInvite = show && !why;
     var batch = m.roster.filter(function (p) { return REINVITE[p.st] && !(m.skip && p.st === "declined"); });
@@ -263,7 +266,7 @@
   }
   var ROLE = { tank: "Tank", healer: "Healer", dps: "DPS" };
   var ROLES = { tank: "Tanks", healer: "Healers", dps: "DPS" };
-  function inGroupCount(list) { return list.filter(function (p) { return p.st === "in" || p.st === "you"; }).length; }
+  function inGroupCount(list) { return list.filter(function (p) { return p.inGroup; }).length; }
   function groupLine(m) {
     var g = m.group;
     return g.kind === "none" ? "You're not in a group" : g.kind === "party" ? "Party: " + g.n + " of 5" : "Raid group: " + g.n + " of 40";
@@ -324,10 +327,11 @@
   function colHead(o) {
     return '<div class="gr gh"><span class="nm">Character</span>' + (o && o.role ? '<span class="rl">Role</span>' : "") + '<span class="sc">State</span><span class="ac">Add-on</span><span class="bc"></span></div>';
   }
-  function tips(m) {
+  function tips(m) { // hovering Doran Fairweather's state, then Bram Ironvein's add-on mark
     if (!m.tips) return "";
-    return tip("No answer", ST.noanswer[2], "Invite again sends a new invite.", "left:" + (V === "c" ? 470 : 300) + "px;top:" + (V === "a" ? 372 : V === "b" ? 356 : 300) + "px") +
-      tip("Version 1.9.2", "Yours is 2.0.0: they need to update.", "", "left:" + (V === "c" ? 640 : V === "b" ? 460 : 540) + "px;top:" + (V === "a" ? 520 : V === "b" ? 470 : 440) + "px");
+    var at = { a: [500, 376, 640, 310], b: [215, 404, 360, 340], c: [495, 300, 600, 236] }[V];
+    return tip("Declined", ST.declined[2], "Invite again sends a new invite.", "left:" + at[0] + "px;top:" + at[1] + "px") +
+      tip("Not seen", "They're offline, or don't have the add-on.", "", "left:" + at[2] + "px;top:" + at[3] + "px");
   }
 
   // ── The section's heading (design A, unchanged) ──────────────────────
@@ -385,13 +389,13 @@
   body.c = function (m) {
     var all = m.roster.concat(m.standby);
     var counts = ["in", "invited", "declined", "noanswer", "notfound", "other", "full", "out"].map(function (k) {
-      var n = all.filter(function (p) { return p.st === k || (k === "in" && p.st === "you"); }).length;
+      var n = all.filter(function (p) { return k === "in" ? p.inGroup : p.st === k; }).length;
       return n ? '<div class="cr">' + stateWord({ st: k }) + '<span class="num">' + n + "</span></div>" : "";
     }).join("");
     var panel = '<div class="spanel"><span class="field-label">Roster of</span>' + picker(m) + '<div class="small" style="margin-top:6px">' + esc(asOf(m)) + "</div>" +
+      '<div class="sp-sec sp-act">' + inviteButton(m) + reason(m) + '<div style="margin-top:10px">' + skipBox(m) + "</div></div>" +
       '<div class="sp-sec"><div class="sp-big">' + groupLine(m) + "</div>" + (m.raid && !m.empty ? counts : "") + "</div>" +
-      (addonLine(m) ? '<div class="sp-sec small">' + addonLine(m) + "</div>" : "") +
-      '<div class="sp-sec sp-act">' + inviteButton(m) + reason(m) + '<div style="margin-top:10px">' + skipBox(m) + "</div></div></div>";
+      (addonLine(m) ? '<div class="sp-sec small">' + addonLine(m) + "</div>" : "") + "</div>";
     var list;
     if (m.empty || !m.raid) list = emptyBody(m);
     else {
