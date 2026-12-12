@@ -37,4 +37,5 @@ Modules\OutsideHandout.lua
 Modules\TakeAll.lua
 Modules\Owed.lua
 Modules\Trade.lua
+Modules\Window.lua
 Inbox.lua
