@@ -48,7 +48,28 @@ Each is built from design A's toolkit; Robert's "merge" of the design PR approve
 Pending Robert's choice.
 
 ## Independent critique
-Pending.
+- **Reviewer:** GPT-5.6 Terra (openai/gpt-5.6-terra, thinking medium), routed by
+  `route.ts role checker --maker opus-5-5`; maker anthropic/claude-opus-5-5. Command:
+  `read-only-run.ts <repo> review /git/maestro/skills/design-feature/reviewer-prompt.md
+  "<design folder, evidence /tmp/design-review-7Qf0kz/versions, maker>" -- --model
+  openai/gpt-5.6-terra --thinking medium`, run 2026-12-11 on commit a890d79.
+- **First verdict: FIXES**, two items. All 222 images read and judged as passing on sight;
+  brief, authority, usability and safety passed.
+  1. The manifest records the 1440 captures as 1440 × 900, but they are 1440 × 968 (the
+     prototype controls bar sits above the game screen). Fixed by recording that in
+     brief.md; the manifest is the shared helper's and is left as it is.
+  2. Keyboard and local actions: menu items weren't reachable by Tab, several buttons
+     (Award, Disenchant/bank, Handed over, Undo) did nothing, and no focus ring showed.
+     Fixed in `work/213-loot/src`: menu items take Tab and act, those buttons take the
+     row off its list, a keyboard-opened menu takes the focus, a teal `:focus-visible`
+     ring. Also fixed on the way: `awardMenu`'s position argument was hidden by a local
+     list, and B's award menu now scrolls inside the window. Proof:
+     `work/213-loot/keyboard-proof.mjs` (34 checks, network off, real key presses).
+- **Re-check: PASS** on both fixes (commit bbf5c57, refreshed images and manifest).
+- **Its observations, not must-fixes:** A is fastest for "award and move on"; B is a
+  calmer review mode whose council view needs the detail pane to scroll; C makes
+  expiring trades stand out but puts new drops below the owed list. Decisions i and ii
+  are left to Robert.
 
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
