@@ -131,6 +131,15 @@ only each had:
   expiring trades stand out but puts new drops below the owed list. Decisions i and ii
   are left to Robert.
 
+- **The reload states' critique** (only the states added or changed for #289): GPT-5.6
+  Terra (openai/gpt-5.6-terra, thinking medium), routed by `route.ts role checker
+  --maker opus-5-5`, same command with evidence `/tmp/design-review-nLFlU6/approved`, on
+  commit 7ce883d. **Verdict: FIXES**, one item: only the loot-window and boss-fight
+  reasons were shown. Fixed by four states, `reload-unsafe-combat`, `-takeall`, `-roll`
+  and `-trade` (the last with the game's trade window open, on the other-raid notice).
+  Everything else passed: authority, usability, the helper and paste paths, the
+  prototype contract (keyboard proof 12/12, no outbound request).
+
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
 | --- | --- | --- | --- | --- |

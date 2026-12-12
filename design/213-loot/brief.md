@@ -94,7 +94,7 @@ One theme, `default`. Every state works in all three versions.
 | reload-lock-paste | The same, pasted and no helper | "…You pasted them at 18:12. On Hyjal Summit's raid page, choose Copy reserves and paste it in Settings, under Site connection." | Later, Open Settings |
 | reload-same | A reload brought nothing newer | Notice "The final reserves haven't arrived": the helper still has the 18:12 reserves; check it's running; "Once it is, Reload from Settings, under Site connection." | Later, Open Settings |
 | reload-other-raid / reload-other-raid-paste | Another officer chose a raid not loaded here | Notice "Onyxia's Lair isn't loaded here": "Corwin Ashdown set this group to Onyxia's Lair, but its reserves aren't in your add-on." Then Reload from the helper, or the paste ask | Later, Reload / Later, Open Settings |
-| reload-unsafe | Reload clicked with the game's loot window open | The lock notice with a red note: "Not reloaded: the loot window is open. Close it, then Reload." | Reload again once safe |
+| reload-unsafe / reload-unsafe-combat / -takeall / -roll / -trade | Reload clicked at an unsafe moment: the loot window open, combat, Take all running, a roll-off reading rolls, the trade window open (the other-raid notice) | The notice with a red note, one per reason, e.g. "Not reloaded: the loot window is open. Close it, then Reload." (all six in decisions.md, The reload states, 3) | Reload again once safe |
 | reload-type | A click can't reload in Forever (#287) | The lock notice ends "Type /reload in chat to load the final list."; no Reload button | Later |
 | start-question (changed) / start-question-pasted | The raid question | Under the raids: "Hyjal Summit's reserves were loaded at 18:12." with a small Reload; without the helper "Hyjal Summit's reserves were pasted at 18:12.", no Reload. Hidden when Not a guild run is picked | Reload |
 | settings-connection / settings-connection-unsafe / settings-connection-paste | Settings, Site connection (design A's card) | "Through the desktop helper. It read 2 raids when you logged in at 18:12." and "Reload for the newest reserves and raids from the site." with Reload; in a boss fight "Not reloaded: a boss fight is on. Reload once it ends."; without the helper, the paste field "Paste reserves" with "A newer Copy reserves replaces that raid's reserves. Another raid is added." | Reload; Load |
@@ -124,7 +124,7 @@ versions reuse design A's toolkit and window code with the probe's six static TT
   `file://` with the network off.
 - Captures: `node /git/maestro/scripts/design.ts shots design/213-loot --out <dir>`
   (222 images: 3 versions × 37 states × 1 theme × 2 widths, before the reload states were
-  added; the approved capture has 48 states, 96 images). Each 1440 image is 1440 × 968: the
+  added; the approved capture has 52 states, 104 images). Each 1440 image is 1440 × 968: the
   1440 × 900 game screen under the 68-pixel prototype controls bar. The helper's
   manifest records the 1440 × 900 viewport it asked for, not that bar.
 - Approved: `index.html` is version A as `build.py` wrote it (`versions/a.html`), copied
