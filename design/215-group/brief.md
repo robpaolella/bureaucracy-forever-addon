@@ -112,11 +112,13 @@ all inlined.
 - Source: `work/215-group/` (`build.py`; `src/group.css` what the section adds,
   `src/app.js` states, sample data and the three layouts, `src/page.html`), plus design
   A's `work/212-addon-look/src/style.css` and `shell.css`.
-  `python3 work/215-group/build.py` writes `versions/a.html`, `b.html`, `c.html`.
+  `python3 work/215-group/build.py` wrote `versions/a.html`, `b.html`, `c.html` while
+  Robert chose; since approval it writes `index.html` (version A).
 - Offline proof: each version opened by `file://` with network off; fonts and images
   render and the files hold no external URLs.
 - Captures: `node /git/maestro/scripts/design.ts shots design/215-group --out <dir>`
-  (138 images: 3 versions × 23 states × 1 theme × 2 widths).
+  (138 images of the three versions in `screenshots/all/`; 46 of the approved
+  `index.html` in `screenshots/approved/`).
 - Host parts used: none (no host file).
 
 ## Confirmed decisions
@@ -135,11 +137,12 @@ Recorded on #215 (comment 7643433621), 2026-12-11:
    stand-by has the player; (3) on several or none, the one under way, else the soonest.
    The picker changes it; a warn note says when it isn't the group's raid: "This sounds
    good in this order." (Changes #201's rule; its re-prep reconciles.)
+6. Layout: version A, stand-by below the roster and the actions in a toolbar: "I like
+   A overall." Dropping B and C and approving A: "Yes and yes." (2026-12-11)
 
 ## Real-site experiment
 None.
 
 ## Open decisions
-The layout, asked as two questions (see decisions.md): where stand-by sits (below, A
-and C; beside, B) and where the actions and counts sit (top toolbar, A and B; side
-panel, C).
+None. Robert chose version A for both layout questions: stand-by below the roster, and
+the actions in a toolbar above the lists (decisions.md).

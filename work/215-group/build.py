@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Builds design/215-group/versions/<v>.html from src/, on design A's toolkit (work/212-addon-look/src).
+"""Builds design/215-group/index.html (version A, approved) from src/, on design A's toolkit (work/212-addon-look/src).
+Versions B and C were written to versions/ while Robert chose; their captures are in screenshots/all/.
 Run from anywhere: python3 work/215-group/build.py"""
 import base64, pathlib, subprocess
 here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[1]
 media = repo / "spec/probe/BFProbe/Media"
 kit = repo / "work/212-addon-look/src"  # design A, the style authority
-out = repo / "design/215-group/versions"
+out = repo / "design/215-group"
 site = pathlib.Path("/git/bureaucracy-forever")
 def b64(p): return base64.b64encode(pathlib.Path(p).read_bytes()).decode()
 def site_file(path):  # site commit ac394c2, as design A
@@ -22,12 +23,12 @@ subs = {
     "CSS": (kit / "style.css").read_text() + (kit / "shell.css").read_text() + (here / "src/group.css").read_text(),
     "JS": (here / "src/app.js").read_text(),
 }
-names = {"a": "stacked like the raid page", "b": "stand-by beside the roster", "c": "a summary panel"}
+names = {"a": "stacked like the raid page"}
 tpl = (here / "src/page.html").read_text()
 out.mkdir(parents=True, exist_ok=True)
 for v, n in names.items():
     html = tpl
     for k, val in {**subs, "V": v, "VU": v.upper(), "VNAME": n}.items():
         html = html.replace("{{" + k + "}}", val)
-    (out / (v + ".html")).write_text(html)
-    print(out / (v + ".html"), len(html))
+    (out / "index.html").write_text(html)
+    print(out / "index.html", len(html))
