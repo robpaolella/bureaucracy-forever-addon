@@ -403,6 +403,15 @@ describe("BF Probe v7 /bfprobe look", function()
     addMethod("SetMovable", function() end)
     addMethod("SetAllPoints", function() end)
     addMethod("SetTextColor", function() end)
+    -- The toolkit's drawing calls the stand-in gained (#226) are taken away again, so the probe's
+    -- tests see the client they were written for and add each call they need.
+    for _, name in ipairs({ "SetSnapToPixelGrid", "SetTexelSnappingBias", "SetBlendMode", "SetDrawLayer",
+      "SetRotation", "SetDesaturated", "SetGradient", "SetAlpha", "GetAlpha", "SetClipsChildren",
+      "CreateMaskTexture", "AddMaskTexture", "RemoveMaskTexture", "SetJustifyV", "IsMouseOver", "GetFont",
+      "SetShown", "SetEnabled", "SetSpacing", "SetNonSpaceWrap", "SetHighlightColor", "SetCursorPosition",
+      "SetToplevel", "Raise", "EnableKeyboard", "SetPropagateKeyboardInput", "SetHitRectInsets" }) do
+      addMethod(name, nil)
+    end
     _G.IsInInstance = function() return false, "none" end
     _G.InCombatLockdown = function() return false end
     _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end

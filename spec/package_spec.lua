@@ -30,7 +30,9 @@ describe("the release zip", function()
     local _, files = wow.readToc()
     local expected = { ["BureaucracyForever/BureaucracyForever.toc"] = true }
     for _, file in ipairs(files) do expected["BureaucracyForever/" .. file:gsub("\\", "/")] = true end
-    for file in shell("ls Media"):gmatch("[^\n]+") do expected["BureaucracyForever/Media/" .. file] = true end
+    for file in shell("find Media -type f"):gmatch("[^\n]+") do
+      expected["BureaucracyForever/" .. file] = true
+    end
     local listing = shell("unzip -Z1 " .. zip)
     for path in listing:gmatch("[^\n]+") do
       if not path:match("/$") then
@@ -39,6 +41,24 @@ describe("the release zip", function()
       end
     end
     assert.same({}, expected)
+  end)
+
+  it("holds the toolkit's fonts, their licences, its images and its three page files (#226)", function()
+    local listing = "\n" .. shell("unzip -Z1 " .. zip) .. "\n"
+    local files = {
+      "Fonts/Archivo-Regular.ttf", "Fonts/Archivo-Medium.ttf", "Fonts/Archivo-SemiBold.ttf",
+      "Fonts/Newsreader-Regular.ttf", "Fonts/Newsreader-SemiBold.ttf", "Fonts/Cinzel-SemiBold.ttf",
+      "Fonts/archivo-OFL.txt", "Fonts/newsreader-OFL.txt", "Fonts/cinzel-OFL.txt",
+      "Wordmark.tga", "Mark.tga", "Logo.tga", "RoundedSquare.tga", "Circle.tga", "Icons/Tick.tga",
+      "Icons/Caret.tga",
+    }
+    for _, file in ipairs(files) do
+      assert.truthy(listing:find("\nBureaucracyForever/Media/" .. file .. "\n", 1, true), file)
+    end
+    for _, file in ipairs({ "Kit", "KitSample", "KitControls", "KitData", "KitOverlays" }) do
+      assert.truthy(listing:find("\nBureaucracyForever/Modules/" .. file .. ".lua\n", 1, true), file)
+    end
+    assert.is_nil(listing:find("Variable", 1, true))
   end)
 
   it("loads in the stand-in and reports the stamped version", function()
@@ -54,5 +74,61 @@ describe("the release zip", function()
 
   it("leaves the .toc in git at the development version", function()
     assert.equal("0.0.0-dev", wow.readToc().Version)
+  end)
+end)
+
+-- The game on Windows finds a file whatever the case of its name; the zip is built on Linux, where
+-- case counts, so a name that differs only in case would ship a file the game can't find on a
+-- Mac, or none at all. Every name the .toc and the code use must match a file's exactly.
+describe("file names", function()
+  local files = {}
+
+  setup(function()
+    for path in shell("find . -type f -not -path './.git/*'"):gmatch("[^\n]+") do
+      files[path:sub(3)] = true
+    end
+  end)
+
+  -- Whether a path the game is given (backslashes; an image may leave out its extension) is a file.
+  local function found(path)
+    path = path:gsub("\\", "/")
+    return files[path] or files[path .. ".tga"] or files[path .. ".blp"] or false
+  end
+
+  it("match the files the .toc lists exactly", function()
+    local _, list = wow.readToc()
+    for _, file in ipairs(list) do assert.is_true(found(file), file) end
+  end)
+
+  it("match the media the code names exactly, the toolkit's fonts and images included", function()
+    local ns = wow.start()
+    local names = {}
+    for _, file in ipairs(ns.Kit.fonts) do names[#names + 1] = ns.Kit.FontFile(file) end
+    for _, file in ipairs(ns.Kit.images) do names[#names + 1] = ns.Kit.MEDIA .. file end
+    local _, list = wow.readToc()
+    for _, file in ipairs(list) do
+      local text = assert(io.open((file:gsub("\\", "/")))):read("*a")
+      -- Paths in the add-on's folder, and media files named on their own (as Kit.Image takes them);
+      -- not a folder (Kit.MEDIA ends in a backslash) or the game's own files (Interface, Fonts).
+      for name in text:gmatch('"(Interface\\\\AddOns\\\\[^"]+[^"\\])"') do names[#names + 1] = name end
+      for name in text:gmatch('"([^"]+%.[tT][gGtT][aAfF])"') do
+        if not name:find("^Interface") and not name:find("^Fonts") then
+          names[#names + 1] = "Interface\\AddOns\\BureaucracyForever\\Media\\" .. name
+        end
+      end
+    end
+    assert.is_true(#names > 13)
+    for _, name in ipairs(names) do
+      local path = name:gsub("\\\\", "\\")
+      local inAddon = path:match("^Interface\\AddOns\\BureaucracyForever\\(.+)$")
+      assert.truthy(inAddon, name .. " is not in the add-on's folder")
+      assert.is_true(found(inAddon), name)
+    end
+  end)
+
+  it("would catch a name that differs only in case", function()
+    assert.is_false(found("Media\\wordmark.tga"))
+    assert.is_false(found("modules\\Kit.lua"))
+    assert.is_truthy(found("Media\\Logo"))
   end)
 end)

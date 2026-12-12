@@ -49,8 +49,12 @@ local frameMethods = {}
 local frameMeta = { __index = frameMethods }
 for _, name in ipairs({
   "SetFrameStrata", "SetMovable", "EnableMouse", "SetClampedToScreen", "RegisterForDrag",
-  "RegisterForClicks", "SetAllPoints", "SetFont", "SetJustifyH",
+  "RegisterForClicks", "SetAllPoints",
   "EnableMouseWheel", "SetMultiLine", "SetAutoFocus", "SetTextInsets",
+  -- The toolkit's (#226, design/212-addon-look/DESIGN.md) that tests don't read.
+  "SetSpacing", "SetNonSpaceWrap", "SetHighlightColor", "SetCursorPosition", "SetToplevel", "Raise",
+  "EnableKeyboard", "SetPropagateKeyboardInput", "SetHitRectInsets", "SetSnapToPixelGrid",
+  "SetTexelSnappingBias", "SetBlendMode",
 }) do
   frameMethods[name] = function() end
 end
@@ -102,9 +106,17 @@ function frameMethods.SetText(self, text) self.text = text end
 function frameMethods.SetTextColor(self, r, g, b) self.textColor = { r, g, b } end
 function frameMethods.SetMaxLetters(self, n) self.maxLetters = n end
 function frameMethods.GetText(self) return self.text end
-function frameMethods.SetSize(self, w, h) self.width, self.height = w, h end
-function frameMethods.SetWidth(self, w) self.width = w end
-function frameMethods.SetHeight(self, h) self.height = h end
+-- A change of size runs OnSizeChanged, and then its hooks, with the new size, as in the game.
+local function resized(self, w, h)
+  local changed = w ~= self.width or h ~= self.height
+  self.width, self.height = w, h
+  if not changed then return end
+  if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self, w, h) end
+  for _, hook in ipairs((self.hooks or {}).OnSizeChanged or {}) do hook(self, w, h) end
+end
+function frameMethods.SetSize(self, w, h) resized(self, w, h) end
+function frameMethods.SetWidth(self, w) resized(self, w, self.height) end
+function frameMethods.SetHeight(self, h) resized(self, self.width, h) end
 function frameMethods.GetWidth(self) return self.width or 0 end
 function frameMethods.GetHeight(self) return self.height or 0 end
 function frameMethods.GetEffectiveScale() return 1 end
@@ -146,8 +158,58 @@ function frameMethods.CreateFontString(parent, _, _, font)
   end
   return newFrame("FontString", nil, parent)
 end
-function frameMethods.CreateTexture() return newFrame() end
+function frameMethods.CreateTexture(_, _, layer, _, sublevel)
+  local texture = newFrame()
+  texture.layer, texture.sublevel = layer, sublevel
+  return texture
+end
 function frameMethods.SetColorTexture(self, r, g, b, a) self.color = { r, g, b, a } end
+-- The drawing calls the toolkit makes (#226), each kept for the tests: a texture's tint, the part of
+-- its image it shows, its layer and turn; a frame's scale, opacity, clipping and masks.
+function frameMethods.SetVertexColor(self, r, g, b, a) self.vertexColor = { r, g, b, a or 1 } end
+function frameMethods.SetTexCoord(self, ...) self.texCoord = { ... } end
+function frameMethods.SetDrawLayer(self, layer, sublevel) self.layer, self.sublevel = layer, sublevel end
+function frameMethods.SetRotation(self, radians) self.rotation = radians end
+function frameMethods.SetDesaturated(self, on) self.desaturated = on end
+function frameMethods.SetGradient(self, orientation, from, to) self.gradient = { orientation, from, to } end
+function frameMethods.SetScale(self, scale) self.scale = scale end
+function frameMethods.GetScale(self) return self.scale or 1 end
+function frameMethods.SetAlpha(self, alpha) self.alpha = alpha end
+function frameMethods.GetAlpha(self) return self.alpha or 1 end
+function frameMethods.SetClipsChildren(self, on) self.clips = on end
+function frameMethods.CreateMaskTexture(self) return newFrame("MaskTexture", nil, self) end
+function frameMethods.AddMaskTexture(self, mask)
+  self.masks = self.masks or {}
+  self.masks[#self.masks + 1] = mask
+end
+function frameMethods.RemoveMaskTexture(self, mask)
+  for i, m in ipairs(self.masks or {}) do
+    if m == mask then table.remove(self.masks, i) break end
+  end
+end
+function frameMethods.SetJustifyH(self, justify) self.justifyH = justify end
+function frameMethods.SetJustifyV(self, justify) self.justifyV = justify end
+-- The mouse is over a frame while wow.state.mouseOver is that frame.
+function frameMethods.IsMouseOver(self) return wow.state.mouseOver == self end
+-- A font file the add-on ships loads the first time it's used in a session: that SetFont returns
+-- false (BF Probe v7 part one), every later one true (assumed); with wow.state.fontsStuck, never. The
+-- game's own fonts are always loaded.
+function frameMethods.SetFont(self, file, size, flags)
+  self.font = { file = file, size = size, flags = flags }
+  if not file:find("^Interface\\AddOns\\") then return true end
+  if wow.fontsLoaded[file] and not wow.state.fontsStuck then return true end
+  wow.fontsLoaded[file] = true
+  return false
+end
+function frameMethods.GetFont(self)
+  if self.font then return self.font.file, self.font.size, self.font.flags end
+end
+function frameMethods.SetShown(self, on)
+  if on then self:Show() else self:Hide() end
+end
+function frameMethods.SetEnabled(self, on)
+  if on then self:Enable() else self:Disable() end
+end
 -- A button is enabled until Disable.
 function frameMethods.Enable(self) self.disabled = false end
 function frameMethods.Disable(self) self.disabled = true end
@@ -463,7 +525,7 @@ function wow.start(options)
   options = options or {}
   frames, timers, now, hardwareEvent = {}, {}, 0, false
   wow.printed, wow.sent, wow.addonMessages, wow.gives, wow.blocked = {}, {}, {}, {}, {}
-  wow.prefixes = {}
+  wow.prefixes, wow.fontsLoaded = {}, {}
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},
     items = {}, screen = options.screen or { width = 1920, height = 1080 }, cursor = { 0, 0 },
