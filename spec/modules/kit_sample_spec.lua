@@ -13,6 +13,14 @@ describe("the toolkit sample page (#226)", function()
 
   local function click(button) wow.click(function() button.scripts.OnClick(button) end) end
 
+  -- A page no part has added yet, for the tests of adding one; nil once every part has added its
+  -- page, when those tests have nothing left to add.
+  local function freePage()
+    for i = #Kit.pageKeys, 1, -1 do
+      if not Kit.PageTitle(Kit.pageKeys[i]) then return Kit.pageKeys[i] end
+    end
+  end
+
   it("opens with /bf toolkit on its first page, and closes with it again", function()
     assert.is_nil(KitSample.Frame())
     wow.slash("/bf toolkit")
@@ -33,8 +41,12 @@ describe("the toolkit sample page (#226)", function()
     for _, key in ipairs(Kit.pageKeys) do titles[#titles + 1] = KitSample.links[key].text.text end
     assert.same({ "kit-controls", "kit-data", "kit-overlays" }, Kit.pageKeys)
     assert.same({ "Controls", "Data", "Overlays" }, titles)
-    assert.equal("Nothing is on this page yet: its pieces come in a later update.",
-      KitSample.pages["kit-controls"].empty.text)
+    local free = freePage()
+    if free then
+      click(KitSample.links[free])
+      assert.equal("Nothing is on this page yet: its pieces come in a later update.",
+        KitSample.pages[free].empty.text)
+    end
     click(KitSample.links["kit-overlays"])
     assert.equal("kit-overlays", KitSample.current)
     assert.is_true(KitSample.pages["kit-overlays"]:IsShown())
@@ -74,39 +86,49 @@ describe("the toolkit sample page (#226)", function()
   end)
 
   it("draws a page a part added the first time it's shown, and lists its pieces", function()
+    local key = freePage()
+    if not key then return pending("every part has added its page") end
+    local other = key == "kit-controls" and "kit-overlays" or "kit-controls"
     local drawn = {}
-    Kit.AddPage("kit-data", "Type, pills, tables", function(page)
+    Kit.AddPage(key, "Type, pills, tables", function(page)
       drawn[#drawn + 1] = page
       return { "pill:ok", "pill:warn" }
     end)
-    assert.same({}, Kit.Pieces("kit-data"))
+    assert.same({}, Kit.Pieces(key))
     wow.slash("/bf toolkit")
-    assert.equal("Type, pills, tables", KitSample.links["kit-data"].text.text)
-    assert.same({}, drawn)
-    click(KitSample.links["kit-data"])
-    assert.same({ KitSample.pages["kit-data"] }, drawn)
-    assert.is_nil(KitSample.pages["kit-data"].empty)
-    assert.same({ "pill:ok", "pill:warn" }, Kit.Pieces("kit-data"))
-    click(KitSample.links["kit-controls"])
-    click(KitSample.links["kit-data"])
+    assert.equal("Type, pills, tables", KitSample.links[key].text.text)
+    -- The sample page opens on its first page, drawing it then.
+    if key ~= Kit.pageKeys[1] then assert.same({}, drawn) end
+    click(KitSample.links[key])
+    assert.same({ KitSample.pages[key] }, drawn)
+    assert.is_nil(KitSample.pages[key].empty)
+    assert.same({ "pill:ok", "pill:warn" }, Kit.Pieces(key))
+    click(KitSample.links[other])
+    click(KitSample.links[key])
     assert.equal(1, #drawn)
-    assert.same({}, Kit.Pieces("kit-controls"))
   end)
 
   it("refuses an unknown page, one added twice, or one with no build", function()
     assert.has_error(function() Kit.AddPage("kit-forms", "Forms", function() return {} end) end,
       "Kit.AddPage: no page kit-forms")
-    Kit.AddPage("kit-controls", "Controls", function() return {} end)
+    local key = freePage()
+    if key then
+      assert.has_error(function() Kit.AddPage(key, "Data") end,
+        "Kit.AddPage: page " .. key .. " needs a title and a build function")
+      Kit.AddPage(key, "Page", function() return {} end)
+    end
     assert.has_error(function() Kit.AddPage("kit-controls", "Controls", function() return {} end) end,
       "Kit.AddPage: page kit-controls was added already")
-    assert.has_error(function() Kit.AddPage("kit-data", "Data") end,
-      "Kit.AddPage: page kit-data needs a title and a build function")
   end)
 
   it("says so when a page's build returns no list of pieces", function()
-    Kit.AddPage("kit-overlays", "Overlays", function() end)
-    wow.slash("/bf toolkit")
-    assert.has_error(function() click(KitSample.links["kit-overlays"]) end)
+    local key = freePage()
+    if not key then return pending("every part has added its page") end
+    Kit.AddPage(key, "Overlays", function() end)
+    assert.has_error(function()
+      wow.slash("/bf toolkit")
+      click(KitSample.links[key])
+    end)
   end)
 end)
 
