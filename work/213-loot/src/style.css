@@ -172,7 +172,7 @@ button, input { font-family:inherit; }
 .tbl tbody tr:last-child td { border-bottom:0; }
 .tbl .trunc { display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
 .cls { font-weight:500; }
-.cicon { display:inline-block; width:14px; height:14px; border-radius:2px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
+.cicon { display:inline-block; width:14px; height:14px; border-radius:2px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; flex:none; }
 .item { display:inline-flex; align-items:center; gap:6px; font-weight:500; }
 .item .ic { width:18px; height:18px; border-radius:2px; border:1px solid; background:linear-gradient(135deg,#3b3f4a,#1c1f26); flex:none; }
 
