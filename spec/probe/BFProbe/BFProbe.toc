@@ -2,7 +2,7 @@
 ## Title: BF Probe
 ## Notes: A throwaway test of what WoW Forever lets the Bureaucracy add-on do and draw.
 ## Author: Bureaucracy
-## Version: 7
+## Version: 8
 ## SavedVariables: BFProbeDB
 
 BFProbe.lua
@@ -10,4 +10,5 @@ Look.lua
 Panels.lua
 Loot.lua
 Trade.lua
+Quiet.lua
 BFProbeInbox.lua

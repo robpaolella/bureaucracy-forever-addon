@@ -1,8 +1,9 @@
 -- luacheck: ignore
--- BF Probe v7: a throwaway test add-on, posted on issues #3, #33, #196 and #206, not part of the add-on.
+-- BF Probe v8: a throwaway test add-on, posted on issues #3, #33, #196 and #206, not part of the add-on.
 -- It is kept here as a folder (BFProbe.toc, this file, Look.lua and Media) so its tests can run it and
 -- Robert can copy it into Interface\AddOns. It is not in the add-on's .toc and not in the release zip.
 -- v7 adds the look test (Look.lua): /bfprobe look, and the loot tests (Loot.lua): /bfprobe loot.
+-- v8 adds the quiet-sync tests (Quiet.lua): /bfprobe quiet, where the award code can go and ReloadUI from a click.
 -- BF Probe: a one-off test of what WoW Forever lets a loot add-on see and do.
 -- It writes what it sees to BFProbeDB, which the game saves on logout or /reload.
 -- It acts only when asked: a test line in chat, a hidden ping, a master loot hand-out, or the
@@ -832,6 +833,7 @@ local function help()
   say("/bfprobe many click|timer <name>, <name>, <name> - several invites")
   say("/bfprobe convert [party|global] [name] - convert to a raid, then invite the name right after")
   say("/bfprobe loot 1|2|3 - the loot tests (v7): take all, copies, trade time; /bfprobe loot lists them")
+  say("/bfprobe quiet 1|2|3|4|5|6 - the quiet-sync tests (v8): where the award code can go, and ReloadUI; /bfprobe quiet lists them")
   say("/bfprobe look [panel number] - the look test: fonts, images and the window (v7)")
 end
 
@@ -850,6 +852,8 @@ local function runCommand(command, raw)
     convertTest(rest)
   elseif word == "loot" then
     if ns.Loot then ns.Loot.Run(rest) else say("Loot.lua didn't load. Is it in the BFProbe folder?") end
+  elseif word == "quiet" then
+    if ns.Quiet then ns.Quiet.Run(rest) else say("Quiet.lua didn't load. Is it in the BFProbe folder?") end
   elseif word == "look" then
     if ns.Look then ns.Look.Open(rest) else say("Look.lua didn't load. Is it in the BFProbe folder?") end
   elseif command == "check" then
