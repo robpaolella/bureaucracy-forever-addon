@@ -5,12 +5,12 @@
 - Maker: claude-bridge/claude-opus-5-5 (Claude Opus 5.5), thinking medium
 
 ## Choice and approval
-Not yet chosen. The versions differ on two independent decisions:
+Version A. The versions differed on two independent decisions:
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
-| 1 | Where stand-by sits | below the roster, as on the site's raid page (a, c); in its own column beside the roster (b) | pending |
-| 2 | Where Invite roster, the picker and the counts sit | a toolbar above the lists (a, b); a summary panel on the left with counts by state (c) | pending |
+| 1 | Where stand-by sits | below the roster, as on the site's raid page (a, c); in its own column beside the roster (b) | a: below. Robert, 2026-12-11: "I like A overall." |
+| 2 | Where Invite roster, the picker and the counts sit | a toolbar above the lists (a, b); a summary panel on the left with counts by state (c) | a: toolbar (same message) |
 
 Design PR: linked on the design issue once opened. Only Robert's "merge" approves it
 for building.
@@ -54,7 +54,7 @@ None yet.
 None.
 
 ## Open items
-Decisions 1 and 2 above.
+Robert's OK to drop B and C (what only they had), then his approval.
 
 ## Build handoff
 Merged folder/revision is the feature authority; design A's DESIGN.md governs the
