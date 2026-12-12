@@ -134,7 +134,8 @@ versions reuse design A's toolkit and window code with the probe's six static TT
   URL state, markers and switcher agree; Tab reaches the switcher and the window, with a
   focus ring; Enter on More opens its menu and focuses its first choice, Tab moves
   through the choices, Esc closes it; awarding from the menu or Award, and Handed over
-  in To trade, take the row off its list; no request leaves the computer.
+  in To trade, take the row off its list; Reload in each unsafe state keeps the notice
+  with its reason, and at a safe moment closes it; no request leaves the computer.
 - Host parts used: none (no host file).
 
 ## Confirmed decisions

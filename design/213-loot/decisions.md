@@ -144,6 +144,10 @@ only each had:
   Everything else passed: authority, usability, the helper and paste paths, the
   prototype contract (keyboard proof 12/12, no outbound request).
   **Re-check: PASS** on the fix (commit a62b4b8, 52 states, 104 images).
+  The PR review's re-check (commit 203603e) then found Reload in the four new unsafe
+  states closed the notice instead of keeping it with its reason. Fixed in `app.js`; the
+  keyboard proof now presses Reload in all six unsafe states and one safe one (19 checks).
+  The screenshots are byte-identical after the fix.
 
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |

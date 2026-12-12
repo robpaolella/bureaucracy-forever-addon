@@ -794,8 +794,9 @@
     if (a === "close") { S.closed = true; return render(); }
     if (a === "mmb") { S.closed = !S.closed; S.mmHover = false; return render(); }
     if (a === "notice-close") { S.notice = null; return render(); }
-    // Reload: with the loot window open (or in the fight) it reloads nothing and says why; else the game would reload.
-    if (a === "reload") { if (S.corpse) S.unsafe = "loot"; else if (S.fight) S.unsafe = "fight"; else { S.unsafe = null; S.notice = null; } return render(); }
+    // Reload at an unsafe moment (the state's reason, the loot window open, a boss fight) reloads nothing and says why;
+    // at a safe one the game would reload, so the notice goes.
+    if (a === "reload") { var why = S.unsafe || (S.corpse ? "loot" : S.fight ? "fight" : null); if (why) S.unsafe = why; else S.notice = null; return render(); }
     if (a === "open-settings") { S.notice = null; S.closed = false; S.sec = "settings"; return render(); }
     if (a === "open-trade") { S.notice = null; S.closed = false; S.tab = "trade"; return render(); }
     if (a === "council-open") { S.notice = "council"; return render(); }

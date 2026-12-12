@@ -78,6 +78,23 @@ for (const f of files) {
   await js(`document.querySelector('[data-act="done"][data-id="t2"]').focus()`);
   await key('Enter');
   ok(await js(`!document.querySelector('[data-act="done"][data-id="t2"]')`) && before > 0, 'Handed over (Enter) clears the Chillwind Mantle trade');
+  // Reload, from the keyboard: at an unsafe moment the notice (or card) stays and says why; at a safe one the notice goes.
+  if (f === 'index.html') {
+    const unsafe = { 'reload-unsafe': 'the loot window is open', 'reload-unsafe-combat': "you're in combat", 'reload-unsafe-takeall': 'Take all is still running',
+      'reload-unsafe-roll': 'a roll-off is reading rolls', 'reload-unsafe-trade': 'the trade window is open', 'settings-connection-unsafe': 'a boss fight is on' };
+    for (const [state, words] of Object.entries(unsafe)) {
+      await send('Page.navigate', { url: `file://${folder}/${f}?state=${state}&theme=default` });
+      await sleep(1200);
+      await js(`document.querySelector('[data-act="reload"]').focus()`);
+      await key('Enter');
+      ok(await js(`!!document.querySelector('[data-act="reload"]') && document.body.textContent.includes(${JSON.stringify('Not reloaded: ' + words)})`), `Reload (Enter) in ${state} reloads nothing and says "${words}"`);
+    }
+    await send('Page.navigate', { url: `file://${folder}/${f}?state=reload-lock&theme=default` });
+    await sleep(1200);
+    await js(`document.querySelector('[data-act="reload"]').focus()`);
+    await key('Enter');
+    ok(await js(`!document.querySelector('.notice')`), 'Reload (Enter) at a safe moment: the notice goes (the game reloads)');
+  }
 }
 ok(outside.length === 0, 'no request left the computer' + (outside.length ? ': ' + outside.join(', ') : ''));
 ws.close(); chrome.kill();
