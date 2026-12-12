@@ -411,7 +411,10 @@ local function installGlobals(metadata)
   _G.IsInRaid = function() return not wow.party and wow.state.groupIsRaid or false end
   -- wow.state.inGuild: the player is in a guild.
   _G.IsInGuild = function() return wow.state.inGuild or false end
-  _G.IsInGroup = function() return wow.state.groupIsRaid or #(wow.state.group or {}) > 1 end
+  -- wow.state.formed: a group formed by an invite sent while not in one (#211), the player alone in it.
+  _G.IsInGroup = function()
+    return wow.state.groupIsRaid or #(wow.state.group or {}) > 1 or wow.state.formed or false
+  end
   -- wow.state.shift: the Shift key is held.
   _G.IsShiftKeyDown = function() return wow.state.shift or false end
   -- Raid rights, as wow.state.leader and wow.state.assistant (the player's own); the group
@@ -510,10 +513,30 @@ local function installGlobals(metadata)
   }
   _G.GetLootThreshold = function() return wow.state.lootThreshold end
   -- The loot method, as wow.state.lootMethod = { method, partyIndex, raidIndex } (index 0: the player).
+  -- Invites (BF Probe v7 part two, #211): each is recorded in wow.invites, from a click, a timer or
+  -- an event alike; one sent while not in a group forms the group at once, the player leading it, and
+  -- sets Group Loot. Making the party a raid is recorded in wow.converts; 0.3 s later the group is a
+  -- raid, with GROUP_ROSTER_UPDATE, unless wow.state.convertRefused (the game refuses it).
   _G.C_PartyInfo = {
     GetLootMethod = function()
       local m = wow.state.lootMethod
       return m[1], m[2], m[3]
+    end,
+    InviteUnit = function(name)
+      wow.invites[#wow.invites + 1] = name
+      if not _G.IsInGroup() then
+        wow.state.formed, wow.state.leader = true, true
+        wow.state.group = wow.state.group or { wow.state.player }
+        wow.state.lootMethod = { "group", 0, 0 }
+      end
+    end,
+    ConvertToRaid = function()
+      wow.converts = wow.converts + 1
+      if wow.state.convertRefused then return end
+      _G.C_Timer.After(0.3, function()
+        wow.state.groupIsRaid = true
+        wow.fire("GROUP_ROSTER_UPDATE")
+      end)
     end,
   }
 
@@ -584,7 +607,7 @@ function wow.start(options)
   options = options or {}
   frames, timers, now, hardwareEvent = {}, {}, 0, false
   wow.printed, wow.sent, wow.addonMessages, wow.gives, wow.blocked = {}, {}, {}, {}, {}
-  wow.prefixes, wow.fontsLoaded = {}, {}
+  wow.prefixes, wow.fontsLoaded, wow.invites, wow.converts = {}, {}, {}, 0
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},
     items = {}, screen = options.screen or { width = 1920, height = 1080 }, cursor = { 0, 0 },
@@ -749,6 +772,25 @@ function wow.closeTrade(traded)
   end
   wow.state.trade = nil
   wow.fire("TRADE_CLOSED")
+end
+
+-- Someone joins the group (forming it with the player first, when none), with GROUP_ROSTER_UPDATE.
+function wow.join(name)
+  wow.state.group = wow.state.group or { wow.state.player }
+  table.insert(wow.state.group, name)
+  wow.fire("GROUP_ROSTER_UPDATE")
+end
+
+-- The group breaks up: the player is alone again, with GROUP_ROSTER_UPDATE.
+function wow.disband()
+  wow.state.group, wow.state.groupIsRaid, wow.state.formed, wow.state.leader = nil, false, nil, nil
+  wow.state.assistant = nil
+  wow.fire("GROUP_ROSTER_UPDATE")
+end
+
+-- A line from the game in the chat window (CHAT_MSG_SYSTEM), such as a reply to an invite.
+function wow.system(text)
+  wow.fire("CHAT_MSG_SYSTEM", text)
 end
 
 function wow.closeLoot()
