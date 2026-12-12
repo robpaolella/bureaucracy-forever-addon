@@ -136,9 +136,12 @@ SlashCmdList.BUREAUCRACYFOREVER = function(input)
     printLog()
   elseif command == "practice" then
     ns.SetPractice(not ns.Practice())
+  elseif command == "toolkit" then
+    ns.KitSample.Toggle()
   else
     ns.Print("type /bf to open or close the window, /bf version for the version,"
       .. " /bf minimap to show or hide the minimap button, /bf log for the add-on's log,"
-      .. " /bf practice to turn practice mode on or off.")
+      .. " /bf practice to turn practice mode on or off,"
+      .. " /bf toolkit to open or close the toolkit sample page.")
   end
 end
