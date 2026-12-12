@@ -127,7 +127,7 @@ SLASH_BUREAUCRACYFOREVER1 = "/bf"
 SlashCmdList.BUREAUCRACYFOREVER = function(input)
   local command = strtrim(input or ""):lower()
   if command == "" then
-    ns.UI.Toggle()
+    ns.Window.Toggle()
   elseif command == "version" then
     ns.Print("version " .. tostring(ns.version) .. ".")
   elseif command == "minimap" then

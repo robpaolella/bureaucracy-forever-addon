@@ -56,11 +56,12 @@ describe("the officers' window", function()
     assert.are.equal(ns.UI.footer, ns.UI.practiceBox.points[1].relativeTo)
   end)
 
-  it("opens and closes with /bf", function()
+  it("is no longer opened by /bf, which opens the new window (#228)", function()
     wow.slash("/bf")
-    assert.is_true(ns.UI.window:IsShown())
-    wow.slash("/bf")
+    assert.is_true(ns.Window.frame:IsShown())
     assert.is_false(ns.UI.window:IsShown())
+    wow.slash("/bf")
+    assert.is_false(ns.Window.frame:IsShown())
     assert.are.same({}, wow.printed)
   end)
 
@@ -79,8 +80,9 @@ describe("the officers' window", function()
   end)
 
   it("closes with Escape, as do its dialogs, questions and notice", function()
-    assert.are.same({ "BureaucracyForeverWindow", "BureaucracyForeverDialog", "BureaucracyForeverQuestion",
-      "BureaucracyForeverNotice", "BureaucracyForeverOutsideHandout" }, _G.UISpecialFrames)
+    assert.are.same({ "BureaucracyForeverWindowEsc", "BureaucracyForeverOldWindow",
+      "BureaucracyForeverDialog", "BureaucracyForeverQuestion", "BureaucracyForeverNotice",
+      "BureaucracyForeverOutsideHandout" }, _G.UISpecialFrames)
   end)
 
   it("shows the Awards tab first, then the tab clicked, each with its placeholder", function()
@@ -173,11 +175,12 @@ describe("the minimap button", function()
     assert.is_false(ns.UI.badge:IsShown())
   end)
 
-  it("opens and closes the window on a click", function()
+  it("opens and closes the new window on a click, not the old one (#228)", function()
     ns.UI.button.scripts.OnClick()
-    assert.is_true(ns.UI.window:IsShown())
-    ns.UI.button.scripts.OnClick()
+    assert.is_true(ns.Window.frame:IsShown())
     assert.is_false(ns.UI.window:IsShown())
+    ns.UI.button.scripts.OnClick()
+    assert.is_false(ns.Window.frame:IsShown())
   end)
 
   it("follows the cursor while dragged, and keeps the spot", function()
@@ -213,24 +216,16 @@ describe("what the window remembers", function()
     return wow.start({ saved = { BureaucracyForeverDB = ns.db }, screen = screen })
   end
 
-  it("keeps the window's spot and whether it was open across /reload", function()
+  it("keeps the old window's spot across /reload, but never opens it again (#228)", function()
     local ns = wow.start()
-    wow.slash("/bf")
+    ns.UI.Toggle()
     local window = ns.UI.window
     window.center = { 1000, 300 } -- the officer drags it
     window.scripts.OnDragStop(window)
     ns = reload(ns)
-    assert.is_true(ns.UI.window:IsShown())
+    assert.is_false(ns.UI.window:IsShown())
     local x, y = ns.UI.window:GetCenter()
     assert.are.same({ 1000, 300 }, { x, y })
-  end)
-
-  it("stays closed across /reload if it was closed", function()
-    local ns = wow.start()
-    wow.slash("/bf")
-    wow.slash("/bf")
-    ns = reload(ns)
-    assert.is_false(ns.UI.window:IsShown())
   end)
 
   it("keeps the button's spot and whether it was hidden", function()

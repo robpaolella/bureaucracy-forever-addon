@@ -1,4 +1,5 @@
--- UI: the loot pop-up and the officers' window (#9).
+-- UI: the loot pop-up and the old officers' window (#9). Nothing opens the old window since the new
+-- one (Window.lua, #228); its code goes with the old screens' removal. The minimap button opens the new.
 -- The officers' window (#37): a titled frame, three tabs (Awards, Reserves, Sync) and an empty
 -- footer, plus a minimap button. Tab content and the footer's contents belong to #14 to #17:
 -- they draw into UI.tabs[name] and UI.footer. The footer's Practice mode checkbox and the
@@ -858,6 +859,7 @@ end
 -- Draws the tab: the status bar, the raid table, the helper line and the paste box with its result.
 function UI.RefreshSync()
   if ns.StartQuestion then ns.StartQuestion.Recheck() end
+  if ns.Window then ns.Window.Refresh() end
   if not sync.child or not window:IsShown() or not UI.tabs.Sync:IsShown() then return end
   local list = ns.Sync.RaidList()
   for _, pool in pairs(sync.cells) do
@@ -1127,6 +1129,7 @@ end
 function UI.RefreshPractice()
   local on = ns.Practice()
   if not on then ns.TestDrop.Close() end -- a Test drop's awards are practice ones: it ends with practice mode
+  if ns.Window then ns.Window.Refresh() end
   if not window then return end
   UI.title:SetText((on and "[Practice] " or "") .. "Bureaucracy Forever")
   if on then UI.practiceBox.check:Show() else UI.practiceBox.check:Hide() end
@@ -1143,7 +1146,7 @@ function UI.RefreshPractice()
 end
 
 local function build()
-  window = CreateFrame("Frame", "BureaucracyForeverWindow", UIParent, "BasicFrameTemplateWithInset")
+  window = CreateFrame("Frame", "BureaucracyForeverOldWindow", UIParent, "BasicFrameTemplateWithInset")
   UI.window = window
   window:SetSize(WIDTH, HEIGHT)
   window:SetFrameStrata("HIGH")
@@ -1157,7 +1160,7 @@ local function build()
     saveWindowSpot()
   end)
   -- Escape closes it, like the game's own windows.
-  table.insert(UISpecialFrames, "BureaucracyForeverWindow")
+  table.insert(UISpecialFrames, "BureaucracyForeverOldWindow")
 
   local title = window.TitleText or (window.TitleContainer and window.TitleContainer.TitleText)
   if not title then
@@ -1223,6 +1226,8 @@ local function build()
   end)
 end
 
+-- Opens or closes the old window. Nothing in the add-on calls it now: /bf and the minimap button
+-- open the new window (Window.Toggle).
 function UI.Toggle()
   if window:IsShown() then window:Hide() else window:Show() end
 end
@@ -1313,7 +1318,7 @@ local function buildButton()
   badge.text = newText(badge, "GameFontHighlightSmall")
   badge.text:SetPoint("CENTER")
 
-  button:SetScript("OnClick", function() UI.Toggle() end)
+  button:SetScript("OnClick", function() ns.Window.Toggle() end)
   button:SetScript("OnEnter", function(self)
     UI.RefreshBadge()
     showTooltip(self)
@@ -1342,11 +1347,9 @@ end
 
 ns.On("ADDON_LOADED", function(name)
   if name ~= ns.name then return end
-  local wasShown = read().shown
   build()
   buildButton()
   hookTooltips()
-  if wasShown then window:Show() end
   -- The inbox, read just before, may have taken the selected raid off the list.
   local gone, now = ns.Selection.Gone()
   if now then goneNotice(gone) end

@@ -302,7 +302,7 @@ describe("Trade", function()
         ids[i] = owed(ANA, left, i % 2 == 0 and 16806 or 16805)
       end
       local bo = owed(BO, "10 min")
-      assert.is_false(_G.BureaucracyForeverWindow:IsShown()) -- the add-on's window is closed
+      assert.is_nil(_G.BureaucracyForeverWindow) -- the add-on's window isn't built until it first opens
       wow.openTrade(ANA)
       local s = T.State()
       assert.equal(ANA, s.partner)
