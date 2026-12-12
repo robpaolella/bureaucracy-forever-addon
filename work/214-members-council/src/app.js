@@ -3,7 +3,8 @@
    loot row and council table (work/213-loot/src/app.js), with the loot master's actions taken out. */
 (function () {
   "use strict";
-  var V = window.BF_VERSION; // "a" one pop-up that stacks, marks in the list; "b" one request at a time, a For you card
+  var V = window.BF_VERSION; // "a" one pop-up that stacks, marks in the list; "b" one request at a time, a For you card; "c" Robert's picks: a's pop-up, b's card
+  var STACK = V !== "b", MARKS = V === "a", CARD = V !== "a";
   var IMG = window.BF_IMG;
 
   // ── Sample data (design B's raid, seen from a raider's copy) ─────────
@@ -204,7 +205,7 @@
     var r = row(d);
     var tl = r.t ? '<div class="tlcol"><span class="tl' + (r.t < 10 ? " stop" : r.t < 30 ? " warn" : "") + '">' + timeLeft(r.t) + '</span><div class="small">to trade</div></div>' : "";
     // Design A's version shows the player's own rows with design B's 3-unit bar; version B leaves the bar to the For you card.
-    var tone = V === "a" ? r.tone : "";
+    var tone = MARKS ? r.tone : "";
     return '<div class="lrow' + tone + (r.done ? " done" : "") + '" data-row="' + d.id + '"><div class="main"><div class="what"><div class="l1">' + item(d.name, d.q) + r.pills + '</div><div class="l2">' + r.l2 + "</div></div>" + tl +
       (r.acts ? '<div class="acts">' + r.acts + "</div>" : "") + "</div>" + (S.sel === d.id && S.role === "council" && d.id === "cloak" ? councilInset() : "") + "</div>";
   }
@@ -229,7 +230,7 @@
       S.lm === "none" ? "Loot shows here once the raid has a loot master." : "Loot shows here when the loot master uses the add-on with tonight's reserves.");
     if (S.catching) return h + empty("Catching up on tonight's loot", "One moment.");
     if (S.none) return h + empty("No loot yet tonight", "Each boss's loot shows here once it's down.");
-    if (V === "b") h += forYou();
+    if (CARD) h += forYou();
     return h + '<div class="list">' + drops().map(dropRow).join("") + "</div>";
   }
 
@@ -337,7 +338,7 @@
     }
     if (S.pop === "several") {
       var ids = ["gaunt", "cloak", "mantle"];
-      if (V === "a") {
+      if (STACK) {
         // Version A: one pop-up, each request a block with its own buttons; answered ones fold to a line.
         var open = ids.filter(function (id) { return !ans(id); }).length;
         return popBox('<div class="ph"><span class="eyebrow">For you</span><span class="small">' + (open ? open + " waiting" : "All answered") + "</span></div>" +
@@ -457,7 +458,7 @@
   });
   // After an answer: the pop-up shows the answer (one request), moves on (version B's queue) or folds the answered block (version A).
   function after() {
-    if (S.pop === "several" && V === "b" && !waiting().length) S.pop = null;
+    if (S.pop === "several" && !STACK && !waiting().length) S.pop = null;
     if (S.pop && S.pop !== "several" && (S.ans.gaunt === "passed" || S.ans.brace === "passed" || S.ans.cloak === "pass")) S.pop = null; // Pass closes it: nothing more to show
     render();
   }

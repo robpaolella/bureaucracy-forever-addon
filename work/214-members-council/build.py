@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds design/214-members-council/versions/{a,b}.html from src/ (design A's toolkit and window, design B's
+"""Builds design/214-members-council/versions/{a,b,c}.html from src/ (design A's toolkit and window, design B's
 loot pieces, and this design's members' pieces). Run from anywhere: python3 work/214-members-council/build.py"""
 import base64, pathlib, subprocess
 here = pathlib.Path(__file__).resolve().parent
@@ -21,7 +21,7 @@ subs = {
     "CSS": "".join((here / "src" / f).read_text() for f in ("style.css", "shell.css", "loot.css", "members.css")),
     "JS": (here / "src/app.js").read_text(),
 }
-names = {"a": "one pop-up that stacks, your rows marked", "b": "one request at a time, a For you card"}
+names = {"a": "one pop-up that stacks, your rows marked", "b": "one request at a time, a For you card", "c": "one pop-up that stacks, a For you card"}
 tpl = (here / "src/page.html").read_text()
 out.mkdir(parents=True, exist_ok=True)
 for v, n in names.items():

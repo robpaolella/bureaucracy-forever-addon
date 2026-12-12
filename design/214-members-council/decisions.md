@@ -7,13 +7,16 @@
   comment 7657990738)
 
 ## Choice and approval
-Not chosen yet. The versions differ on two independent decisions, asked one by one when
-they are shown, with a third question both versions share:
+Robert picked per decision (below); his picks come from different versions, so version C
+combines them: version A's stacked pop-up with version B's For you card, and no marks on
+the rows in the list (B's way, since the card holds the player's own business). It adds no
+behaviour neither version had, so no new critique (design-feature step 6). Not approved
+yet: waiting for Robert's "approved".
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
 | i | Several requests at once (after a boss fight) | a: one pop-up that stacks them, each with its buttons, answered ones folding to a line; b: one at a time, "Roll-off · 1 of 3", with "Next: …" under it | **a.** Robert, 2026-12-12: "I think A is fine, it should never be too many at once." |
-| ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | Open (recommended: b); Robert asked which state shows it (2026-12-12), answered: `drops` and `popup-closed` |
+| ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | **b.** Robert, 2026-12-12: "B is fine." |
 | iii | May a council member vote when they want the item themselves? | Both versions: yes (votes are open to the council) | **Yes.** Robert, 2026-12-12: "Yes." |
 
 **Each decision has its own states**, so Robert can judge one without the other: decision i
@@ -44,8 +47,8 @@ design PR approves them.
    minimap, holding one request (eyebrow, item and pill, sentence, small hint, buttons).
 2. Its "You wear" line (and "Trade time left" in the won pop-up): a label and an item or
    time in a sunken box.
-3. Several requests: version A's stacked pop-up, or version B's "1 of 3" with Next.
-4. Version B's For you card above the Loot list.
+3. Several requests: the stacked pop-up (version A's, picked).
+4. The For you card above the Loot list (version B's, picked).
 5. The "Your SR" / "Your HR" pills (design B's reserve pills, worded for the player).
 
 ## Alternatives
@@ -80,14 +83,15 @@ Not chosen yet.
 | --- | --- | --- | --- | --- |
 | herdr, 2026-12-12 | a, b / council pop-up | "\"Ashla sent this to the loot council. Do you want it?\" … strange wording. I'd prefer it to say, \"The loot council is deciding on this item. Would you like it?\"" | Pop-up and row use his line. Checked a/b council-popup, several, popup-closed at 1440. | Yes |
 | herdr, 2026-12-12 | a, b / council items | Don't ask a player who can't use the item (class list, 2H weapon, armour type) | New state `council-cant-use`: no pop-up, row "The loot council is deciding. Not for shamans (plate)."; rule in brief 4b; keyboard proof checks it. | Yes |
-| herdr, 2026-12-12 | a, b / after Want it | "should say something like \"The council has been notified of your interest in this item.\"" | "The council has been told you'd like it." in pop-up and row. | Yes, to confirm with Robert |
-| herdr, 2026-12-12 | a, b / all wording | "far too explanatory … so software like instead of like it's part of the game/guild" | Every string rewritten to short in-game lines (brief 4a). Checked won, council-voted, popup-closed, several, drops at 1440; keyboard proof 35 ok. | Yes, to confirm with Robert |
+| herdr, 2026-12-12 | a, b / after Want it | "should say something like \"The council has been notified of your interest in this item.\"" | "The council has been told you'd like it." in pop-up and row. | Yes. Robert, 2026-12-12: "The language is fine now." |
+| herdr, 2026-12-12 | a, b / all wording | "far too explanatory … so software like instead of like it's part of the game/guild" | Every string rewritten to short in-game lines (brief 4a). Checked won, council-voted, popup-closed, several, drops at 1440; keyboard proof 35 ok. | Yes. Robert, 2026-12-12: "The language is fine now." |
+| herdr, 2026-12-12 | c (new) | Picks: i a, ii b | Version C built from the same source (`STACK`, `CARD`, `MARKS` flags in `app.js`): A's stacked pop-up, B's For you card, no row marks. Keyboard proof 52 ok on a, b, c, offline; 156 shots; c `several`, `drops`, `popup-closed` checked at 1440 and 390. | Yes |
 
 ## Experiment
 None.
 
 ## Open items
-Decisions i–iii above. Carried from the brief: the members' messages spec (site#769) is
+None of Robert's decisions; waiting for his "approved". Carried from the brief: the members' messages spec (site#769) is
 not written; the design assumes the drops message carries each copy's answer. The boss
 and item names are sample names, not checked for WoW Forever.
 

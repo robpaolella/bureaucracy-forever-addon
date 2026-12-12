@@ -61,43 +61,42 @@ trade, and the council can vote without leaving the add-on.
   row's sentence shrinks to what it carries; that goes to Robert as a question.
 - **New kinds of element** Robert is asked to approve (named in decisions.md): the
   members' pop-up (design A's 300-wide small pop-up, given its contents), its "You wear"
-  line, the stacked or one-at-a-time form for several requests, and version B's For you
-  card.
+  line, the stacked pop-up for several requests, and the For you card.
 - Wording is real draft copy for raiders. The game's frames (chat, minimap, action bar)
   are plain stand-ins, labelled as the game's.
 
 ## States, themes and content
-One theme, `default`. Every state works in both versions. The player is **Sefa Oakhollow**
+One theme, `default`. Every state works in every version; the table quotes version C, Robert's pick (the versions' text is the wording authority). The player is **Sefa Oakhollow**
 (a shaman raider) or, in the council states, **Maelis Thornbury** (a druid on the
 council); the loot master is **Ashla Brightwater**, as in design B.
 
 | State slug | Role / situation | Content and wording | Actions / feedback |
 | --- | --- | --- | --- |
-| drops | Member, window open | 11 copies: 4 done ("Awarded to Odalys Fenwick (hard reserve).", "Disenchant/bank: to Doran Fairweather.", "You won it (soft reserve, roll 87). Ashla Brightwater will trade it to you." with "24 min to trade"), 7 waiting ("Soft reserve roll-off: you, Tessaly Quill and Doran Fairweather. Waiting for the loot master to call it."); "Your SR"/"Your HR" pills, Won pill | B: the For you card above (for council members too: they are raiders as well) |
-| roll-popup | Member, window closed, a roll-off they're in | Pop-up "Roll-off", Doomforged Gauntlets, Your SR, "Soft reserve roll-off for you, Tessaly Quill and Doran Fairweather.", "Roll is the same as typing /roll, which counts too." | Pass, Roll, × |
-| rolled | After Roll | "You rolled 87, the highest so far. 2 of 3 have rolled." "This closes when the loot master awards it." Chat shows the roll lines | × |
+| drops | Member, window open | The For you card ("Nothing waiting for your answer"; Chillwind Mantle, Won, "Ashla Brightwater will trade it to you.", "24 min to trade"), then 11 copies oldest first: done ones with their result ("Awarded to Odalys Fenwick (hard reserve).", "Disenchant/bank: to Doran Fairweather.", "You won it (soft reserve, roll 87). Ashla Brightwater will trade it to you."), waiting ones with their reserves ("Soft reserve roll-off between you, Tessaly Quill and Doran Fairweather.", "Nobody reserved it: open roll."); "Your SR"/"Your HR" pills, Won pill | — |
+| roll-popup | Member, window closed, a roll-off they're in | Pop-up "Roll-off", Doomforged Gauntlets, Your SR, "You, Tessaly Quill and Doran Fairweather soft reserved it. Roll for it!", "Or type /roll." | Pass, Roll, × |
+| rolled | After Roll | Rolled pill, "You rolled 87, the highest so far. Waiting on Doran."; chat shows the roll lines | × |
 | passed | After Pass, window open | The pop-up closed; the row: "You passed. Soft reserve roll-off for Tessaly Quill and Doran Fairweather." | — |
-| open-roll | Open roll | "Open roll", Felbark Bracers, "Nobody reserved it, so anyone can roll." | Pass, Roll |
-| won | Any award to the player (Robert's answer 1) | "You won", Won pill, "Ashla Brightwater will trade it to you.", "Trade time left 1 h 58 min", "Stay near Ashla when they open a trade with you, then click Trade." | OK |
-| awarded-first | Awarded before the player answered | "Awarded to Wilhelminaar Thistlewoode before you answered." | OK |
-| council-popup | Council item | "Loot council", Nightmare Cloak, Back tag, "Ashla sent this to the loot council. Do you want it?", "You wear Stormweave Cloak", "Want it sends what you wear in this slot to the council." | Pass, Want it |
-| wanted | After Want it | Sent pill, "You want it. The council sees it with your Stormweave Cloak." | Pass instead |
-| boss-fight | In a fight | Boss fight pill; "Boss fight. Roll-offs and loot council requests reach you when it ends."; no pop-up, no buttons in rows | — |
-| several | After the fight: a roll-off and two council items | A: one pop-up "For you · 3 waiting", each with its buttons, answered ones fold to a line. B: "Roll-off · 1 of 3" with "Next: Nightmare Cloak, Mantle of the Dreadlord" | Each answer; B moves on |
-| popup-closed | Pop-up closed with × (Robert's answer 2) | Minimap count 2, tooltip "2 waiting for your answer."; the rows keep Pass/Roll and Pass/Want it (A: amber bar; B: in the For you card) | Answer in the row |
-| council-popup-council | Council member's pop-up (Robert's answer 3) | As council-popup, with "You're on the council: Vote opens Loot at this item." | Vote, Pass, Want it |
-| council-vote | Council member, not voted | Council pill and note "You're on the loot council tonight…"; design B's inset: 3 want it, votes 2 of 4, "Vote for one person. Doran and you haven't voted. Votes are open to the council. Ashla awards: usually the most votes, and a tie is their call." | Vote on each row |
-| council-voted | Voted | "Your vote" on Ivo Marchbank, "Maelis (you)" mark, votes 3 of 4, "You can change your vote until the award." | Vote on the others moves it |
-| council-awarded | The loot master awards | "Ashla awarded it to Wilhelminaar Thistlewoode at 21:58"; the table greyed, no Vote; "Voting is over…" | Close |
-| council-removed | Taken off mid-vote | Member pill; warn "You're off the loot council. Ashla took you off at 21:57. Your vote on Nightmare Cloak no longer counts." | — |
-| no-lm | No master loot | Empty state "No loot master yet" | — |
-| lm-no-addon | Loot master without the add-on | Warn note: watch raid chat, type /roll; "Nothing to show" | — |
-| lm-not-officer | Loot master's copy has no reserves loaded (members' mode sends nothing, docs/roles.md) | Warn note naming Brannoc Hale | — |
-| catching-up | Joined late or `/reload` | Empty state "Getting tonight's loot": "Getting tonight's drops so far from Ashla Brightwater. They show here in a moment." | — |
-| caught-up | Caught up, a roll-off still open | Note "Caught up… you joined after 2 bosses" and the roll-off pop-up | OK, Roll, Pass |
-| update-notice | The loot master's version is newer | Design A's notice: "The loot master, Ashla Brightwater, has version 2.1.0 of the add-on; you have 2.0.0…", the Releases link to copy | OK |
-| empty | Nothing yet | "No loot yet tonight" | — |
-| crowded | Onyxia's Lair, 40 | Longest item name, 3 copies, 7 soft reserves ("you, Aurelianthe Castellmoore and 5 more") | — |
+| open-roll | Open roll | "Open roll", Felbark Bracers, "Nobody reserved it. Anyone can roll.", "Or type /roll." | Pass, Roll |
+| won | Any award to the player (Robert's answer 1) | "You won", Won pill, "Congratulations! Ashla Brightwater will trade it to you.", "Time left to trade 1 h 58 min", "Stay near Ashla and accept the trade." | OK |
+| awarded-first | Awarded before the player answered | "Loot council", Awarded pill, "The council gave it to Wilhelminaar Thistlewoode." | OK |
+| council-popup | Council item | "Loot council", Nightmare Cloak, Back tag, "The loot council is deciding on this item. Would you like it?", "You wear Stormweave Cloak" | Pass, Want it |
+| wanted | After Want it | Sent pill, "The council has been told you'd like it." | Pass instead |
+| boss-fight | In a fight | Boss fight pill; "Boss fight. Loot waits until it's over."; no pop-up, no buttons in rows | — |
+| several | After the fight: a roll-off and two council items | One pop-up "For you · 3 waiting", each request with its buttons, answered ones fold to a line; "Or type /roll for the roll-off." | Each answer folds its block; "All answered" |
+| popup-closed | Pop-up closed with × (Robert's answer 2) | Minimap count 2, tooltip "2 waiting for your answer."; the For you card "2 waiting for your answer" with Pass/Roll and Pass/Want it; the rows in the list keep the same buttons | Answer in the card or the row |
+| council-popup-council | Council member's pop-up (Robert's answer 3) | As council-popup ("You wear Cloak of the Wild Hunt"), with Vote | Vote, Pass, Want it |
+| council-vote | Council member, not voted | Council pill and note "You're on tonight's loot council."; row "The loot council is deciding: 3 would like it, 2 of 4 votes in. You passed on it."; design B's inset: 3 want it, votes 2 of 4, "Waiting on votes from Doran and you. Ashla makes the final call." | Vote on each row |
+| council-voted | Voted | "Your vote" on Ivo Marchbank, "Maelis (you)" mark, votes 3 of 4, "Waiting on Doran's vote. You can change yours until Ashla decides." | Vote on the others moves it |
+| council-awarded | The loot master awards | "Ashla awarded it to Wilhelminaar Thistlewoode at 21:58"; the table greyed, no Vote; "Voting is over. You voted for Ivo Marchbank." | Close |
+| council-removed | Taken off mid-vote | Member pill; "You're no longer on tonight's loot council. Ashla took you off at 21:57, so your vote on Nightmare Cloak was removed." | — |
+| no-lm | No master loot | Empty state "No loot master yet", "Loot shows here once the raid has a loot master." | — |
+| lm-no-addon | Loot master without the add-on | Warn note "Ashla Brightwater is running loot without the add-on tonight. Watch raid chat and /roll when you're called."; "Nothing to show" | — |
+| lm-not-officer | Loot master's copy has no reserves loaded (members' mode sends nothing, docs/roles.md) | Warn note "Brannoc Hale is running loot without tonight's reserves. …" | — |
+| catching-up | Joined late or `/reload` | Empty state "Catching up on tonight's loot", "One moment." | — |
+| caught-up | Caught up, a roll-off still open | Note "Welcome in. Here's tonight's loot from the first 2 bosses." and the roll-off pop-up | OK, Roll, Pass |
+| update-notice | The loot master's version is newer | Design A's notice: "A newer version is out", "The loot master, Ashla Brightwater, has version 2.1.0 of the add-on; you have 2.0.0. Download it from the page below and install it after the raid.", the Releases link to copy | OK |
+| empty | Nothing yet | "No loot yet tonight", "Each boss's loot shows here once it's down." | — |
+| crowded | Onyxia's Lair, 40 | Longest item name, 3 copies, 7 soft reserves ("between you, Aurelianthe Castellmoore and 5 more"); the For you card lists "Your reserves tonight" | — |
 | council-cant-use | A council item the player can't use (Dreadforged Pauldrons, plate; Sefa is a shaman) | No pop-up; the row: Loot council and Plate tags, "The loot council is deciding. Not for shamans (plate)." | — |
 
 No loading state beyond `catching-up` (the add-on reads its data at login or `/reload`).
@@ -123,11 +122,11 @@ versions reuse design A's and B's toolkit code with the probe's six static TTFs
 
 - Source: `work/214-members-council/` (`src/style.css`, `shell.css`, `loot.css` copied from
   design B, `src/members.css` this design's pieces, `src/app.js` states and sample data,
-  `src/page.html`). `python3 work/214-members-council/build.py` writes `versions/{a,b}.html`.
+  `src/page.html`). `python3 work/214-members-council/build.py` writes `versions/{a,b,c}.html`.
 - Offline: each version is one file with no external URL; `design.ts shots` opens them by
   `file://` with the network off.
 - Captures: `node /git/maestro/scripts/design.ts shots design/214-members-council --out <dir>`
-  (100 images: 2 versions × 25 states × 1 theme × 2 widths). Each 1440 image is 1440 × 968:
+  (156 images: 3 versions × 26 states × 1 theme × 2 widths). Each 1440 image is 1440 × 968:
   the game screen under the prototype controls bar.
 - Keyboard and offline proof: `node work/214-members-council/keyboard-proof.mjs "$PWD/design/214-members-council"`.
 - Host parts used: none (no host file).
@@ -149,7 +148,7 @@ Robert's answers in the design tab, 2026-12-12:
    you like it?" and, after Want it, a line like "The council has been notified of your
    interest in this item." (used: "The council has been told you'd like it."). Every
    string was rewritten to short in-game lines; the versions' text is the wording
-   authority and the quotes in the States table above may be older.
+   authority. Robert, 2026-12-12: "The language is fine now."
 4b. **Only players who can use a council item are asked** (Robert, 2026-12-12): not when the
    item lists classes and theirs isn't one ("Classes: Shaman, Warlock, Warrior"), when
    their class can't use its weapon type (a two-handed weapon), or its armour type (leather
@@ -176,9 +175,5 @@ Decided by this session (Robert may change any when the versions are shown):
 None.
 
 ## Open decisions
-Asked when the versions are shown:
-- (i) Several requests at once: one pop-up that stacks them (a) or one at a time, "1 of 3" (b).
-- (ii) Where a member's own business sits in Loot: marks and an amber bar on their rows (a)
-  or a For you card above the list (b).
-- (iii) May a council member vote when they want the item themselves? Recommended: yes,
-  since votes are open to the council.
+None. Robert's picks, 2026-12-12: (i) a, the stacked pop-up; (ii) b, the For you card;
+(iii) yes. Version C combines them (decisions.md).

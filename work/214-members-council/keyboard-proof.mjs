@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const folder = process.argv[2];
 // The files to check, from the folder: the two versions before the choice, index.html after it.
-const files = process.argv.length > 3 ? process.argv.slice(3) : ['versions/a.html', 'versions/b.html'];
+const files = process.argv.length > 3 ? process.argv.slice(3) : ['versions/a.html', 'versions/b.html', 'versions/c.html'];
 const port = 9334;
 const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
   `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp214-'))}`, '--window-size=1440,968', 'about:blank'], { stdio: 'ignore' });
@@ -43,7 +43,7 @@ let fails = 0;
 const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
 
 for (const f of files) {
-  const v = f === 'index.html' ? null : f.match(/([ab])\.html$/)[1];
+  const v = f === 'index.html' ? null : f.match(/([abc])\.html$/)[1];
   console.log(`-- ${f}`);
   await open(f, 'drops');
   ok(await js(`document.documentElement.dataset.state === 'drops' && document.documentElement.dataset.theme === 'default' && document.getElementById('pick').value === 'drops'`), 'URL state, markers and switcher agree (drops)');
