@@ -52,7 +52,7 @@ for _, name in ipairs({
   "RegisterForClicks", "SetAllPoints",
   "EnableMouseWheel", "SetMultiLine", "SetAutoFocus", "SetTextInsets",
   -- The toolkit's (#226, design/212-addon-look/DESIGN.md) that tests don't read.
-  "SetSpacing", "SetNonSpaceWrap", "SetHighlightColor", "SetCursorPosition", "SetToplevel", "Raise",
+  "SetNonSpaceWrap", "SetHighlightColor", "SetCursorPosition", "SetToplevel", "Raise",
   "EnableKeyboard", "SetPropagateKeyboardInput", "SetHitRectInsets", "SetSnapToPixelGrid",
   "SetTexelSnappingBias", "SetBlendMode",
 }) do
@@ -76,7 +76,15 @@ local function shownLength(text)
   text = text:gsub("|r", ""):gsub("||", "|")
   return #text
 end
-function frameMethods.GetStringWidth(self) return shownLength(self.text or "") * 6 end
+-- A text whose SetFont returned false has no font until SetFont is called again (assumed: a width
+-- of 0 is what the game showed on the first page drawn), and while wow.state.unmeasurable is set
+-- no text measures (a text not drawn yet).
+function frameMethods.GetStringWidth(self)
+  if self.fontMissing or wow.state.unmeasurable then return 0 end
+  return shownLength(self.text or "") * 6
+end
+function frameMethods.SetSpacing(self, spacing) self.spacing = spacing end
+function frameMethods.GetSpacing(self) return self.spacing or 0 end
 function frameMethods.GetStringHeight(self)
   local lines = 0
   for part in ((self.text or "") .. "\n"):gmatch("(.-)\n") do
@@ -197,9 +205,11 @@ function frameMethods.IsMouseOver(self) return wow.state.mouseOver == self end
 -- game's own fonts are always loaded.
 function frameMethods.SetFont(self, file, size, flags)
   self.font = { file = file, size = size, flags = flags }
+  self.fontMissing = false
   if not file:find("^Interface\\AddOns\\") then return true end
   if wow.fontsLoaded[file] and not wow.state.fontsStuck then return true end
   wow.fontsLoaded[file] = true
+  self.fontMissing = true
   return false
 end
 function frameMethods.GetFont(self)
@@ -221,6 +231,9 @@ function frameMethods.ClearFocus(self) self.focused, self.highlighted = false, f
 function frameMethods.HighlightText(self) self.highlighted = true end
 function frameMethods.StartMoving(self) self.moving = true end
 function frameMethods.StopMovingOrSizing(self) self.moving = false end
+
+-- Every frame and text made so far (the tests walk them).
+function wow.allFrames() return frames end
 
 newFrame = function(kind, name, parent, template)
   local frame = setmetatable({

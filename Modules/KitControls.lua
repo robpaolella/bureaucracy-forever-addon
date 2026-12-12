@@ -65,7 +65,11 @@ end
 
 -- Sets a piece's width to its text's, plus its sides, once the fonts have loaded.
 local function fitText(frame, text, sides)
-  Kit.AfterFonts(function() frame:SetWidth(math.ceil(text:GetStringWidth()) + 2 * sides) end)
+  Kit.AfterFonts(function()
+    local width = Kit.Width(text)
+    if not width then return false end
+    frame:SetWidth(width + 2 * sides)
+  end)
 end
 
 -- Buttons ------------------------------------------------------------------------------------
@@ -212,7 +216,9 @@ function KitControls.Toggle(parent, on, onChange)
   toggle.word:SetPoint("LEFT", toggle.track, "RIGHT", Kit.space.controls, 0)
   toggle.kitPaint = paintToggle
   Kit.AfterFonts(function()
-    toggle:SetWidth(s.width + Kit.space.controls + math.ceil(toggle.word:GetStringWidth()))
+    local width = Kit.Width(toggle.word)
+    if not width then return false end
+    toggle:SetWidth(s.width + Kit.space.controls + width)
   end)
   toggle:SetScript("OnClick", function(self)
     KitControls.SetToggle(self, not self.on)
@@ -251,7 +257,9 @@ function KitControls.Checkbox(parent, words, ticked, onChange)
   check.label:SetPoint("LEFT", check.square, "RIGHT", Kit.space.controls, 0)
   Kit.SetText(check.label, words)
   Kit.AfterFonts(function()
-    check:SetWidth(s + Kit.space.controls + math.ceil(check.label:GetStringWidth()))
+    local width = Kit.Width(check.label)
+    if not width then return false end
+    check:SetWidth(s + Kit.space.controls + width)
   end)
   check:SetScript("OnClick", function(self)
     KitControls.SetChecked(self, not self.ticked)
@@ -291,6 +299,13 @@ function KitControls.Field(parent, width, options)
   local sides, top = Kit.size.field.sides, options.paste and 6 or 0
   field:SetTextInsets(sides, sides, top, top)
   Kit.SetType(field, "body", "fg")
+  if options.paste then
+    Kit.SetSpacing(field, Kit.AREA_PITCH)
+    -- A multi-line box may size itself to its lines: it keeps its own height.
+    field:SetScript("OnSizeChanged", function(self, _, height)
+      if height ~= Kit.size.pasteBox then self:SetHeight(Kit.size.pasteBox) end
+    end)
+  end
   field:SetHighlightColor(Kit.Color(KitControls.field.copy.selection))
   field.box = Kit.BorderedBox(field, Kit.radius.control, "line-strong", "ink-700")
   field.placeholder = Kit.Text(field, "body", "fg-3")
@@ -386,6 +401,7 @@ function KitControls.Segmented(parent, values, selected, onSelect)
   Kit.AfterFonts(function()
     local x = 0
     for _, segment in ipairs(control.segments) do
+      if segment:GetWidth() <= 2 * s.sides then return false end
       segment:ClearAllPoints()
       segment:SetPoint("TOPLEFT", control, "TOPLEFT", x, 0)
       x = x + segment:GetWidth() + s.gap
@@ -460,9 +476,11 @@ local function flow(card, y, pieces, gap)
   Kit.AfterFonts(function()
     local x = Kit.space.card
     for _, piece in ipairs(pieces) do
+      local width = piece.isText and Kit.Width(piece) or piece:GetWidth()
+      if not width then return false end
       piece:ClearAllPoints()
       piece:SetPoint("LEFT", card, "TOPLEFT", x, -(y + 14))
-      x = x + (piece.isText and math.ceil(piece:GetStringWidth()) or piece:GetWidth()) + (gap or 10)
+      x = x + width + (gap or 10)
     end
   end)
 end
@@ -497,8 +515,10 @@ local function buildPage(page)
   add("button-primary", "disabled")
   add("button-secondary", "disabled")
   Kit.AfterFonts(function()
+    local reason = Kit.Width(award.reasonText)
+    if not reason then return false end
     award:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card, -188)
-    local x = math.max(award:GetWidth(), math.ceil(award.reasonText:GetStringWidth())) + 10
+    local x = math.max(award:GetWidth(), reason) + 10
     copy:SetPoint("TOPLEFT", card, "TOPLEFT", Kit.space.card + x, -188)
   end)
   local note = caption(card, "Disabled always says why, in a line under the button or its tooltip.")
@@ -581,6 +601,7 @@ local function buildPage(page)
   Kit.AfterFonts(function()
     local x = 18 + Kit.size.wordmark * 4 + 28
     for _, link in ipairs(links) do
+      if link:GetWidth() <= 24 then return false end
       link:SetPoint("TOPLEFT", head, "TOPLEFT", x, 0)
       x = x + link:GetWidth() + Kit.space.group
     end
