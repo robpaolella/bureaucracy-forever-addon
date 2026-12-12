@@ -303,8 +303,7 @@ function Window.Refresh()
   local heading = Window.Heading()
   for key, section in pairs(Window.sections) do
     section.frame:SetShown(key == current)
-    -- The boss fight's note is about officers' messages and chat lines, which members don't send.
-    section.fight:SetShown(fight and officer)
+    section.fight:SetShown(fight)
     section.practice:SetShown(practice)
     lay(section, section.master and heading or {})
   end
