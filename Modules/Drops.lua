@@ -69,8 +69,9 @@ end
 
 -- The bags --------------------------------------------------------------------------------------
 
--- Every bag item as { bag, slot, item, guid }, or nil when the bags can't be read (no bag calls, or
--- an empty backpack size: at login the bags may not have loaded yet).
+-- Every bag item as { bag, slot, item, guid, locked }, or nil when the bags can't be read (no bag
+-- calls, or an empty backpack size: at login the bags may not have loaded yet). locked: the game
+-- marks the slot locked (Trade's ASSUMPTION 3: an item in the trade window is).
 -- ASSUMPTION 1: C_Item.GetItemGUID gives each copy its own id; nil or an error reads as no id.
 local function readBags()
   if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then
@@ -87,7 +88,8 @@ local function readBags()
           local ok, value = pcall(C_Item.GetItemGUID, ItemLocation:CreateFromBagAndSlot(bag, slot))
           if ok and type(value) == "string" and value ~= "" and not secret(value) then guid = value end
         end
-        found[#found + 1] = { bag = bag, slot = slot, item = info.itemID, guid = guid }
+        found[#found + 1] = { bag = bag, slot = slot, item = info.itemID, guid = guid,
+          locked = info.isLocked == true }
       end
     end
   end
@@ -517,6 +519,19 @@ end
 
 -- The drops awarded and not yet delivered.
 function Drops.Owed() return Drops.List(OWED) end
+
+-- The bag copies of an item now, as { bag, slot, guid, locked }, or nil when the bags can't be read.
+function Drops.Copies(item)
+  local bags = readBags()
+  if not bags then return nil end
+  local list = {}
+  for _, c in ipairs(bags) do
+    if c.item == item then
+      list[#list + 1] = { bag = c.bag, slot = c.slot, guid = c.guid, locked = c.locked }
+    end
+  end
+  return list
+end
 
 -- The id of the held or owed drop whose copy has this id, or nil.
 function Drops.Find(guid)

@@ -189,13 +189,14 @@ function Owed.Award(id, fields)
 end
 
 -- Handed over, or a trade that delivered it (#241): confirms an owed copy's award, Ran out and Can't
--- trade included, and the copy is delivered. Returns the confirm operation, or nil and why: "unknown",
--- "not owed", "voided" or Records.Confirm's reasons.
-function Owed.Confirm(id)
+-- trade included, and the copy is delivered. fromTrade: a completed trade made it, with no click
+-- behind it, so the lines waiting from a boss fight are not posted. Returns the confirm operation, or
+-- nil and why: "unknown", "not owed", "voided" or Records.Confirm's reasons.
+function Owed.Confirm(id, fromTrade)
   local drop, award = owedDrop(id)
   if not drop then return nil, award end
   if not award or award.voided then return nil, "voided" end
-  Owed.PostWaiting()
+  if not fromTrade then Owed.PostWaiting() end
   return confirm(id, drop.key)
 end
 Owed.HandedOver = Owed.Confirm

@@ -386,8 +386,10 @@ local function installGlobals(metadata)
   -- As in WoW Forever (#183), UnitName gives the first name and, as its second value, the last name;
   -- GetUnitName(unit, true) gives them joined by a space; UnitFullName gives the first name alone.
   -- wow.state.player and wow.state.group hold full names, as the roster, chat and master loot show them.
+  -- The trade partner ("NPC") is wow.state.trade.partner, as the game gives it.
   local function fullOf(unit)
     if unit == nil or unit == "player" then return wow.state.player end
+    if unit == "NPC" then return wow.state.trade and wow.state.trade.partner end
     return (wow.state.group or {})[tonumber(unit:match("^party(%d)$")) + 1]
   end
   local function split(full)
@@ -454,9 +456,37 @@ local function installGlobals(metadata)
     end,
     GetContainerItemInfo = function(bag, index)
       local item = wow.bagItem(bag, index)
-      if item then return { itemID = item.id, hyperlink = item.link, stackCount = 1 } end
+      if item then
+        -- wow.state.noLock: the game gives no lock state (Trade's ASSUMPTION 3 fails).
+        local locked = not wow.state.noLock and (item.locked or false) or nil
+        return { itemID = item.id, hyperlink = item.link, stackCount = 1, isLocked = locked }
+      end
+    end,
+    -- Picks the bag item up onto the cursor (wow.state.cursorItem = { bag, slot }).
+    PickupContainerItem = function(bag, index)
+      if wow.bagItem(bag, index) and not wow.state.cursorItem then
+        wow.state.cursorItem = { bag = bag, slot = index }
+      end
     end,
   }
+  _G.CursorHasItem = function() return wow.state.cursorItem ~= nil end
+  _G.ClearCursor = function() wow.state.cursorItem = nil end
+  -- The trade window, open while wow.state.trade = { partner, slots = { [i] = { bag, slot } } }:
+  -- clicking a trade slot with an item on the cursor puts it there, locked in its bag slot, unless
+  -- wow.state.tradeRefuses (the game refuses it: the item stays on the cursor).
+  _G.ClickTradeButton = function(i)
+    local held = wow.state.cursorItem
+    if not (wow.state.trade and held) or wow.state.tradeRefuses then return end
+    wow.state.cursorItem = nil
+    wow.tradePut(i, held.bag, held.slot)
+  end
+  _G.GetTradePlayerItemLink = function(i)
+    local s = wow.state.trade and wow.state.trade.slots[i]
+    local item = s and wow.bagItem(s.bag, s.slot)
+    return item and item.link
+  end
+  _G.GetTradeTargetItemLink = function() return nil end
+
   _G.BIND_TRADE_TIME_REMAINING =
     "You may trade this item with players that were also eligible to loot this item for the next %s."
   _G.C_TooltipInfo = {
@@ -671,6 +701,48 @@ end
 -- The game's error line for a failed action: UI_ERROR_MESSAGE with a code and the text.
 function wow.uiError(text)
   wow.fire("UI_ERROR_MESSAGE", 0, text)
+end
+
+-- The trade window: a trade with partner opens (as the game gives the name: "First Last", or a first
+-- name alone).
+function wow.openTrade(partner)
+  -- The game's texts, in the stand-in's own words (the add-on matches the names). Set here, not at the
+  -- start, so the probe's tests of a client without them still run.
+  _G.ERR_TRADE_COMPLETE = "Trade complete."
+  _G.ERR_TRADE_NOT_ON_TAPLIST = "You can only trade this item to players who were eligible to loot it."
+  wow.state.trade = { partner = partner, slots = {} }
+  wow.fire("TRADE_SHOW")
+end
+
+-- The player puts a bag item in trade slot i (by hand, or the add-on's click), or takes it out (bag nil).
+function wow.tradePut(i, bag, slot)
+  local trade = wow.state.trade
+  local old = trade.slots[i] and wow.bagItem(trade.slots[i].bag, trade.slots[i].slot)
+  if old then old.locked = nil end
+  trade.slots[i] = bag and { bag = bag, slot = slot } or nil
+  local item = bag and wow.bagItem(bag, slot)
+  if item then item.locked = true end
+  wow.fire("TRADE_PLAYER_ITEM_CHANGED", i)
+end
+
+-- The player (mine) and the partner (theirs) accept, 1, or not, 0.
+function wow.tradeAccept(mine, theirs)
+  wow.fire("TRADE_ACCEPT_UPDATE", mine, theirs)
+end
+
+-- The trade window closes. With traded true, the items in the trade leave the bags first (BAG_UPDATE).
+function wow.closeTrade(traded)
+  local trade = wow.state.trade
+  if traded then
+    for _, s in pairs(trade.slots) do wow.setBag(s.bag, s.slot, nil) end
+  else
+    for _, s in pairs(trade.slots) do
+      local item = wow.bagItem(s.bag, s.slot)
+      if item then item.locked = nil end
+    end
+  end
+  wow.state.trade = nil
+  wow.fire("TRADE_CLOSED")
 end
 
 function wow.closeLoot()
