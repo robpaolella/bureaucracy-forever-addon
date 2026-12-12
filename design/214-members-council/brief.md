@@ -106,8 +106,13 @@ boss and item names are sample names, not checked for WoW Forever.
 
 **Widths.** As designs A and B: no phone or desktop width. The stage is a 1440 × 900-unit
 game screen, one unit one CSS pixel at window size 100%; the 390 capture is the same
-screen scaled down. Keyboard: buttons take Tab and Enter; Esc closes the top layer
-(notice, then pop-up, then the window).
+screen scaled down.
+
+**Keyboard.** In the game, add-on frames get no keyboard focus (design A's DESIGN.md,
+Accessibility in the game), so Roll, Pass, Want it, Vote and × are clicks there; Esc closes
+the top layer (the notice, then the pop-up, then the window), and typing /roll in chat
+counts as Roll, as every Roll pop-up says. In the prototype the buttons also take Tab and
+Enter; that is the prototype's own access for checking it, not a promise for the game.
 
 ## Host snapshot and offline proof
 **Exception: no web host,** as designs A and B: a game add-on has no page to snapshot. The

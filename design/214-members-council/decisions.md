@@ -16,6 +16,13 @@ they are shown, with a third question both versions share:
 | ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | Open (recommended: b) |
 | iii | May a council member vote when they want the item themselves? | Both versions: yes (votes are open to the council) | Open (recommended: yes) |
 
+**Each decision has its own states**, so Robert can judge one without the other: decision i
+is the pop-up alone, with the window closed (`several`); decision ii is the window alone,
+with no pop-up (`drops`, `popup-closed`, `passed`, `boss-fight`, `crowded`,
+`council-removed`). No state shows a version's several-request pop-up together with its
+Loot list, so any pairing (a for i with b for ii, or the other way) is the two parts side
+by side, and step 6 asks them one by one; a mixed pick is combined into one version then.
+
 Robert's decisions already made in the design tab, 2026-12-12 (brief.md, Confirmed
 decisions 1–3): every win pops up; × only hides a pop-up and the row keeps the buttons,
 with the minimap count; council members get the same Want it/Pass pop-up plus Vote.
@@ -45,7 +52,26 @@ design PR approves them.
 Not chosen yet.
 
 ## Independent critique
-Pending.
+- **Reviewer:** GPT-5.6 Terra (openai/gpt-5.6-terra, thinking medium), routed by
+  `route.ts role checker --maker opus-5-5`; maker anthropic/claude-opus-5-5. Command:
+  `read-only-run.ts <repo> review /git/maestro/skills/design-feature/reviewer-prompt.md
+  "<design folder, evidence /tmp/design-review-upTKfM/versions, maker, source and proof>"
+  -- --model openai/gpt-5.6-terra --thinking medium`, run 2026-12-12 on commit 3ed7879.
+- **First verdict: FIXES**, two items. All 100 images read and passed on sight; brief,
+  coverage, usability and safety passed.
+  1. Decisions i and ii change together between the versions, so a preference for one
+     whole version doesn't show a preference on each. Answered with evidence rather than
+     two more versions (the design-feature skill: "Don't add versions to separate them"):
+     the two decisions sit on different surfaces and no state shows both; the states for
+     each are listed under Choice and approval, and step 6 asks them one by one.
+  2. The brief promised Tab and Enter on buttons, but design A's DESIGN.md says add-on
+     frames get no keyboard focus in the game. Fixed in brief.md: in the game the buttons
+     are clicks, Esc closes the top layer and typing /roll counts as Roll; Tab and Enter are
+     the prototype's own access for checking it.
+- Before the critique, this session fixed on sight: `passed` now scrolls to the row that
+  says so; `caught-up` and `council-removed` keep their note at the top in view;
+  `catching-up` no longer says the same thing twice; version B's For you card shows for
+  council members too (they are raiders as well), with Maelis's own reserves.
 
 ## Comments and changes
 | ID / source | Version / element | Original note | Agreed change and verification | Resolved |
