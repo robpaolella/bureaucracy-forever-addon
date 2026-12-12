@@ -325,6 +325,12 @@ local function installGlobals(metadata)
     end,
     InChatMessagingLockdown = function() return wow.state.chatLockdown end,
   }
+  -- The game's chat window and a reload, recorded (wow.reloads counts the reloads
+  -- the add-on asked for; a reload from a timer is blocked like any protected call).
+  local function addMessage(_, text) wow.printed[#wow.printed + 1] = tostring(text) end
+  _G.DEFAULT_CHAT_FRAME = { AddMessage = addMessage }
+  wow.reloads = 0
+  _G.ReloadUI = protected("ReloadUI", function() wow.reloads = wow.reloads + 1 end)
   _G.LoggingChat = function(on)
     if on ~= nil then wow.state.chatLog = on end
     return wow.state.chatLog

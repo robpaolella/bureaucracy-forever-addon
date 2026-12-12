@@ -1,6 +1,6 @@
 -- luacheck: globals BFProbeDB BFProbeLookWindow
 -- luacheck: max line length 130
--- Tests for BF Probe v7 (the look and loot tests), v6 (invites) and v5 (lines test) (the throwaway add-on in
+-- Tests for BF Probe v8 (the quiet-sync tests), v7 (look and loot), v6 (invites) and v5 (lines test) (the throwaway add-on in
 -- spec/probe/BFProbe/), run in the game
 -- stand-in. The stand-in blocks every chat line sent from a timer, so these show the "blocked"
 -- path and the no-group and no-rights cases. Whether the game itself lets party, raid and
@@ -1531,5 +1531,304 @@ describe("BF Probe v7 /bfprobe loot 4 to 8", function()
     _G.GetTradePlayerItemLink = function() error("trade broke") end
     openTrade()
     assert.matches("mine %[1=error .-trade broke", logged())
+  end)
+end)
+
+describe("BF Probe v8 /bfprobe quiet", function()
+  local filtersAdded, channelJoined, probeNs
+
+  local function logged() return table.concat(BFProbeDB.log, "\n") end
+  local function lines() return table.concat(wow.printed, "\n") end
+
+  local function loadProbe()
+    local ns = {}
+    probeNs = ns
+    for _, file in ipairs({ "BFProbe", "Look", "Panels", "Loot", "Trade", "Quiet" }) do
+      local chunk = assert(loadfile("spec/probe/BFProbe/" .. file .. ".lua"))
+      chunk("BFProbe", ns)
+    end
+    wow.fire("ADDON_LOADED", "BFProbe")
+    wow.printed = {}
+  end
+
+  -- Types the command, and returns the button it put on screen (so a test can click it).
+  local function buttonFor(command, label)
+    local original, made = _G.CreateFrame, {}
+    _G.CreateFrame = function(...)
+      local f = original(...)
+      made[#made + 1] = f
+      return f
+    end
+    wow.slash(command)
+    _G.CreateFrame = original
+    for _, f in ipairs(made) do
+      if f.text == label then return f end
+    end
+    -- The window's button is made once and relabelled.
+    local button = probeNs.Quiet.Button()
+    assert.equals(label, button.text)
+    return button
+  end
+
+  local function click(button)
+    wow.click(function() button.scripts.OnClick(button) end)
+  end
+
+  -- The game's chat filters and channel calls, as simple stand-ins.
+  local function chatCalls()
+    filtersAdded = {}
+    channelJoined = nil
+    _G.ChatFrameUtil = {
+      AddMessageEventFilter = function(event, fn) filtersAdded[event] = fn end,
+      RemoveMessageEventFilter = function(event) filtersAdded[event] = nil end,
+    }
+    _G.JoinTemporaryChannel = function(name) channelJoined = name end
+    _G.GetChannelName = function(name) return name == channelJoined and 5 or 0 end
+    _G.LeaveChannelByName = function() channelJoined = nil end
+    _G.NUM_CHAT_WINDOWS = 2
+    _G.ChatFrame1, _G.ChatFrame2 = {}, {}
+    _G.ChatFrame_RemoveChannel = function() end
+    _G.ChatEdit_GetLastTellTarget = function() return "Someone" end
+  end
+
+  before_each(function()
+    wow.start()
+    wow.state.player = "Konvett Strand"
+    wow.knownTemplates.UIPanelButtonTemplate = true
+    local methods = getmetatable(UIParent).__index
+    methods.SetFrameStrata = methods.SetFrameStrata or function() end
+    _G.IsInInstance = function() return false, "none" end
+    _G.GetInstanceInfo = function() return "Eastern Kingdoms" end
+    _G.InCombatLockdown = function() return false end
+    _G.GetBuildInfo = function() return "1.60.1", "70374", "", 16001 end
+    _G.tinsert = table.insert
+    chatCalls()
+    loadProbe()
+  end)
+
+  after_each(function()
+    for _, name in ipairs({ "IsInInstance", "GetInstanceInfo", "InCombatLockdown", "GetBuildInfo", "tinsert",
+      "BFProbeDB", "ChatFrameUtil", "JoinTemporaryChannel", "GetChannelName", "LeaveChannelByName",
+      "NUM_CHAT_WINDOWS", "ChatFrame1", "ChatFrame2", "ChatFrame_RemoveChannel", "ChatEdit_GetLastTellTarget" }) do
+      _G[name] = nil
+    end
+  end)
+
+  it("lists the tests, and the main help names them", function()
+    wow.slash("/bfprobe quiet")
+    for n = 1, 6 do assert.matches("quiet " .. n, lines()) end
+    wow.printed = {}
+    wow.slash("/bfprobe")
+    assert.matches("/bfprobe quiet", lines())
+  end)
+
+  describe("1 a printed line", function()
+    it("prints two lines with one marker, switches the chat log on and logs it", function()
+      wow.slash("/bfprobe quiet 1")
+      local marked = {}
+      for _, line in ipairs(wow.printed) do
+        if line:find("BFQ1%-") then marked[#marked + 1] = line end
+      end
+      assert.equals(2, #marked)
+      assert.is_true(wow.state.chatLog)
+      assert.matches("LoggingChat%(true%) ran, returned true; now on: true", logged())
+      assert.matches("QUIET_PRINT ;.-print ran", logged())
+      assert.matches("DEFAULT_CHAT_FRAME:AddMessage ran", logged())
+    end)
+
+    it("says a missing AddMessage and LoggingChat are missing, and never raises", function()
+      _G.DEFAULT_CHAT_FRAME = nil
+      _G.LoggingChat = nil
+      wow.slash("/bfprobe quiet 1")
+      assert.matches("DEFAULT_CHAT_FRAME:AddMessage is missing", logged())
+      assert.matches("LoggingChat%(true%) is missing", logged())
+    end)
+
+    it("does not repeat the marker in its own chat lines", function()
+      wow.slash("/bfprobe quiet 1")
+      local count = 0
+      for _, line in ipairs(wow.printed) do
+        if line:find("BFQ1%-") then count = count + 1 end
+      end
+      assert.equals(2, count)
+    end)
+  end)
+
+  describe("2 a whisper to yourself", function()
+    it("sends the full name and the first name from a click, filters both, and logs what arrived", function()
+      local button = buttonFor("/bfprobe quiet 2", "Whisper myself (2)")
+      assert.are.same({}, wow.sent)
+      click(button)
+      assert.equals(2, #wow.sent)
+      assert.equals("WHISPER", wow.sent[1].channel)
+      assert.equals("Konvett Strand", wow.sent[1].target)
+      assert.equals("Konvett", wow.sent[2].target)
+      assert.matches("BFQ2%-", wow.sent[1].text)
+      assert.is_function(filtersAdded.CHAT_MSG_WHISPER)
+      assert.is_function(filtersAdded.CHAT_MSG_WHISPER_INFORM)
+      assert.matches("whisper to full name; .-C_ChatInfo.SendChatMessage%(WHISPER, Konvett Strand%) ran.-blocked.-: no", logged())
+      wow.fire("CHAT_MSG_WHISPER_INFORM", wow.sent[1].text, "Konvett Strand", nil, "")
+      wow.fire("CHAT_MSG_WHISPER", wow.sent[1].text, "Konvett Strand-Realm")
+      assert.matches("CHAT_MSG_WHISPER_INFORM; t=0.00; sender Konvett Strand;", logged())
+      assert.matches("CHAT_MSG_WHISPER; t=0.00; sender Konvett Strand%-Realm;", logged())
+      assert.is_true(filtersAdded.CHAT_MSG_WHISPER(nil, "CHAT_MSG_WHISPER", wow.sent[1].text, "Konvett Strand"))
+      assert.is_false(filtersAdded.CHAT_MSG_WHISPER(nil, "CHAT_MSG_WHISPER", "hello", "Other"))
+      wow.advance(4)
+      assert.matches("4 s later: /r answers %(after%): Someone; lines hidden by the filter so far: 1", logged())
+      wow.advance(20)
+      assert.is_nil(filtersAdded.CHAT_MSG_WHISPER)
+    end)
+
+    it("logs a blocked send from the typed-command timer path, and a hidden line, without raising", function()
+      wow.slash("/bfprobe quiet 2 now")
+      assert.equals(2, #wow.sent)
+      wow.fire("CHAT_MSG_WHISPER", wow.secret, wow.secret)
+      assert.matches("CHAT_MSG_WHISPER; t=0.00; <secret> text", logged())
+    end)
+
+    it("logs a blocked whisper (chat lockdown) as blocked", function()
+      wow.state.chatLockdown = true
+      wow.slash("/bfprobe quiet 2 now")
+      assert.are.same({}, wow.sent)
+      assert.matches("whisper to full name;.-blocked by ADDON_ACTION_BLOCKED: yes", logged())
+    end)
+
+    it("logs a missing filter call and a send that errors", function()
+      _G.ChatFrameUtil = nil
+      _G.C_ChatInfo.SendChatMessage = function() error("send broke") end
+      wow.slash("/bfprobe quiet 2 now")
+      assert.matches("add filter for CHAT_MSG_WHISPER: ChatFrameUtil.AddMessageEventFilter is missing", logged())
+      assert.matches("raised: .-send broke", logged())
+    end)
+
+    it("nofilter adds no filter", function()
+      wow.slash("/bfprobe quiet 2 nofilter")
+      assert.is_nil(filtersAdded.CHAT_MSG_WHISPER)
+      assert.matches("filter off", logged())
+    end)
+  end)
+
+  describe("3 a private channel", function()
+    it("joins with a password, leaves the windows, hides notices, sends from a click and a timer, and leaves", function()
+      local button = buttonFor("/bfprobe quiet 3", "Send channel lines (3)")
+      assert.matches("^bfprobeq", channelJoined)
+      assert.matches("JoinTemporaryChannel%(bfprobeq%d+, password%) ran", logged())
+      assert.matches("removed bfprobeq%d+ from 2 of 2 chat window", logged())
+      assert.is_function(filtersAdded.CHAT_MSG_CHANNEL_NOTICE)
+      local notice = filtersAdded.CHAT_MSG_CHANNEL_NOTICE
+      assert.is_true(notice(nil, "CHAT_MSG_CHANNEL_NOTICE", "YOU_JOINED", "", "", "5. " .. channelJoined))
+      wow.advance(2)
+      assert.matches("GetChannelName%(bfprobeq%d+%) gives 5", logged())
+      click(button)
+      assert.equals(1, #wow.sent)
+      assert.equals("CHANNEL", wow.sent[1].channel)
+      assert.equals(5, wow.sent[1].target)
+      wow.advance(3)
+      assert.equals(1, #wow.sent)
+      assert.matches("timer, 3 s after click.-blocked by ADDON_ACTION_BLOCKED: yes", logged())
+      wow.fire("CHAT_MSG_CHANNEL", wow.sent[1].text, "Konvett Strand", nil, "5. " .. channelJoined)
+      assert.matches("CHAT_MSG_CHANNEL; t=5.00; sender Konvett Strand; channel 5%.", logged())
+      wow.slash("/bfprobe quiet leave")
+      assert.is_nil(channelJoined)
+      assert.matches("LeaveChannelByName%(bfprobeq%d+%) ran; still in it: false", logged())
+      assert.is_nil(filtersAdded.CHAT_MSG_CHANNEL_NOTICE)
+    end)
+
+    it("logs a missing join call and says nothing was joined", function()
+      _G.JoinTemporaryChannel = nil
+      wow.slash("/bfprobe quiet 3")
+      assert.matches("JoinTemporaryChannel%(bfprobeq%d+, password%) is missing", logged())
+      assert.matches("couldn't be joined", lines())
+      wow.slash("/bfprobe quiet leave")
+      assert.matches("no probe channel is joined", lines())
+    end)
+  end)
+
+  describe("4 a hidden add-on message to yourself", function()
+    it("sends to each name form with a marker, logs the result and what arrives", function()
+      wow.slash("/bfprobe quiet 4")
+      assert.equals(2, #wow.addonMessages)
+      assert.equals("WHISPER", wow.addonMessages[1].channel)
+      assert.equals("Konvett Strand", wow.addonMessages[1].target)
+      assert.matches("BFQ4%-", wow.addonMessages[1].text)
+      assert.matches("full name; SendAddonMessage%(WHISPER, Konvett Strand%) ran, result Success", logged())
+      wow.fire("CHAT_MSG_ADDON", "BFProbe", wow.addonMessages[1].text, "WHISPER", "Konvett Strand")
+      assert.matches("CHAT_MSG_ADDON; t=0.00; prefix BFProbe; channel WHISPER; sender Konvett Strand;", logged())
+    end)
+
+    it("logs a missing call and an error", function()
+      _G.C_ChatInfo.SendAddonMessage = nil
+      wow.slash("/bfprobe quiet 4")
+      assert.matches("SendAddonMessage%(WHISPER, Konvett Strand%) is missing", logged())
+      _G.C_ChatInfo.SendAddonMessage = function() error("nope") end
+      wow.slash("/bfprobe quiet 4")
+      assert.matches("raised: .-nope", logged())
+    end)
+  end)
+
+  describe("5 two chat sends from one click", function()
+    it("sends the visible line, the whisper code and the channel code, and leaves the channel", function()
+      wow.slash("/bfprobe quiet 3")
+      wow.advance(2)
+      local button = buttonFor("/bfprobe quiet 5", "Visible line + code (5)")
+      click(button)
+      assert.equals(3, #wow.sent)
+      assert.equals("SAY", wow.sent[1].channel)
+      assert.equals("WHISPER", wow.sent[2].channel)
+      assert.equals("CHANNEL", wow.sent[3].channel)
+      assert.matches("QUIET_TWO ;.-visible SAY line: sent; whisper code: sent; channel code: sent", logged())
+      wow.advance(4)
+      assert.is_nil(channelJoined)
+      assert.matches("end of question 5", logged())
+    end)
+
+    it("says a channel that isn't joined was not tried, and a blocked code is blocked", function()
+      wow.state.chatLockdown = true
+      wow.slash("/bfprobe quiet 5 now")
+      assert.matches("visible SAY line: blocked; whisper code: blocked; channel code: not tried", logged())
+    end)
+  end)
+
+  describe("6 ReloadUI", function()
+    it("saves the note before the call, and the next load logs how it was asked for", function()
+      local button = buttonFor("/bfprobe quiet 6", "Reload the game (6)")
+      local noteDuring
+      local real = _G.ReloadUI
+      _G.ReloadUI = function() noteDuring = BFProbeDB.quietReload and BFProbeDB.quietReload.how; real() end
+      click(button)
+      assert.equals("click", noteDuring)
+      assert.equals(1, wow.reloads)
+      local saved = BFProbeDB
+      -- The game reloads: a new session holding the saved data.
+      wow.start({ saved = { BFProbeDB = saved } })
+      loadProbe()
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      assert.matches("asked by click; isLogin false, isReload true; so the reload happened", logged())
+      assert.is_nil(BFProbeDB.quietReload)
+    end)
+
+    it("logs when the game did not reload, and clears the note", function()
+      wow.slash("/bfprobe quiet 6 now")
+      wow.advance(3)
+      assert.matches("still running 3 s after ReloadUI: no reload", logged())
+      assert.is_nil(BFProbeDB.quietReload)
+    end)
+
+    it("from a timer, the stand-in blocks ReloadUI, and a missing call is logged", function()
+      wow.slash("/bfprobe quiet 6 timer")
+      wow.advance(3)
+      assert.are.same({ "ReloadUI" }, wow.blocked)
+      assert.equals(0, wow.reloads)
+      assert.matches("timer; saved the note, now calling ReloadUI", logged())
+      _G.ReloadUI = nil
+      wow.slash("/bfprobe quiet 6 now")
+      assert.matches("ReloadUI is missing", logged())
+    end)
+
+    it("logs an error from ReloadUI, never raised", function()
+      _G.ReloadUI = function() error("reload broke") end
+      wow.slash("/bfprobe quiet 6 now")
+      assert.matches("ReloadUI raised: .-reload broke", logged())
+    end)
   end)
 end)
