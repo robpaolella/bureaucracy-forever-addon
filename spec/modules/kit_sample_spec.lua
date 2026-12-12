@@ -33,9 +33,9 @@ describe("the toolkit sample page (#226)", function()
     for _, key in ipairs(Kit.pageKeys) do titles[#titles + 1] = KitSample.links[key].text.text end
     assert.same({ "kit-controls", "kit-data", "kit-overlays" }, Kit.pageKeys)
     assert.same({ "Controls", "Data", "Overlays" }, titles)
-    assert.equal("Nothing is on this page yet: its pieces come in a later update.",
-      KitSample.pages["kit-controls"].empty.text)
     click(KitSample.links["kit-overlays"])
+    assert.equal("Nothing is on this page yet: its pieces come in a later update.",
+      KitSample.pages["kit-overlays"].empty.text)
     assert.equal("kit-overlays", KitSample.current)
     assert.is_true(KitSample.pages["kit-overlays"]:IsShown())
     assert.is_false(KitSample.pages["kit-controls"]:IsShown())
@@ -87,16 +87,15 @@ describe("the toolkit sample page (#226)", function()
     assert.same({ KitSample.pages["kit-data"] }, drawn)
     assert.is_nil(KitSample.pages["kit-data"].empty)
     assert.same({ "pill:ok", "pill:warn" }, Kit.Pieces("kit-data"))
-    click(KitSample.links["kit-controls"])
+    click(KitSample.links["kit-overlays"])
     click(KitSample.links["kit-data"])
     assert.equal(1, #drawn)
-    assert.same({}, Kit.Pieces("kit-controls"))
+    assert.same({}, Kit.Pieces("kit-overlays"))
   end)
 
   it("refuses an unknown page, one added twice, or one with no build", function()
     assert.has_error(function() Kit.AddPage("kit-forms", "Forms", function() return {} end) end,
       "Kit.AddPage: no page kit-forms")
-    Kit.AddPage("kit-controls", "Controls", function() return {} end)
     assert.has_error(function() Kit.AddPage("kit-controls", "Controls", function() return {} end) end,
       "Kit.AddPage: page kit-controls was added already")
     assert.has_error(function() Kit.AddPage("kit-data", "Data") end,
