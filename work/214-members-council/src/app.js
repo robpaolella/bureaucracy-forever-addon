@@ -263,7 +263,7 @@
           x[4].map(function (v) { return '<span class="vote' + (/you/.test(v) ? " me" : "") + '">' + v + "</span>"; }).join("") + "</span></td><td>" +
           (mineRow ? '<span class="small">Your vote</span>' : btn("quiet", "Vote", { sm: true, act: "vote", id: x[0], aria: "Vote for " + x[0] })) + "</td></tr>";
       }).join("") + "</tbody></table>" +
-      '<div class="ia"><span class="small">' + (vote ? "Waiting on Doran's vote. You can change yours until " + first(LM) + " decides." : "Waiting on votes from Doran and you. " + first(LM) + " makes the final call.") +
+      '<div class="ia"><span class="small">' + (vote ? "Waiting on Doran's vote. Votes are open to the council. You can change yours until " + first(LM) + " decides." : "Waiting on votes from Doran and you. Votes are open to the council. " + first(LM) + " makes the final call.") +
       "</span></div></div>";
   }
 

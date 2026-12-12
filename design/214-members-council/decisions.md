@@ -97,6 +97,7 @@ the list; B's \"1 of 3\" pop-up"), and answered "C is approved."
 | herdr, 2026-12-12 | a, b / after Want it | "should say something like \"The council has been notified of your interest in this item.\"" | "The council has been told you'd like it." in pop-up and row. | Yes. Robert, 2026-12-12: "The language is fine now." |
 | herdr, 2026-12-12 | a, b / all wording | "far too explanatory … so software like instead of like it's part of the game/guild" | Every string rewritten to short in-game lines (brief 4a). Checked won, council-voted, popup-closed, several, drops at 1440; keyboard proof 35 ok. | Yes. Robert, 2026-12-12: "The language is fine now." |
 | herdr, 2026-12-12 | c (new) | Picks: i a, ii b | Version C built from the same source (`STACK`, `CARD`, `MARKS` flags in `app.js`): A's stacked pop-up, B's For you card, no row marks. Keyboard proof 52 ok on a, b, c, offline; 156 shots; c `several`, `drops`, `popup-closed` checked at 1440 and 390. | Yes |
+| PR review, 2026-12-12 | approved (c) / council inset | Reviewer (GPT-5.6 Terra, NOT READY): the inset dropped "Votes are open to the council.", required by the conductor's decision (#214 comment 7647239270) | Line restored in `council-vote` and `council-voted` (all versions); 8 states' captures refreshed and inspected at 1440. | Yes |
 
 ## Experiment
 None.
