@@ -112,12 +112,19 @@ local UNITS = {
   min = 60, mins = 60, minute = 60, minutes = 60, sec = 1, secs = 1, second = 1, seconds = 1,
 }
 
--- "1 hour 59 min" as seconds, or nil when no time is in it.
+-- "1 hour 59 min" as seconds, or nil when no time is in it. The game can leave a plural code in the
+-- line ("3 |4hour:hrs; 58 min"): it is resolved by the number before it (singular after 1, else
+-- plural), and a code that can't be resolved leaves the line unread.
 local function seconds(text)
+  text = text:gsub("(%d+)(%s*)|4([^:;|]+):([^;|]+);", function(n, space, one, many)
+    return n .. space .. (tonumber(n) == 1 and one or many)
+  end)
+  if text:find("|", 1, true) then return nil end
   local total, found = 0, false
   for n, unit in text:gmatch("(%d+)%s*(%a+)") do
     local per = UNITS[unit:lower()]
-    if per then total, found = total + tonumber(n) * per, true end
+    if not per then return nil end
+    total, found = total + tonumber(n) * per, true
   end
   return found and total or nil
 end
