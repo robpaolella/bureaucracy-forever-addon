@@ -64,6 +64,10 @@ What the states settle for #290 and #291:
 No new kinds of element: the notice, buttons, notes, the card and the paste field are
 design A's.
 
+**Robert's approval of the reload states**, 2026-12-11, after being shown them in Open
+Design with points 1 and 8 above flagged for him: "Just keep going, get it moving." No
+comments were left in Open Design.
+
 ## Part two assumption
 Robert, 2026-12-11 (#213 comment 7627345363): "Just assume that BFA30 is going to work
 fine and we can fix it later if needed." These screens rely on part two passing as the

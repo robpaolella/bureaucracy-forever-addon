@@ -739,6 +739,306 @@
       "height": 900,
       "pixelWidth": 1440,
       "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-lock-default-390.png",
+      "version": "approved",
+      "state": "reload-lock",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-lock-default-1440.png",
+      "version": "approved",
+      "state": "reload-lock",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-lock-paste-default-390.png",
+      "version": "approved",
+      "state": "reload-lock-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-lock-paste-default-1440.png",
+      "version": "approved",
+      "state": "reload-lock-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-same-default-390.png",
+      "version": "approved",
+      "state": "reload-same",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-same-default-1440.png",
+      "version": "approved",
+      "state": "reload-same",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-other-raid-default-390.png",
+      "version": "approved",
+      "state": "reload-other-raid",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-other-raid-default-1440.png",
+      "version": "approved",
+      "state": "reload-other-raid",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-other-raid-paste-default-390.png",
+      "version": "approved",
+      "state": "reload-other-raid-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-other-raid-paste-default-1440.png",
+      "version": "approved",
+      "state": "reload-other-raid-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-combat-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-combat",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-combat-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-combat",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-takeall-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-takeall",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-takeall-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-takeall",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-roll-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-roll",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-roll-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-roll",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-unsafe-trade-default-390.png",
+      "version": "approved",
+      "state": "reload-unsafe-trade",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-unsafe-trade-default-1440.png",
+      "version": "approved",
+      "state": "reload-unsafe-trade",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-reload-type-default-390.png",
+      "version": "approved",
+      "state": "reload-type",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-reload-type-default-1440.png",
+      "version": "approved",
+      "state": "reload-type",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-start-question-pasted-default-390.png",
+      "version": "approved",
+      "state": "start-question-pasted",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-start-question-pasted-default-1440.png",
+      "version": "approved",
+      "state": "start-question-pasted",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-default-390.png",
+      "version": "approved",
+      "state": "settings-connection",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-unsafe-default-390.png",
+      "version": "approved",
+      "state": "settings-connection-unsafe",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-unsafe-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection-unsafe",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-settings-connection-paste-default-390.png",
+      "version": "approved",
+      "state": "settings-connection-paste",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-settings-connection-paste-default-1440.png",
+      "version": "approved",
+      "state": "settings-connection-paste",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
     }
   ]
 }
