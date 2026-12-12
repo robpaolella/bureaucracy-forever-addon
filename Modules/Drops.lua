@@ -6,8 +6,8 @@
 -- copies' ids in the bags when taken, nil if the bags couldn't be read), key
 -- and char (its award: who it is owed to), reminded (the reminder points done for that award, #223),
 -- practice, tradeUntil (when its trade time runs out), noTrade (no trade line: not tradeable), why
--- (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete }:
--- the group at each boss kill, the first capture of each kill only.
+-- (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete, size (the group's size,
+-- #229) }: the group at each boss kill, the first capture of each kill only.
 -- The key is made on the first record, so saved data from before loads as it was (a drop with no
 -- trade time or no kills table is as it was too).
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
@@ -60,6 +60,13 @@ local function sorted(filter)
   end
   table.sort(list, function(a, b) return a.n < b.n end)
   return list
+end
+
+-- Drops.OnChange: the hooks run after any drop moves or the bags are checked (the loot list, #229).
+local hooks = {}
+function Drops.OnChange(hook) hooks[#hooks + 1] = hook end
+local function changed()
+  for _, hook in ipairs(hooks) do hook() end
 end
 
 local function unresolve(drop, why)
@@ -267,6 +274,7 @@ function Drops.Check(full)
     recheck(drop, bags, count)
   end
   match(bags, count, full)
+  changed()
   return true
 end
 
@@ -336,7 +344,8 @@ ns.On("ENCOUNTER_END", function(id, name, _, _, success)
   data.kills[raidId] = data.kills[raidId] or {}
   if data.kills[raidId][bossId] then return end
   local names, complete = groupNames()
-  data.kills[raidId][bossId] = { at = time(), names = names, complete = complete }
+  data.kills[raidId][bossId] = { at = time(), names = names, complete = complete,
+    size = math.max(GetNumGroupMembers(), 1) }
 end)
 
 -- The moves ---------------------------------------------------------------------------------------
@@ -370,6 +379,7 @@ function Drops.Record(fields)
   data.items[id] = { id = id, n = n, raid = raid, boss = boss, item = fields.item, link = fields.link,
     corpse = fields.corpse, index = index, seen = time(), state = CORPSE,
     practice = (ns.Practice() or testDrop) or nil }
+  changed()
   return id
 end
 
@@ -419,6 +429,7 @@ function Drops.Take(id)
     drop.before = copiesNow(drop)
   end
   schedule() -- the copy may be in the bags already (it can come before the take is recorded)
+  changed()
   return true
 end
 
@@ -431,6 +442,7 @@ function Drops.Untake(id)
   if drop.state ~= TAKEN then return nil, "refused" end
   -- The bags noted at the take stay, as a Mark: a copy that arrives anyway is still told apart.
   drop.state, drop.taken, drop.marked = CORPSE, nil, true
+  changed()
   return true
 end
 
@@ -455,6 +467,7 @@ function Drops.Pick(id, guid)
   end
   drop.state, drop.why, drop.before = drop.key and OWED or HELD, nil, nil
   noteTrade(drop)
+  changed()
   return true
 end
 
@@ -469,6 +482,7 @@ function Drops.Award(id, key, char)
   if drop.state ~= HELD and drop.state ~= UNRESOLVED then return nil, "refused" end
   if drop.state == HELD then drop.state = OWED end
   drop.key, drop.char, drop.reminded = key, char, nil
+  changed()
   return true
 end
 
@@ -481,6 +495,7 @@ function Drops.Unaward(id, key)
   if (drop.state ~= OWED and drop.state ~= UNRESOLVED) or drop.key ~= key then return nil, "refused" end
   if drop.state == OWED then drop.state = HELD end
   drop.key, drop.char, drop.reminded = nil, nil, nil
+  changed()
   return true
 end
 
@@ -504,6 +519,7 @@ function Drops.Deliver(id)
   if drop.state == DELIVERED then return true, "already" end
   if not drop.key or (drop.state ~= OWED and drop.state ~= UNRESOLVED) then return nil, "refused" end
   drop.state, drop.why, drop.delivered = DELIVERED, nil, time()
+  changed()
   return true
 end
 
@@ -579,14 +595,14 @@ function Drops.TimeLeft(id)
   return "missing"
 end
 
--- The group noted at the kill this drop came from: { at, names, complete }, or nil when unknown (no
+-- The group noted at the kill this drop came from: { at, names, complete, size }, or nil when unknown (no
 -- boss, no kill of it noted, or a kill noted only after the drop was seen).
 function Drops.Group(id)
   local drop = get(id)
   if not drop or not drop.boss then return nil end
   local kill = ((ns.db.drops.kills or {})[drop.raid] or {})[drop.boss]
   if kill and kill.at <= drop.seen then
-    return { at = kill.at, names = copyOf(kill.names), complete = kill.complete }
+    return { at = kill.at, names = copyOf(kill.names), complete = kill.complete, size = kill.size }
   end
 end
 
