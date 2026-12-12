@@ -340,16 +340,36 @@ local function exportText()
   return table.concat(out, "\n")
 end
 
+-- Send one hidden message on a channel and return the result's name; the call's errors are caught.
+local function sendHidden(text, channel)
+  local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, text, channel)
+  return ok, ok and enumName(Enum and Enum.SendAddonMessageResult, result) or show(result)
+end
+
 local function ping()
   local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY" or nil
   if not channel then
     say("join a group first: the ping goes to BF Probe on your group members' screens.")
     return
   end
-  local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, "ping " .. date("%H:%M:%S"), channel)
-  local resultName = ok and enumName(Enum and Enum.SendAddonMessageResult, result) or show(result)
+  local ok, resultName = sendHidden("ping " .. date("%H:%M:%S"), channel)
   log("PING", ("channel %s; call ok %s; result %s"):format(channel, show(ok), resultName))
   say(("sent a hidden ping to your %s: %s."):format(channel:lower(), resultName))
+end
+
+-- One hidden message to the whole guild, for two members who aren't grouped: the log shows
+-- whether it arrives (CHAT_MSG_ADDON in GUILD) and whether the sender hears itself.
+local function guildTest()
+  local grouped = ("in group %s, in raid %s"):format(show(IsInGroup()), show(IsInRaid()))
+  if not IsInGuild() then
+    log("GUILD_SEND", "not sent: not in a guild; " .. grouped)
+    say("you aren't in a guild, so nothing was sent.")
+    return
+  end
+  local text = "guild " .. date("%H:%M:%S")
+  local ok, resultName = sendHidden(text, "GUILD")
+  log("GUILD_SEND", ("GUILD '%s'; call ok %s; result %s; %s"):format(text, show(ok), resultName, grouped))
+  say(("sent a hidden message to your guild (%s): %s."):format(grouped, resultName))
 end
 
 -- Every exact form your name could take in the master loot list: "First", "First Last" or
@@ -800,6 +820,7 @@ local function help()
   say("/bfprobe paste - the paste-in test")
   say("/bfprobe copy - the copy-out test")
   say("/bfprobe ping - send a hidden add-on message to your group")
+  say("/bfprobe guild - send a hidden add-on message to your guild (not grouped: both players type it)")
   say("/bfprobe give - as master looter, give the first item you can receive to yourself")
   say("/bfprobe give other - as master looter, give the first item to the first person on the list who isn't you")
   say("/bfprobe timers - what the add-on can do with no click behind it")
@@ -840,6 +861,8 @@ local function runCommand(command, raw)
       exportText())
   elseif command == "ping" then
     ping()
+  elseif command == "guild" then
+    guildTest()
   elseif command == "give" then
     give(false)
   elseif command == "give other" then
