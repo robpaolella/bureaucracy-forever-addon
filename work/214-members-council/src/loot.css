@@ -1,0 +1,155 @@
+/* Design #213 (design B): the Loot section for the loot master. Every piece here is built from design A's
+   toolkit (DESIGN.md in design/212-addon-look); the few new arrangements are named in decisions.md. */
+
+/* Loot's parts: the toolkit's segmented control, each part with its count. */
+.subnav { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+.subnav .seg button { display:inline-flex; align-items:center; gap:6px; }
+.subnav .seg .n { font:600 11px/1 var(--ui); color:var(--fg-3); font-variant-numeric:tabular-nums; }
+.subnav .seg button.sel .n { color:var(--teal-text); }
+.subnav .seg .n.due { color:var(--warn); }
+.subnav .right { margin-left:auto; display:flex; align-items:center; gap:8px; }
+.council-line { font:400 12px/1.4 var(--ui); color:var(--fg-3); }
+.council-line b { font-weight:500; color:var(--fg-2); }
+
+/* A boss's group of drops. */
+.boss { margin-bottom:14px; }
+.boss-head { display:flex; align-items:baseline; gap:10px; margin:0 0 6px; }
+.boss-head .bn { font:600 13px/1.3 var(--ui); color:var(--fg); }
+.boss-head .bm { font:400 12px/1.3 var(--ui); color:var(--fg-3); }
+.list { border:1px solid var(--line); border-radius:4px; background:var(--ink-900); }
+
+/* One copy of an item: two lines (the item, then its answer), its actions on the right. */
+.lrow { border-top:1px solid var(--line-faint); }
+.lrow:first-child { border-top:0; }
+.lrow .main { display:flex; align-items:center; gap:12px; min-height:52px; padding:7px 10px; }
+.lrow .main.hover { background:var(--ink-800); }
+.lrow.sel > .main { background:var(--teal-wash); }
+.lrow .what { flex:1; min-width:0; }
+.lrow .l1 { display:flex; align-items:center; gap:8px; min-width:0; }
+.lrow .l1 .item span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lrow .l2 { font:400 13px/1.4 var(--ui); color:var(--fg-2); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lrow .l2 b { font-weight:500; color:var(--fg); }
+.lrow .acts { display:flex; align-items:center; gap:6px; flex:none; position:relative; }
+.lrow .more { width:24px; padding:0; }
+.lrow.done .l2 { color:var(--fg-3); }
+.lrow.warnrow > .main { box-shadow:inset 3px 0 0 var(--warn); }
+.lrow.stoprow > .main { box-shadow:inset 3px 0 0 var(--stop); }
+/* The part that opens inside a row: a roll-off or the council's answers. */
+.inset { margin:0 10px 10px 40px; padding:10px 12px; background:var(--ink-850); border:1px solid var(--line); border-radius:4px; }
+.inset .ih { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:8px; font:400 12px/1.4 var(--ui); color:var(--fg-3); }
+.inset .ih b { font-weight:600; color:var(--fg-2); }
+.inset .ia { display:flex; align-items:center; gap:8px; margin-top:10px; }
+.inset .ia .small { flex:1; }
+.mini { width:100%; border-collapse:collapse; font:400 13px/1.3 var(--ui); color:var(--fg-2); }
+.mini th { height:22px; padding:0 8px; text-align:left; font:600 11px/1 var(--ui); color:var(--fg-3); text-transform:uppercase; border-bottom:1px solid var(--line); white-space:nowrap; }
+.mini td { height:28px; padding:0 8px; border-bottom:1px solid var(--line-faint); white-space:nowrap; }
+.mini tr:last-child td { border-bottom:0; }
+.mini .r { text-align:right; font-variant-numeric:tabular-nums; }
+.mini tr.top td { background:var(--teal-wash); }
+.mini tr.wait td { color:var(--fg-3); }
+.rollin { width:52px; height:24px; padding:0 8px; display:inline-block; border-radius:4px; border:1px solid var(--line-strong); background:var(--ink-700);
+  font:400 13px/22px var(--ui); color:var(--fg); text-align:right; }
+.rollin.ph { color:var(--fg-3); }
+.rollin.focus { border-color:var(--teal); }
+.votes { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.vote { display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:2px; background:var(--ink-700); border:1px solid var(--line-strong);
+  font:500 11px/1 var(--ui); color:var(--fg-2); }
+.vote.me { border-color:var(--teal-line); background:var(--teal-wash); color:var(--teal-text); }
+.wear { color:var(--fg-3); font-size:12px; }
+
+/* Time left on To trade: a word as well as a colour. */
+.tl { font:600 13px/1 var(--ui); font-variant-numeric:tabular-nums; color:var(--fg-2); white-space:nowrap; }
+.tl.warn { color:var(--warn); }
+.tl.stop { color:var(--stop); }
+.tl.none { color:var(--fg-3); font-weight:400; }
+.tlcol { width:96px; text-align:right; flex:none; }
+.tlcol .small { margin-top:3px; }
+
+/* Version B: a list on the left, the chosen item on the right. */
+.split { display:grid; grid-template-columns:316px minmax(0,1fr); gap:12px; }
+.split .left .lrow .main { min-height:46px; padding:6px 10px; gap:8px; cursor:pointer; }
+.split .left .lrow .l2 { font-size:12px; color:var(--fg-3); }
+.split .left .grp { font:600 11px/1 var(--ui); color:var(--fg-3); text-transform:uppercase; padding:10px 0 6px; }
+.split .left .grp:first-child { padding-top:0; }
+.detail { background:var(--ink-850); border:1px solid var(--line); border-radius:8px; padding:16px; align-self:start; }
+.detail .dh { display:flex; align-items:center; gap:10px; }
+.detail .dname { font:600 16px/1.25 var(--display); }
+.detail .dmeta { font:400 12px/1.45 var(--ui); color:var(--fg-3); margin-top:4px; }
+.detail .dans { font:400 14px/1.45 var(--ui); color:var(--fg); margin:14px 0 0; }
+.detail .dacts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.detail .inset { margin:14px 0 0; }
+.detail hr { border:0; border-top:1px solid var(--line); margin:16px 0 12px; }
+
+/* Version C: one page, its parts as headed groups in order of urgency. */
+.part { margin-bottom:18px; }
+.part-head { display:flex; align-items:baseline; gap:10px; margin-bottom:8px; }
+.part-head .pt { font:600 16px/1.25 var(--display); color:var(--fg); }
+.part-head .pm { font:400 12px/1.3 var(--ui); color:var(--fg-3); }
+.part-head .right { margin-left:auto; }
+.folded { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 10px; border:1px solid var(--line); border-radius:4px; background:var(--ink-900);
+  font:400 13px/1 var(--ui); color:var(--fg-2); cursor:pointer; }
+.folded:hover { background:var(--ink-800); }
+
+/* The minimap button's count (#247): a small sand pill on its corner. */
+.mmb .badge { position:absolute; right:-6px; top:-6px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--sand); color:var(--ink-950);
+  font:600 11px/16px var(--ui); text-align:center; font-variant-numeric:tabular-nums; border:1px solid var(--ink-950); }
+.mmb { overflow:visible; }
+
+/* A larger notice for the raid question with the council picker. */
+.notice.wide { width:640px; }
+.notice .lead { font:400 13px/1.5 var(--ui); color:var(--fg-2); margin:0; }
+.notice .lead b { font-weight:500; color:var(--fg); }
+.opt { display:flex; align-items:center; gap:10px; height:40px; padding:0 10px; border:1px solid var(--line-strong); border-radius:4px; background:var(--ink-850); margin-top:6px; cursor:pointer; }
+.opt.sel { border-color:var(--teal); background:var(--teal-wash); }
+.opt .radio { width:14px; height:14px; border-radius:50%; border:1px solid var(--line-strong); background:var(--ink-700); flex:none; display:flex; align-items:center; justify-content:center; }
+.opt.sel .radio { border-color:var(--teal); }
+.opt.sel .radio i { width:6px; height:6px; border-radius:50%; background:var(--teal); display:block; }
+.opt .on { font:500 13px/1.2 var(--ui); color:var(--fg); }
+.opt .os { font:400 12px/1.2 var(--ui); color:var(--fg-3); margin-left:auto; }
+.picklist { position:relative; height:196px; border:1px solid var(--line); border-radius:4px; background:var(--ink-900); overflow:hidden; margin-top:6px; }
+.picklist .cols { display:grid; grid-template-columns:repeat(3, 1fr); gap:0 8px; padding:6px 14px 6px 8px; }
+.picklist .pi { display:flex; align-items:center; gap:6px; height:24px; min-width:0; }
+.picklist .pi .check { min-width:0; gap:6px; font-size:12px; }
+.picklist .pi .check span:last-child, .picklist .pi .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.picklist .pi .noadd { font:400 11px/1 var(--ui); color:var(--fg-3); flex:none; }
+.sechead { display:flex; align-items:baseline; justify-content:space-between; margin-top:16px; }
+
+/* The game's own frames, drawn plainly as stand-ins: they are the game's, not the add-on's. */
+.g-frame { position:absolute; background:#1b1610f0; border:2px solid #6b5a3a; border-radius:6px; color:#f0e6c8; font:12px/1.3 system-ui, sans-serif; padding:8px; }
+.g-frame .g-title { color:#ffd100; font-weight:700; margin-bottom:6px; display:flex; justify-content:space-between; }
+.g-frame .g-slot { display:flex; align-items:center; gap:8px; height:34px; border-top:1px solid #ffffff14; }
+.g-frame .g-slot i { width:28px; height:28px; border:1px solid #888; background:linear-gradient(135deg,#3b3f4a,#1c1f26); display:block; flex:none; }
+.g-frame .g-slot.gone { opacity:.35; }
+.g-frame .g-note { color:#ffffff66; font-size:11px; margin-top:6px; }
+.g-frame .g-btn { display:inline-block; padding:3px 10px; background:#7a1a12; border:1px solid #c8a060; border-radius:3px; color:#ffd100; font-weight:600; }
+.g-chat { position:absolute; left:16px; bottom:120px; width:250px; font:13px/1.45 system-ui, sans-serif; color:#fff; text-shadow:0 1px 1px #000; }
+.g-chat .raid { color:#ff7f00; }
+.g-chat .sys { color:#ffff00; }
+.g-chat .me { color:#a8dce8; }
+.g-bags { position:absolute; right:20px; bottom:70px; width:208px; }
+.g-bags .grid { display:grid; grid-template-columns:repeat(5, 36px); gap:4px; }
+.g-bags .grid i { width:36px; height:36px; border:1px solid #555; background:#2a2a2a; display:block; position:relative; }
+.g-bags .grid i.it { background:linear-gradient(135deg,#4a3a5a,#1c1f26); border-color:#a335ee; }
+.g-bags .grid i.hl { outline:2px solid var(--warn); outline-offset:1px; }
+/* Something the add-on draws on top of a game frame (the Take all button, a bag highlight). */
+.on-game { position:absolute; }
+
+/* Item icon stand-in: shaded like an icon so it doesn't read as a checkbox (the game draws the real icon). */
+.item .ic { background:radial-gradient(circle at 35% 30%, #9a8660 0, #4a3c2a 45%, #1c1f26 100%); }
+.lrow:first-child > .main { border-radius:3px 3px 0 0; }
+.lrow:last-child > .main { border-radius:0 0 3px 3px; }
+.lrow:only-child > .main { border-radius:3px; }
+.lrow .tag { white-space:nowrap; flex:none; }
+.lrow .l1 .item { min-width:0; }
+.lrow .l1 .cls { white-space:nowrap; }
+/* Awards: the choices under a row the game didn't confirm, joined to it. */
+.tbl tr.notconf td { border-bottom:0; }
+.tbl tr.sub td { max-width:none; background:var(--ink-850); }
+.notice .lead .item { vertical-align:-4px; }
+.detail .mini td { height:auto; padding-top:5px; padding-bottom:5px; }
+.detail .inset .ia { flex-wrap:wrap; }
+.detail .inset .ia .small { flex-basis:100%; }
+.tbl .item { min-width:0; max-width:100%; }
+.tbl .item span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Keyboard focus: a teal ring on whatever Tab reached. */
+#screen button:focus-visible, #screen [tabindex]:focus-visible { outline:2px solid var(--teal); outline-offset:1px; }

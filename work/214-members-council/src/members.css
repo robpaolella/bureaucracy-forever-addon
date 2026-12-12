@@ -1,0 +1,30 @@
+/* Design #214 (design C): what members and council members see. Built from design A's toolkit and design B's
+   loot pieces; the new arrangements are named in decisions.md. */
+
+/* The small pop-up outside the window (design A's 300-wide piece), by default right of the window under the
+   minimap; movable in the game, its place remembered. */
+.mpop { left:1120px; top:196px; }
+.mpop .xbtn { position:absolute; right:6px; top:6px; }
+.mpop .ph { padding-right:28px; }
+.mpop .body b { font-weight:600; color:var(--fg); }
+.pitem { display:flex; align-items:center; gap:8px; min-width:0; }
+.pitem .item span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wearline { display:flex; align-items:center; gap:8px; margin-top:8px; padding:6px 8px; border-radius:4px; background:var(--ink-850); border:1px solid var(--line); }
+.wearline .small { flex:none; }
+.wearline .item, .wearline .tl { margin-left:auto; }
+.mpop .next { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+/* Version A: several requests stacked in one pop-up, each with its buttons; an answered one folds to a line. */
+.preq { padding:10px 0; border-top:1px solid var(--line); }
+.preq:first-of-type { border-top:0; }
+.preq .acts { margin-top:8px; }
+.preq.done { padding:6px 0; opacity:.7; }
+
+/* Version B: the For you card above the list. */
+.foryou { margin-bottom:14px; padding:10px 12px; background:var(--ink-850); border:1px solid var(--line-strong); border-radius:8px; }
+.foryou .fyh { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+.foryou .fy { display:flex; align-items:center; gap:12px; min-height:48px; padding:6px 0; border-top:1px solid var(--line); }
+.foryou .fy:first-of-type { border-top:0; }
+.foryou .fy .what { flex:1; min-width:0; }
+.foryou .fy .l1 { display:flex; align-items:center; gap:8px; }
+.foryou .fy .l2 { font:400 13px/1.4 var(--ui); color:var(--fg-2); margin-top:3px; }
+.foryou .fy .acts { display:flex; gap:6px; flex:none; }
