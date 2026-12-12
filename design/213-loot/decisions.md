@@ -7,7 +7,12 @@
   comment 7643454170)
 
 ## Choice and approval
-Pending. The versions differ on two independent decisions, asked one by one:
+**Version A, approved.** Robert's picks on the two decisions both lead to A, which is now
+`index.html`. His confirmation, 2026-12-11, after being told what only B and C had:
+"Yes, go." Only his "merge" on the design PR approves it for building, and with it the
+new kinds of element listed below.
+
+The versions differed on two independent decisions, asked one by one:
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
@@ -45,7 +50,17 @@ Each is built from design A's toolkit; Robert's "merge" of the design PR approve
    window after Take all".
 
 ## Alternatives
-Pending Robert's choice.
+Rejected versions, kept in `screenshots/all/` (`b-*` and `c-*`, every state at both
+widths). Robert confirmed dropping both ("Yes, go.", 2026-12-11) after being told what
+only each had:
+- **B, list and detail** (`screenshots/all/b-*`): a list of copies on the left and the
+  chosen copy's detail on the right; a short "Check" flag in that list. Lost: the
+  list-and-detail layout. Why not: the 880-wide window leaves the detail pane too narrow
+  for the council table and the award menu.
+- **C, one page by urgency** (`screenshots/all/c-*`): one "Tonight" page with To trade
+  first, then To award (with Take all's notes at its top), then a folded "Done tonight:
+  8 awards, 3 handed over" line. Lost: the single page and that folded summary. Why not:
+  trading is a separate job between pulls, and C pushes new drops below the fold.
 
 ## Independent critique
 - **Reviewer:** GPT-5.6 Terra (openai/gpt-5.6-terra, thinking medium), routed by
@@ -80,7 +95,10 @@ Pending Robert's choice.
 None.
 
 ## Open items
-- Decisions i and ii above.
+None affecting the approved scope. Carried from the brief: the boss and item names are
+sample names, not checked for WoW Forever, and the screens built on part two of the
+probe (Take all by itself, items placed in the trade window, hidden messages after a
+fight, the Roll button) rest on Robert's word that it will pass.
 
 ## Build handoff
 Merged folder/revision is the feature authority; design A's DESIGN.md governs the look.

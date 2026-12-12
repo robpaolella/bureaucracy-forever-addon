@@ -117,7 +117,9 @@ versions reuse design A's toolkit and window code with the probe's six static TT
   (222 images: 3 versions × 37 states × 1 theme × 2 widths). Each 1440 image is 1440 × 968: the
   1440 × 900 game screen under the 68-pixel prototype controls bar. The helper's
   manifest records the 1440 × 900 viewport it asked for, not that bar.
-- Keyboard and offline proof: `node work/213-loot/keyboard-proof.mjs "$PWD/design/213-loot"`
+- Approved: `index.html` is version A as `build.py` wrote it (`versions/a.html`), copied
+  at the choice; `versions/` is gone. Rebuilding writes `versions/` again.
+- Keyboard and offline proof: `node work/213-loot/keyboard-proof.mjs "$PWD/design/213-loot" [index.html]`
   opens each version in headless Chrome with the network off and uses real key presses:
   URL state, markers and switcher agree; Tab reaches the switcher and the window, with a
   focus ring; Enter on More opens its menu and focuses its first choice, Tab moves
