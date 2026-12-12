@@ -225,7 +225,7 @@ function Invites.WouldFormGroup() return not IsInGroup() end
 function Invites.Notes()
   local out = {}
   for _, note in ipairs(batch and batch.notes or {}) do
-    if note == batch.fullNote then fullNote(batch) end
+    if note.owner then fullNote(note.owner) end
     out[#out + 1] = note
   end
   for _, note in ipairs(strays) do out[#out + 1] = note end
@@ -296,7 +296,7 @@ fullNote = function(b)
   end
   text = text .. ", so " .. people(#b.full) .. "."
   if not b.fullNote then
-    b.fullNote = { kind = "warn", lead = "The raid is full." }
+    b.fullNote = { kind = "warn", lead = "The raid is full.", owner = b }
     b.notes[#b.notes + 1] = b.fullNote
   end
   b.fullNote.text = text
@@ -310,10 +310,11 @@ end
 
 -- Replaces the batch's notes with this one, keeping its full note unless it was dismissed.
 local function setNote(b, note)
-  local keep = false
-  for _, n in ipairs(b.notes) do keep = keep or n == b.fullNote end
-  b.notes = { note }
-  if keep then b.notes[2] = b.fullNote end
+  local keep
+  for _, n in ipairs(b.notes) do
+    if n.owner then keep = n end
+  end
+  b.notes = { note, keep }
 end
 
 local STOPS = {
@@ -464,6 +465,8 @@ local function start(names, single)
       b.rest[#b.rest + 1] = name
     end
   end
+  -- A row's own Invite keeps the notes of the batch before it, unless it makes its own.
+  if single and batch then b.notes = batch.notes end
   batch = b
   if #b.full > 0 then fullNote(b) end
   if #b.rest > 0 and not single and GetNumGroupMembers() < 2 then

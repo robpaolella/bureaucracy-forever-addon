@@ -336,6 +336,10 @@ describe("Invites", function()
       assert.same({ "stopped", "raid" }, { I.Batch().status, I.Batch().why })
       assert.same({ "Invites stopped. Another raid's lists are shown now, so 4 people weren't invited." },
         texts())
+      I.SetRaid("raid00001")
+      wow.click(function() assert.is_true(I.InviteOne("Member 2")) end) -- a row's Invite keeps the note
+      assert.same({ "Member 1", "Member 2" }, wow.invites)
+      assert.equal(1, #I.Notes())
     end)
 
     it("when the player leaves the group", function()
