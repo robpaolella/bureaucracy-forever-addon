@@ -4,7 +4,8 @@
     229,
     230,
     231,
-    233
+    233,
+    289
   ],
   "revision": 1,
   "versions": {
@@ -47,7 +48,18 @@
     "handout-question",
     "notice-handover",
     "notice-gone",
-    "settings-loot"
+    "settings-loot",
+    "reload-lock",
+    "reload-lock-paste",
+    "reload-same",
+    "reload-other-raid",
+    "reload-other-raid-paste",
+    "reload-unsafe",
+    "reload-type",
+    "start-question-pasted",
+    "settings-connection",
+    "settings-connection-unsafe",
+    "settings-connection-paste"
   ],
   "themes": [
     "default"

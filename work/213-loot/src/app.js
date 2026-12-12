@@ -162,7 +162,19 @@
     "handout-question": { tab: "awards", notice: "handout", label: "Hand-out question (from the game's loot menu)" },
     "notice-handover":  { tab: "drops", notice: "handover", label: "Notice: you're now the loot master" },
     "notice-gone":      { tab: "drops", none: true, notice: "gone", label: "Notice: the selected raid has left the list" },
-    "settings-loot":    { sec: "settings", label: "Settings: Take all and opening the window" }
+    "settings-loot":    { sec: "settings", label: "Settings: Take all and opening the window" },
+    // Reloading for newer reserves (#289, #290, #291): always a click, never automatic. Later silences that raid and reason for the session.
+    "reload-lock":      { tab: "drops", closed: true, notice: "reload", reload: "lock", label: "Reload: reserves locked since you loaded them" },
+    "reload-lock-paste": { tab: "drops", closed: true, notice: "reload", reload: "lock", pasted: true, label: "Reserves locked, pasted (no helper)" },
+    "reload-same":      { tab: "drops", closed: true, notice: "reload", reload: "same", label: "Reload brought nothing newer" },
+    "reload-other-raid": { tab: "drops", closed: true, notice: "reload", reload: "other", label: "Reload: another officer's raid isn't loaded" },
+    "reload-other-raid-paste": { tab: "drops", closed: true, notice: "reload", reload: "other", pasted: true, label: "Another officer's raid isn't loaded (no helper)" },
+    "reload-unsafe":    { tab: "drops", closed: true, corpse: "byhand", notice: "reload", reload: "lock", unsafe: "loot", label: "Reload clicked with the loot window open" },
+    "reload-type":      { tab: "drops", closed: true, notice: "reload", reload: "lock", typeIt: true, label: "Reload can't work from a click: type /reload" },
+    "start-question-pasted": { tab: "drops", none: true, closed: true, notice: "start", pasted: true, label: "Raid question: reserves pasted, no helper" },
+    "settings-connection": { sec: "settings", label: "Settings: Site connection with Reload" },
+    "settings-connection-unsafe": { sec: "settings", fight: true, unsafe: "fight", label: "Settings: Reload clicked in a boss fight" },
+    "settings-connection-paste": { sec: "settings", pasted: true, label: "Settings: Site connection, pasted (no helper)" }
   };
   var S, stateName;
 
@@ -512,7 +524,7 @@
   }
   function settingsBody() {
     var row = function (l, help, ctl) { return '<div class="row"><div><div class="lbl">' + l + '</div><div class="help">' + help + '</div></div><div class="ctl">' + ctl + "</div></div>"; };
-    return '<div class="sect-head"><div><h1 class="h1">Settings</h1></div></div>' +
+    return '<div class="sect-head"><div><h1 class="h1">Settings</h1></div></div>' + cardConnection() +
       '<section class="card"><h2 class="h2" style="margin-bottom:4px">This add-on</h2>' +
       row("Practice mode", "Made-up reserves from your group, to try the add-on out. Nothing is recorded or sent to the site. /bf&nbsp;practice does the same.", toggle(false, "noop", "Practice mode")) +
       row("Take all when I open a corpse", "As loot master, every drop at or above the loot threshold goes into your bags at once. Off: a Take all button shows beside the loot window.", toggle(S.auto !== false, "auto", "Take all when I open a corpse")) +
@@ -521,6 +533,30 @@
       row("Window size", "Shrink the window while you raid, or grow it to read.", '<span class="seg"><button>60%</button><button>80%</button><button class="sel">100%</button><button>120%</button><button>140%</button></span>') +
       row("Version", "Type /bf to open or close this window. Esc closes it.", '<span class="num" style="font:500 13px var(--ui);color:var(--fg)">2.0.0</span>') + "</section>";
   }
+
+  // Design A's Site connection card (officer mode), with Reload when the helper is present (#291).
+  function cardConnection() {
+    var h = '<section class="card"><div class="card-head"><h2 class="h2">Site connection</h2>' + pill("ok", "Connected as an officer", true) + "</div>";
+    if (S.pasted) {
+      return h + '<p class="body">Reserves pasted at 18:12. The helper isn\'t running, so copy awards out under Raid sync when the raid ends.</p><div style="height:12px"></div>' +
+        '<label class="field-label">Paste reserves</label><div class="paste"><div class="input ph" tabindex="0" role="textbox" aria-label="Paste reserves">Paste Copy reserves here</div>' + btn("secondary", "Load") + "</div>" +
+        '<div class="field-hint">A newer Copy reserves replaces that raid\'s reserves. Another raid is added.</div></section>';
+    }
+    return h + '<p class="body">Through the desktop helper. It read 2 raids when you logged in at 18:12.</p>' +
+      '<div style="display:flex;align-items:center;gap:12px;margin-top:10px"><span class="small" style="flex:1">Reload for the newest reserves and raids from the site.</span>' + reloadBtn("secondary") + "</div>" +
+      unsafeLine() + "</section>";
+  }
+  // Reload at an unsafe moment reloads nothing and says why (#289's reasons, in the officer's words).
+  var UNSAFE = {
+    combat: "Not reloaded: you're in combat. Reload once it ends.",
+    fight: "Not reloaded: a boss fight is on. Reload once it ends.",
+    takeall: "Not reloaded: Take all is still running. Reload once it's done.",
+    roll: "Not reloaded: a roll-off is reading rolls. Award it or end it, then Reload.",
+    loot: "Not reloaded: the loot window is open. Close it, then Reload.",
+    trade: "Not reloaded: the trade window is open. Close it, then Reload."
+  };
+  function unsafeLine() { return S.unsafe ? '<div class="field-error" role="alert">' + esc(UNSAFE[S.unsafe]) + "</div>" : ""; }
+  function reloadBtn(kind, sm) { return btn(kind, "Reload", { act: "reload", sm: sm }); }
 
   // ── The shell (design A, unchanged) ──────────────────────────────────
   function shell() {
@@ -627,6 +663,9 @@
       opt(false, "Onyxia's Lair", "Fri 20:00 · 38 signed up", "pick-raid") +
       opt(off, "Not a guild run", "The add-on stays off until you leave the group", "pick-off");
     if (!off) {
+      // When the chosen raid's reserves were loaded (#291): Reload only with the helper present.
+      inner += S.pasted ? '<p class="small" style="margin-top:8px">Hyjal Summit\'s reserves were pasted at 18:12.</p>'
+        : '<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span class="small">Hyjal Summit\'s reserves were loaded at 18:12.</span>' + reloadBtn("quiet", true) + "</div>" + unsafeLine();
       inner += '<div class="sechead"><span class="field-label" style="margin:0">Loot council</span><span class="small">4 chosen · last raid\'s council is ticked</span></div>' + councilPicker(false) +
         '<p class="small" style="margin-top:6px">Anyone in the raid can sit on the council. You\'re always on it. People without the add-on can\'t vote. Change it any time under Loot.</p>';
     } else {
@@ -657,6 +696,28 @@
       btn("secondary", "Later", { act: "notice-close" }) + btn("primary", "Choose a raid", { act: "notice-close" }));
   }
 
+  // The reload notice, one wording per reason (#290).
+  function reloadNotice() {
+    var paste = function (raid) { return "On " + raid + "'s raid page, choose Copy reserves and paste it in Settings, under Site connection."; };
+    var title, lead, acts = btn("secondary", "Later", { act: "notice-close" }), extra = "";
+    if (S.reload === "lock") {
+      title = "Reserves have locked";
+      lead = "Reserves for <b>Hyjal Summit</b> locked at 19:00. You " + (S.pasted ? "pasted" : "loaded") + " them at 18:12. " +
+        (S.pasted ? paste("Hyjal Summit") : S.typeIt ? "Type <b>/reload</b> in chat to load the final list." : "Reload to load the final list.");
+      if (!S.pasted && !S.typeIt) extra = '<p class="small" style="margin-top:8px">Your drops and awards are kept through a reload.</p>';
+    } else if (S.reload === "same") {
+      title = "The final reserves haven't arrived";
+      lead = "You reloaded, but the helper still has Hyjal Summit's reserves from 18:12, before they locked at 19:00. Check that the helper is running on your computer.";
+      extra = '<p class="small" style="margin-top:8px">Once it is, Reload from Settings, under Site connection.</p>';
+    } else {
+      title = "Onyxia's Lair isn't loaded here";
+      lead = who("Corwin Ashdown") + " set this group to <b>Onyxia's Lair</b>, but its reserves aren't in your add-on. " + (S.pasted ? paste("Onyxia's Lair") : "Reload to load them from the helper.");
+    }
+    if (S.pasted || S.reload === "same") acts += btn("primary", "Open Settings", { act: "open-settings" });
+    else if (!S.typeIt) acts += reloadBtn("primary");
+    return noticeBox(title, '<p class="lead">' + lead + "</p>" + extra + (S.unsafe ? '<div style="margin-top:10px">' + note("stop", esc(UNSAFE[S.unsafe])) + "</div>" : ""), acts);
+  }
+
   // ── Render ───────────────────────────────────────────────────────────
   function render() {
     var scr = document.getElementById("screen");
@@ -673,6 +734,7 @@
     if (S.notice === "handout") h += handoutNotice();
     if (S.notice === "handover") h += handoverNotice();
     if (S.notice === "gone") h += goneNotice();
+    if (S.notice === "reload") h += reloadNotice();
     scr.innerHTML = h;
     var sc = scr.querySelector(".scroll");
     if (sc) {
@@ -728,6 +790,9 @@
     if (a === "close") { S.closed = true; return render(); }
     if (a === "mmb") { S.closed = !S.closed; S.mmHover = false; return render(); }
     if (a === "notice-close") { S.notice = null; return render(); }
+    // Reload: with the loot window open (or in the fight) it reloads nothing and says why; else the game would reload.
+    if (a === "reload") { if (S.corpse) S.unsafe = "loot"; else if (S.fight) S.unsafe = "fight"; else { S.unsafe = null; S.notice = null; } return render(); }
+    if (a === "open-settings") { S.notice = null; S.closed = false; S.sec = "settings"; return render(); }
     if (a === "open-trade") { S.notice = null; S.closed = false; S.tab = "trade"; return render(); }
     if (a === "council-open") { S.notice = "council"; return render(); }
     if (a === "pick-off") { S.startPick = "off"; return render(); }

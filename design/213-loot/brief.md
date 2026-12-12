@@ -26,6 +26,7 @@ Other officers see the same list read-only.
 | #229 (and #245) | Take all at the corpse (by itself, by click, failed, loot by hand); the Drops list: each copy's answer, Award, Loot council, Disenchant/bank, the More menu, Award to someone else; roll-offs in the row; eligibility unknown; unresolved copies; boss fight; practice; no reserves; the officers' read-only view; the 40-player case | What members and council members see (design C, #214) |
 | #230 (and #246, #247) | To trade: every row kind, time left, Handed over, Undo, give to someone else; the trade pop-up beside the game's trade window (placed, by hand, wrong person); the reminder notice; the minimap count; Awards (tonight's history, with Not confirmed's three choices, Pick winner, Answer, Undo); Reserves | The owed ledger's logic (#223), filling the trade window (#241) |
 | #231 (and #248) | The start-of-raid question with the council picker, its not-a-guild-run choice, changing the council mid-raid; the hand-out question; the handover and gone notices; the two new Settings toggles | The update notice (design A's `update-notice`, unchanged) |
+| #289 (and #290, #291 through it) | Reloading for newer reserves, always from a click: the reload notice for each reason (the lock with the helper, the lock with a pasted snapshot, nothing newer after a reload, another officer's raid with and without the helper, a click at an unsafe moment, "Type /reload" when a click can't reload); when the chosen raid's reserves were loaded in the raid question, with Reload when the helper is present; Settings' Site connection card with Reload, and without the helper | The lock check, the safe-moment check and the reload itself (#289's logic); prompts for site changes made after the raid starts |
 | #233 | The loot master's council row: who wants it, what they wear, won tonight, reserve, votes, the loot master's own vote, Add someone by hand, Take it back, Award | Council members' voting screen (design C) |
 
 ## Boundaries and visual authority
@@ -89,6 +90,14 @@ One theme, `default`. Every state works in all three versions.
 | handout-question | Hand-out from the game's menu | "How was it won?" with the five choices, boss, roll | Later, Record and announce |
 | notice-handover / notice-gone | Notices | "You're now the loot master"; "Hyjal Summit has left the list" | OK / Open Loot; Later / Choose a raid |
 | settings-loot | Settings | "Take all when I open a corpse", "Open this window after Take all" | Toggles |
+| reload-lock | Reserves locked at 19:00 after the helper loaded them at 18:12 | Notice "Reserves have locked": "Reserves for Hyjal Summit locked at 19:00. You loaded them at 18:12. Reload to load the final list." "Your drops and awards are kept through a reload." | Later, Reload |
+| reload-lock-paste | The same, pasted and no helper | "…You pasted them at 18:12. On Hyjal Summit's raid page, choose Copy reserves and paste it in Settings, under Site connection." | Later, Open Settings |
+| reload-same | A reload brought nothing newer | Notice "The final reserves haven't arrived": the helper still has the 18:12 reserves; check it's running; "Once it is, Reload from Settings, under Site connection." | Later, Open Settings |
+| reload-other-raid / reload-other-raid-paste | Another officer chose a raid not loaded here | Notice "Onyxia's Lair isn't loaded here": "Corwin Ashdown set this group to Onyxia's Lair, but its reserves aren't in your add-on." Then Reload from the helper, or the paste ask | Later, Reload / Later, Open Settings |
+| reload-unsafe | Reload clicked with the game's loot window open | The lock notice with a red note: "Not reloaded: the loot window is open. Close it, then Reload." | Reload again once safe |
+| reload-type | A click can't reload in Forever (#287) | The lock notice ends "Type /reload in chat to load the final list."; no Reload button | Later |
+| start-question (changed) / start-question-pasted | The raid question | Under the raids: "Hyjal Summit's reserves were loaded at 18:12." with a small Reload; without the helper "Hyjal Summit's reserves were pasted at 18:12.", no Reload. Hidden when Not a guild run is picked | Reload |
+| settings-connection / settings-connection-unsafe / settings-connection-paste | Settings, Site connection (design A's card) | "Through the desktop helper. It read 2 raids when you logged in at 18:12." and "Reload for the newest reserves and raids from the site." with Reload; in a boss fight "Not reloaded: a boss fight is on. Reload once it ends."; without the helper, the paste field "Paste reserves" with "A newer Copy reserves replaces that raid's reserves. Another raid is added." | Reload; Load |
 
 No loading state (the add-on reads its data at login or `/reload`). No-permission states
 are officer-view and lm-not-officer; every greyed button gives its reason in a tooltip.
@@ -114,7 +123,8 @@ versions reuse design A's toolkit and window code with the probe's six static TT
 - Offline: each version is one file with no external URL; `design.ts shots` opens them by
   `file://` with the network off.
 - Captures: `node /git/maestro/scripts/design.ts shots design/213-loot --out <dir>`
-  (222 images: 3 versions × 37 states × 1 theme × 2 widths). Each 1440 image is 1440 × 968: the
+  (222 images: 3 versions × 37 states × 1 theme × 2 widths, before the reload states were
+  added; the approved capture has 48 states, 96 images). Each 1440 image is 1440 × 968: the
   1440 × 900 game screen under the 68-pixel prototype controls bar. The helper's
   manifest records the 1440 × 900 viewport it asked for, not that bar.
 - Approved: `index.html` is version A as `build.py` wrote it (`versions/a.html`), copied
@@ -128,7 +138,10 @@ versions reuse design A's toolkit and window code with the probe's six static TT
 - Host parts used: none (no host file).
 
 ## Confirmed decisions
-Robert's answers in the design tab, 2026-12-11 (handoff: #213 comment 7643454170):
+Robert's answers in the design tab, 2026-12-11 (handoff: #213 comment 7643454170).
+The reload states come from the conductor's request (#213 comment 7644636160, from plan
+#276, which Robert approved): reloading is always a click, never automatic, and Later
+silences that raid and reason for the session.
 1. Game sizes only, no phone width.
 2. Loot has four parts: Drops, To trade, Awards (tonight's history, all of the old
    Awards tab), Reserves.

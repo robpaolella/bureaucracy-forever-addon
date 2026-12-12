@@ -1,7 +1,7 @@
 # Design decisions: the Loot section for the loot master (design B)
 
-- Design issue: #213; covered build issues: #229, #230, #231, #233 (with #245, #246,
-  #247, #248 through their parents)
+- Design issue: #213; covered build issues: #229, #230, #231, #233, #289 (with #245, #246,
+  #247, #248, #290, #291 through their parents)
 - Revision: 1; replaces: the loot master's screens in `design/9-loot-ui`
 - Maker: anthropic/claude-opus-5-5 (two sessions, `design-213`, handed off at #213
   comment 7643454170)
@@ -18,6 +18,51 @@ The versions differed on two independent decisions, asked one by one:
 | --- | --- | --- | --- |
 | i | Where per-item work happens | a, c: in the row, an inset opening under it; b: a list on the left and the chosen item's detail on the right | **a/c, in the row.** Robert, 2026-12-11: "I think A/C is best for this." |
 | ii | Where To trade sits | a, b: its own sub-tab; c: the top of one "Tonight" page, then To award, then a folded Done tonight | **a/b, its own sub-tab.** Robert, 2026-12-11: "I agree, A/B is fine for this." |
+
+## The reload states (added after the choice)
+Source: the conductor's request on #213 (comment 7644636160), from plan #276, which
+Robert approved: add #289 to `covers` and show the reload notice for each reason, the
+raid question's loaded line and Settings' Site connection card, each with and without the
+helper. Added to version A (the approved `index.html`) by the third design session.
+`screenshots/all/` stays as captured: B and C were rejected before these states existed.
+
+What the states settle for #290 and #291:
+1. **One notice, its title and lead by reason**, in design A's notice (420 wide): the lock
+   ("Reserves have locked"), nothing newer ("The final reserves haven't arrived"),
+   another officer's raid ("<raid> isn't loaded here"). Every one has Later.
+2. **With the helper** the primary button is Reload. **Without it** (a pasted snapshot)
+   the lead asks for a fresh Copy reserves paste and the primary is Open Settings, which
+   opens Settings at Site connection. **Nothing newer** has Open Settings too: it doesn't
+   ask to reload again, and Settings' Reload is there once the helper runs.
+3. **A click at an unsafe moment** keeps the notice and adds a red note under its text.
+   In Settings and the raid question the same words show as the field-error line under
+   Reload. The words, one per #289 reason: "Not reloaded: you're in combat. Reload once it
+   ends." / "…a boss fight is on. Reload once it ends." / "…Take all is still running.
+   Reload once it's done." / "…a roll-off is reading rolls. Award it or end it, then
+   Reload." / "…the loot window is open. Close it, then Reload." / "…the trade window is
+   open. Close it, then Reload."
+4. **"Type /reload"** (if #287 finds a click can't reload): the Reload button goes, and
+   the words it would have stood for become a sentence. The notice: "Type **/reload** in
+   chat to load the final list." (the other-raid notice: "Type /reload in chat to load them
+   from the helper."); the raid question: "Type /reload for the newest."; Settings: "Type
+   /reload for the newest reserves and raids from the site." Only Later stays in a notice.
+5. **The raid question** shows the chosen raid's line under the raids ("<raid>'s reserves
+   were loaded at 18:12." and a small quiet Reload; without the helper "…were pasted at
+   18:12.", no button). It follows the chosen raid and hides for Not a guild run.
+6. **Settings' Site connection card** is design A's (`cardConnection`), now first in
+   Settings above This add-on. With the helper, the line "New raids on the site show here
+   after a /reload." becomes "Reload for the newest reserves and raids from the site." and
+   a Reload button. Without the helper, design A's "Add another raid" paste field becomes
+   "Paste reserves" with the hint "A newer Copy reserves replaces that raid's reserves.
+   Another raid is added.", since the lock notice sends officers there for a fresh paste.
+7. Times are 24-hour (19:00, 18:12) as in design A, not the request's draft "7:00 PM".
+   The sample raid stays Hyjal Summit, not the draft's Barrow Deeps.
+8. "Your drops and awards are kept through a reload." sits under the lock notice's lead,
+   so the officer isn't afraid to click; #289's audit must make it true (drops, awards and
+   owed trades are saved data).
+
+No new kinds of element: the notice, buttons, notes, the card and the paste field are
+design A's.
 
 ## Part two assumption
 Robert, 2026-12-11 (#213 comment 7627345363): "Just assume that BFA30 is going to work
