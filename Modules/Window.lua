@@ -192,7 +192,7 @@ local function rgbHex(rgb)
 end
 local plain = ns.Sync.Plain
 
--- A group member's name in their class colour (text only, DESIGN.md), or in fg-2 when the roster
+-- A group member's name in their class colour (text only, DESIGN.md), or in fg when the roster
 -- doesn't give it.
 local function classColoured(name)
   local bare = ns.Rules.Bare
@@ -202,7 +202,7 @@ local function classColoured(name)
       and ns.KitData.CLASS[file:lower()]
     if rgb then return rgbHex(rgb) .. plain(name) .. "|r" end
   end
-  return colourHex("fg-2") .. plain(name) .. "|r"
+  return colourHex("fg") .. plain(name) .. "|r"
 end
 
 -- The heading's lines: { eyebrow, run, master }. The raid's name and its line (start, who chose
@@ -211,7 +211,7 @@ function Window.Heading()
   local heading = {}
   local name = ns.Sync.LootMaster()
   if name then
-    heading.master = "Loot master: " .. colourHex("fg") .. plain(name) .. "|r"
+    heading.master = "Loot master: " .. classColoured(name)
       .. (ns.IsPlayer(name) and " (you)" or "")
   else
     heading.master = Window.NO_MASTER

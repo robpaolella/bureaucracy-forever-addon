@@ -207,7 +207,7 @@ describe("the window", function()
       assert.are.same({ s.head, -16 }, { s.empty.points[1].relativeTo, s.empty.points[1].y })
     end)
 
-    it("names the chooser in their class colour when the group's roster gives it", function()
+    it("names the chooser and the loot master in their class colours when the roster gives them", function()
       local tree = loadRaid(ns)
       assert(ns.Selection.Apply(tree.code, wow.state.time + 60, CORWIN))
       wow.state.group, wow.state.groupIsRaid = { ME, CORWIN }, true
@@ -216,9 +216,22 @@ describe("the window", function()
         local name, rank, group, level = roster(i)
         return name, rank, group, level, "", name == CORWIN and "WARRIOR" or "PRIEST"
       end
+      wow.state.lootMethod = { "master", nil, 2 }
       open(ns)
-      assert.are.equal(startLine() .. " · chosen by |cffc79c6e" .. CORWIN .. "|r", section(ns).run:GetText())
+      local s = section(ns)
+      assert.are.equal(startLine() .. " · chosen by |cffc79c6e" .. CORWIN .. "|r", s.run:GetText())
+      assert.are.equal("Loot master: |cffc79c6e" .. CORWIN .. "|r", s.master:GetText())
+      wow.state.lootMethod = { "master", nil, 1 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      assert.are.equal("Loot master: |cfff2f2f2" .. ME .. "|r (you)", s.master:GetText())
       _G.GetRaidRosterInfo = roster
+    end)
+
+    it("names them in fg when the roster doesn't give their class", function()
+      wow.state.lootMethod = { "master", 0, 0 }
+      loadRaid(ns)
+      open(ns)
+      assert.are.equal("Loot master: |cffE8EDF7" .. ME .. "|r (you)", section(ns).master:GetText())
     end)
 
     it("says chosen by you for the player's own choice", function()
