@@ -4,8 +4,9 @@
 -- items[id] = { id, n (its number), raid, boss, item, link, corpse, index, seen, taken, delivered,
 -- state, marked (before was noted before the take), copy (the bag copy's id), bag, slot, before (the
 -- copies' ids in the bags when taken, nil if the bags couldn't be read), key
--- and char (its award), practice, tradeUntil (when its trade time runs out), noTrade (no trade line:
--- not tradeable), why (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete }:
+-- and char (its award: who it is owed to), reminded (the reminder points done for that award, #223),
+-- practice, tradeUntil (when its trade time runs out), noTrade (no trade line: not tradeable), why
+-- (unresolved) }. #267 adds kills[raidId][bossRowId] = { at, names, complete }:
 -- the group at each boss kill, the first capture of each kill only.
 -- The key is made on the first record, so saved data from before loads as it was (a drop with no
 -- trade time or no kills table is as it was too).
@@ -448,14 +449,17 @@ function Drops.Pick(id, guid)
   return true
 end
 
--- A held drop is awarded: key is its award's key (Records), char the winner. Refused for a drop not
--- held, or already owed under another key.
+-- A held drop is awarded: key is its award's key (Records), char who it is owed to. An unresolved
+-- drop awarded to no one can be awarded too, and stays unresolved until the loot master picks its
+-- copy. Refused for a drop not held, or already awarded under another key.
 function Drops.Award(id, key, char)
   local drop = get(id)
   if not drop then return nil, "unknown" end
-  if drop.state == OWED and drop.key == key then return true, "already" end
-  if drop.state ~= HELD or type(key) ~= "string" then return nil, "refused" end
-  drop.state, drop.key, drop.char = OWED, key, char
+  if (drop.state == OWED or drop.state == UNRESOLVED) and drop.key == key then return true, "already" end
+  if type(key) ~= "string" or drop.key ~= nil then return nil, "refused" end
+  if drop.state ~= HELD and drop.state ~= UNRESOLVED then return nil, "refused" end
+  if drop.state == HELD then drop.state = OWED end
+  drop.key, drop.char, drop.reminded = key, char, nil
   return true
 end
 
@@ -467,7 +471,19 @@ function Drops.Unaward(id, key)
   if (drop.state == HELD or drop.state == UNRESOLVED) and drop.key == nil then return true, "already" end
   if (drop.state ~= OWED and drop.state ~= UNRESOLVED) or drop.key ~= key then return nil, "refused" end
   if drop.state == OWED then drop.state = HELD end
-  drop.key, drop.char = nil, nil
+  drop.key, drop.char, drop.reminded = nil, nil, nil
+  return true
+end
+
+-- Notes that the reminder at point (seconds left) is done for this award of the drop, saved as
+-- reminded[point], so a /reload doesn't repeat it. Refused for a drop awarded to no one.
+function Drops.Remind(id, point)
+  local drop = get(id)
+  if not drop then return nil, "unknown" end
+  if not drop.key or (drop.state ~= OWED and drop.state ~= UNRESOLVED) then return nil, "refused" end
+  drop.reminded = drop.reminded or {}
+  if drop.reminded[point] then return true, "already" end
+  drop.reminded[point] = true
   return true
 end
 
