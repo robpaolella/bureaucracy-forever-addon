@@ -37,8 +37,11 @@ settled points from #198 (comment 7567931840); his answers on this issue (commen
   unchanged. Every piece is a design A toolkit piece: picker (menu), buttons
   (primary, secondary, quiet), checkbox, notes (info, warn, stop), pills, tooltips,
   the empty state, the add-on's own scroll bar, class colours on names.
-- **What the game can draw:** BF Probe v7 part one (#206, comment 7627038659). The
-  state's dot is the toolkit's small round image, never a `●` character.
+- **What the game can draw:** BF Probe v7 part one (#206, comment 7627038659). As in
+  design A's prototype, the caret, tick and state dot are drawn in the browser as
+  stand-ins for the images DESIGN.md names: `Media/Icons/Caret.tga`,
+  `Media/Icons/Tick.tga` and `Media/Circle.tga`, tinted; never a `▾`, `✓` or `●`
+  character.
 - **New kinds of element for Robert's approval:** the person row (name in class colour,
   state word with dot, add-on mark, own Invite) and the section's layout (the version
   question). Everything else is design A's.
@@ -86,7 +89,9 @@ reason also shows under it.
 
 **Widths.** As design A: the add-on has no phone or desktop width. The stage is a
 1440 × 900-unit game screen; the 390 capture is the same screen scaled down. Keyboard:
-the prototype's controls take Tab, Enter or Space; Esc closes the picker, then the window.
+the prototype's controls take Tab, Enter or Space (greyed-out buttons are skipped;
+the reason shows under Invite roster and in each button's tooltip); Esc closes the
+picker, then the window.
 
 **Assumptions, not yet true for WoW Forever:**
 - Part two (#211) not in yet. Robert: "Just assume that BFA30 is going to work fine"

@@ -17,7 +17,7 @@
   function btn(kind, label, o) {
     o = o || {};
     var cls = "btn " + kind + (o.sm ? " sm" : "") + (o.hover ? " hover" : "") + (o.disabled ? " disabled" : "") + (o.cls ? " " + o.cls : "");
-    return '<button type="button" class="' + cls + '"' + (o.disabled ? ' aria-disabled="true"' : "") + (o.title ? ' title="' + esc(o.title) + '"' : "") +
+    return '<button type="button" class="' + cls + '"' + (o.disabled ? ' aria-disabled="true" tabindex="-1"' : "") + (o.title ? ' title="' + esc(o.title) + '"' : "") +
       (o.act ? ' data-act="' + o.act + '"' : "") + (o.val ? ' data-val="' + esc(o.val) + '"' : "") + ">" + esc(label) + (o.caret ? CARET : "") + "</button>";
   }
   function pill(tone, word, dot) { return '<span class="pill ' + tone + '">' + (dot ? '<span class="dot"></span>' : "") + esc(word) + "</span>"; }
