@@ -87,7 +87,7 @@
     "drops":            { role: "member", label: "Member: tonight's drops (window open)" },
     "roll-popup":       { role: "member", closed: true, roll: true, pop: "roll", chat: "rollcall", label: "Member: a roll-off you're in (pop-up)" },
     "rolled":           { role: "member", closed: true, roll: true, pop: "roll", ans: { gaunt: "rolled" }, chat: "rolled", label: "Member: after Roll" },
-    "passed":           { role: "member", roll: true, ans: { gaunt: "passed" }, label: "Member: after Pass (the row says so)" },
+    "passed":           { role: "member", roll: true, ans: { gaunt: "passed" }, focus: "gaunt", label: "Member: after Pass (the row says so)" },
     "open-roll":        { role: "member", closed: true, open: true, pop: "open", chat: "opencall", label: "Member: an open roll (pop-up)" },
     "won":              { role: "member", closed: true, pop: "won", gauntWon: true, chat: "won", label: "Member: you won (pop-up)" },
     "awarded-first":    { role: "member", closed: true, pop: "gone", council: true, cloakDone: true, label: "Member: awarded before you answered" },
@@ -100,12 +100,12 @@
     "council-vote":     { role: "council", council: true, sel: "cloak", label: "Council member: the voting table, not voted yet" },
     "council-voted":    { role: "council", council: true, sel: "cloak", vote: "Ivo Marchbank", label: "Council member: voted, can change it" },
     "council-awarded":  { role: "council", council: true, sel: "cloak", vote: "Ivo Marchbank", cloakDone: true, label: "Council member: the loot master awards" },
-    "council-removed":  { role: "member", wasCouncil: true, council: true, removed: true, focus: "cloak", label: "Taken off the council mid-vote" },
+    "council-removed":  { role: "member", wasCouncil: true, council: true, removed: true, top: true, label: "Taken off the council mid-vote" },
     "no-lm":            { role: "member", lm: "none", label: "No loot master" },
     "lm-no-addon":      { role: "member", lm: "noaddon", label: "Loot master without the add-on" },
     "lm-not-officer":   { role: "member", lm: "member", label: "Loot master's add-on has no reserves loaded" },
     "catching-up":      { role: "member", catching: true, label: "Joined late or /reload: getting tonight's loot" },
-    "caught-up":        { role: "member", caught: true, roll: true, pop: "roll", label: "Joined late or /reload: caught up" },
+    "caught-up":        { role: "member", caught: true, roll: true, pop: "roll", top: true, label: "Joined late or /reload: caught up" },
     "update-notice":    { role: "member", closed: true, notice: "update", label: "Update notice (from the loot master's version)" },
     "empty":            { role: "member", none: true, label: "No loot yet tonight" },
     "crowded":          { role: "member", crowded: true, label: "Onyxia's Lair, 40 players: the most content" }
@@ -212,16 +212,16 @@
       return '<div class="fy"><div class="what"><div class="l1">' + item(d.name, d.q) + pill("ok", "Won", true) + '</div><div class="l2">' + LM + ' will trade it to you.</div></div><div class="tlcol"><span class="tl' + (r.t < 30 ? " warn" : "") + '">' + timeLeft(r.t) + '</span><div class="small">to trade</div></div></div>';
     }));
     h += '<div class="foryou"><div class="fyh"><span class="eyebrow">For you</span><span class="small">' + (w.length ? w.length + " waiting for your answer" : "Nothing waiting for your answer") + "</span></div>" +
-      (rows.length ? rows.join("") : '<p class="small" style="margin:0">Your reserves tonight: Doomforged Gauntlets (SR), Chillwind Mantle (SR).</p>') + "</div>";
+      (rows.length ? rows.join("") : '<p class="small" style="margin:0">Your reserves tonight: ' + (me() === "Maelis Thornbury" ? "Rimeheart Pendant (HR)." : "Doomforged Gauntlets (SR), Chillwind Mantle (SR).") + "</p>") + "</div>";
     return h;
   }
   function lootBody() {
     var h = head() + banners();
     if (S.lm) return h + empty(S.lm === "none" ? "No loot master yet" : "Nothing to show",
       S.lm === "none" ? "Drops show here once the raid leader turns on master loot and names a loot master." : "Drops and roll-offs show here when the loot master's add-on sends them.");
-    if (S.catching) return h + note("info", "Getting tonight's loot from " + LM + "…") + empty("Getting tonight's loot", "Drops so far tonight show here in a moment.");
+    if (S.catching) return h + empty("Getting tonight's loot", "Getting tonight's drops so far from " + LM + ". They show here in a moment.");
     if (S.none) return h + empty("No loot yet tonight", "When the loot master takes a boss's drops, they show here with what happens to each.");
-    if (V === "b" && S.role === "member") h += forYou();
+    if (V === "b") h += forYou();
     return h + '<div class="list">' + drops().map(dropRow).join("") + "</div>";
   }
 
@@ -389,7 +389,8 @@
     scr.innerHTML = h;
     var sc = scr.querySelector(".scroll");
     if (sc) {
-      var target = S.sel ? scr.querySelector(".inset") : S.focus ? scr.querySelector('[data-row="' + S.focus + '"]') : scr.querySelector(".lrow.warnrow");
+      // Scroll to what the state is about, unless its point is the note at the top.
+      var target = S.top ? null : S.sel ? scr.querySelector(".inset") : S.focus ? scr.querySelector('[data-row="' + S.focus + '"]') : scr.querySelector(".lrow.warnrow");
       if (target) {
         var rowEl = target.closest(".lrow") || target, y = 0;
         for (var el = rowEl; el && el !== sc; el = el.offsetParent) y += el.offsetTop;

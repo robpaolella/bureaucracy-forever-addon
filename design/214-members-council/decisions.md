@@ -1,0 +1,65 @@
+# Design decisions: what members and council members see (design C)
+
+- Design issue: #214; covered build issues: #232, #233
+- Revision: 1; replaces: none. Builds on design A (`design/212-addon-look`) and design B
+  (`design/213-loot`).
+- Maker: anthropic/claude-opus-5-5 (two sessions, `design-214`, handed off at #214
+  comment 7657990738)
+
+## Choice and approval
+Not chosen yet. The versions differ on two independent decisions, asked one by one when
+they are shown, with a third question both versions share:
+
+| # | Decision | Options (version) | Robert's pick and why |
+| --- | --- | --- | --- |
+| i | Several requests at once (after a boss fight) | a: one pop-up that stacks them, each with its buttons, answered ones folding to a line; b: one at a time, "Roll-off · 1 of 3", with "Next: …" under it | Open (recommended: a) |
+| ii | Where a member's own business sits in Loot | a: their rows marked, waiting ones with design B's amber bar; b: a For you card above the list (waiting answers and items coming to them, with time left) | Open (recommended: b) |
+| iii | May a council member vote when they want the item themselves? | Both versions: yes (votes are open to the council) | Open (recommended: yes) |
+
+Robert's decisions already made in the design tab, 2026-12-12 (brief.md, Confirmed
+decisions 1–3): every win pops up; × only hides a pop-up and the row keeps the buttons,
+with the minimap count; council members get the same Want it/Pass pop-up plus Vote.
+
+## Part two assumption
+Robert, 2026-12-11 (#213 comment 7627345363): "Just assume that BFA30 is going to work
+fine and we can fix it later if needed." These screens rely on part two passing:
+- **The Roll button** (`RandomRoll` from a click in the pop-up and the row: `roll-popup`,
+  `rolled`, `open-roll`, `several`, `popup-closed`, `caught-up`). Fallback kept in every
+  Roll pop-up: "Roll is the same as typing /roll, which counts too."
+- **Hidden messages after a boss fight**: roll-offs and council requests reach members
+  when it ends (`boss-fight`, `several`).
+- **Worn item links by slot** for "You wear" (confirmed in part one).
+
+## New kinds of element
+Each is built from design A's toolkit and design B's pieces; Robert's "merge" of the
+design PR approves them.
+1. The members' pop-up: design A's 300-wide small pop-up, right of the window under the
+   minimap, holding one request (eyebrow, item and pill, sentence, small hint, buttons).
+2. Its "You wear" line (and "Trade time left" in the won pop-up): a label and an item or
+   time in a sunken box.
+3. Several requests: version A's stacked pop-up, or version B's "1 of 3" with Next.
+4. Version B's For you card above the Loot list.
+5. The "Your SR" / "Your HR" pills (design B's reserve pills, worded for the player).
+
+## Alternatives
+Not chosen yet.
+
+## Independent critique
+Pending.
+
+## Comments and changes
+| ID / source | Version / element | Original note | Agreed change and verification | Resolved |
+| --- | --- | --- | --- | --- |
+
+## Experiment
+None.
+
+## Open items
+Decisions i–iii above. Carried from the brief: the members' messages spec (site#769) is
+not written; the design assumes the drops message carries each copy's answer. The boss
+and item names are sample names, not checked for WoW Forever.
+
+## Build handoff
+Merged folder/revision is the feature authority; design A's DESIGN.md governs the look.
+Reconcile issues and paused branches in prep before marking ready. Later revisions use
+new issues/PRs.

@@ -73,7 +73,7 @@ council); the loot master is **Ashla Brightwater**, as in design B.
 
 | State slug | Role / situation | Content and wording | Actions / feedback |
 | --- | --- | --- | --- |
-| drops | Member, window open | 11 copies: 4 done ("Awarded to Odalys Fenwick (hard reserve).", "Disenchant/bank: to Doran Fairweather.", "You won it (soft reserve, roll 87). Ashla Brightwater will trade it to you." with "24 min to trade"), 7 waiting ("Soft reserve roll-off: you, Tessaly Quill and Doran Fairweather. Waiting for the loot master to call it."); "Your SR"/"Your HR" pills, Won pill | B: the For you card above |
+| drops | Member, window open | 11 copies: 4 done ("Awarded to Odalys Fenwick (hard reserve).", "Disenchant/bank: to Doran Fairweather.", "You won it (soft reserve, roll 87). Ashla Brightwater will trade it to you." with "24 min to trade"), 7 waiting ("Soft reserve roll-off: you, Tessaly Quill and Doran Fairweather. Waiting for the loot master to call it."); "Your SR"/"Your HR" pills, Won pill | B: the For you card above (for council members too: they are raiders as well) |
 | roll-popup | Member, window closed, a roll-off they're in | Pop-up "Roll-off", Doomforged Gauntlets, Your SR, "Soft reserve roll-off for you, Tessaly Quill and Doran Fairweather.", "Roll is the same as typing /roll, which counts too." | Pass, Roll, × |
 | rolled | After Roll | "You rolled 87, the highest so far. 2 of 3 have rolled." "This closes when the loot master awards it." Chat shows the roll lines | × |
 | passed | After Pass, window open | The pop-up closed; the row: "You passed. Soft reserve roll-off for Tessaly Quill and Doran Fairweather." | — |
@@ -93,7 +93,7 @@ council); the loot master is **Ashla Brightwater**, as in design B.
 | no-lm | No master loot | Empty state "No loot master yet" | — |
 | lm-no-addon | Loot master without the add-on | Warn note: watch raid chat, type /roll; "Nothing to show" | — |
 | lm-not-officer | Loot master's copy has no reserves loaded (members' mode sends nothing, docs/roles.md) | Warn note naming Brannoc Hale | — |
-| catching-up | Joined late or `/reload` | "Getting tonight's loot from Ashla Brightwater…" and an empty state | — |
+| catching-up | Joined late or `/reload` | Empty state "Getting tonight's loot": "Getting tonight's drops so far from Ashla Brightwater. They show here in a moment." | — |
 | caught-up | Caught up, a roll-off still open | Note "Caught up… you joined after 2 bosses" and the roll-off pop-up | OK, Roll, Pass |
 | update-notice | The loot master's version is newer | Design A's notice: "The loot master, Ashla Brightwater, has version 2.1.0 of the add-on; you have 2.0.0…", the Releases link to copy | OK |
 | empty | Nothing yet | "No loot yet tonight" | — |
@@ -145,7 +145,9 @@ Decided by this session (Robert may change any when the versions are shown):
 6. Pass closes the pop-up; after Roll or Want it it stays to show the answer until the
    award. Want it can be changed to Pass until the award ("Pass instead").
 7. The pop-up sits right of the window under the minimap by default; movable, its place
-   remembered (design A).
+   remembered (design A) On a 1440-wide screen at window size 100% the 300-wide pop-up
+   overlaps an open window's right edge by 40 units and draws over it (`caught-up`); the
+   window is mostly closed when a pop-up comes, and the player can move it.
 8. A council member answers Want it or Pass too; the sample shows Maelis having passed.
    A council member who wants an item can still vote (votes are open, so the council sees
    it); flagged in Open decisions.
