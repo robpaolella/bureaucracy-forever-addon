@@ -454,6 +454,28 @@ describe("Drops", function()
       _G.Enum.TooltipDataLineType = nil
     end)
 
+    it("resolves the game's plural codes in the trade line", function()
+      local function read(time)
+        wow.setBag(0, 1, copy(1, "g1", { trade = TRADE:format(time) }))
+        return { D.ReadTradeTime(0, 1) }
+      end
+      assert.same({ "tradeable", 3 * 3600 + 58 * 60 }, read("3 |4hour:hrs; 58 min"))
+      assert.same({ "tradeable", 3600 }, read("1 |4hour:hrs;"))
+      assert.same({ "tradeable", 3600 + 58 * 60 }, read("1 |4hour:hrs; 58 |4min:mins;"))
+      assert.same({ "tradeable", 58 * 60 }, read("58 |4min:mins;"))
+      assert.same({ "tradeable", 2 * 3600 }, read("2 |4hour:hrs;"))
+      assert.same({ "tradeable", 3 * 3600 + 58 * 60 }, read("3 hours 58 min"))
+      assert.same({ "tradeable", 58 * 60 }, read("58 min"))
+      assert.same({ "tradeable", 3600 }, read("1 hour"))
+    end)
+
+    it("reads a malformed plural code as missing, never a wrong time", function()
+      for _, time in ipairs({ "3 |4hour 58 min", "3 |4hour:hrs 58 min", "3 |4hour;hrs; 58 min" }) do
+        wow.setBag(0, 1, copy(1, "g1", { trade = TRADE:format(time) }))
+        assert.same({ "missing" }, { D.ReadTradeTime(0, 1) }, time)
+      end
+    end)
+
     it("says not tradeable with the line never seen, and expired once the line went", function()
       local id = held({ lines = { "Soulbound" } })
       assert.same({ "untradeable" }, { D.TimeLeft(id) })
