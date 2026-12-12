@@ -1708,6 +1708,16 @@ describe("BF Probe v8 /bfprobe quiet", function()
     end)
   end)
 
+  it("logs a missing timer call instead of raising, and carries on", function()
+    _G.C_Timer = nil
+    wow.slash("/bfprobe quiet 2 now")
+    assert.equals(2, #wow.sent)
+    assert.matches("QUIET_TIMER ;.-C_Timer.After is missing; the step after 4 s did not run", logged())
+    _G.C_Timer = { After = function() error("timer broke") end }
+    wow.slash("/bfprobe quiet 6 now")
+    assert.matches("C_Timer.After raised: .-timer broke", logged())
+  end)
+
   describe("3 a private channel", function()
     it("joins with a password, leaves the windows, hides notices, sends from a click and a timer, and leaves", function()
       local button = buttonFor("/bfprobe quiet 3", "Send channel lines (3)")

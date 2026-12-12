@@ -67,11 +67,14 @@ local function firstPath(paths, ...)
 end
 
 local function after(seconds, fn)
-  local ok, err = pcall(C_Timer.After, seconds, function()
+  local ok, err = callPath("C_Timer.After", seconds, function()
     local ran, problem = pcall(fn)
     if not ran then log("ERROR", "quiet timer: " .. show(problem)) end
   end)
-  if not ok then log("ERROR", "quiet: C_Timer.After: " .. show(err)) end
+  if not ok then
+    log("QUIET_TIMER", ("%s; C_Timer.After %s; the step after %s s did not run"):format(clock(),
+      err == "missing" and "is missing" or "raised: " .. show(err), show(seconds)))
+  end
 end
 
 -- A marker no other line carries: the question, the time of day and a count.
@@ -204,8 +207,9 @@ end
 
 local function printTest()
   local mark = marker(1)
-  local okPrint, errPrint = pcall(print, "BF Probe quiet test, question 1, print: " .. mark .. "p")
-  log("QUIET_PRINT", ("%s; print %s"):format(clock(), okPrint and "ran" or "raised: " .. show(errPrint)))
+  local okPrint, errPrint = callPath("print", "BF Probe quiet test, question 1, print: " .. mark .. "p")
+  log("QUIET_PRINT", ("%s; print %s"):format(clock(), okPrint and "ran"
+    or (errPrint == "missing" and "is missing" or "raised: " .. show(errPrint))))
   local frame = _G.DEFAULT_CHAT_FRAME
   if not frame or type(frame.AddMessage) ~= "function" then
     log("QUIET_PRINT", "DEFAULT_CHAT_FRAME:AddMessage is missing")
