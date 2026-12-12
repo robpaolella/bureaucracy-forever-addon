@@ -107,8 +107,8 @@ end
 
 -- The fonts load the first time each is used in a session: until then SetFont returns false and a
 -- width measured is the fallback font's (part one). So each file is used once at load by a hidden
--- text, and text is measured only in Kit.AfterFonts, once SetFont says every file has loaded, or
--- after 2 seconds, logged, if one never does.
+-- text, and text is measured only in Kit.AfterFonts, once SetFont says every file has loaded. It is
+-- asked every 0.1 seconds, then, past 2 seconds (logged once), every second until they have.
 local fontsReady, waiting = false, {}
 local warm = CreateFrame("Frame")
 warm:Hide()
@@ -125,12 +125,12 @@ local function checkFonts(tries)
   for _, file in ipairs(Kit.fonts) do
     if not warmTexts[file]:SetFont(Kit.FontFile(file), 12, "") then missing[#missing + 1] = file end
   end
-  if #missing > 0 and tries < 20 then
-    C_Timer.After(0.1, function() checkFonts(tries + 1) end)
-    return
-  end
   if #missing > 0 then
-    ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ") .. ".")
+    if tries == 20 then
+      ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ") .. ".")
+    end
+    C_Timer.After(tries < 20 and 0.1 or 1, function() checkFonts(tries + 1) end)
+    return
   end
   fontsReady = true
   local run = waiting

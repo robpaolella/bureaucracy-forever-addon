@@ -231,18 +231,26 @@ describe("the toolkit's text (#226)", function()
     assert.equal(2, measured)
   end)
 
-  it("measures after 2 seconds anyway when a font never says it loaded, and logs it", function()
+  it("waits for a font that hasn't loaded, logging it once after 2 seconds, and measures once it has", function()
     local ns = wow.start()
     Kit = ns.Kit
     wow.state.fontsStuck = true
     local measured = false
     Kit.AfterFonts(function() measured = true end)
     wow.advance(0)
-    for _ = 1, 19 do wow.advance(0.1) end
+    for _ = 1, 20 do wow.advance(0.1) end
     assert.is_false(measured)
-    wow.advance(0.1)
-    assert.is_true(measured)
+    assert.is_false(Kit.FontsReady())
     assert.matches("These fonts hadn't loaded after 2 seconds: Archivo%-Regular, ", ns.log[#ns.log].text)
+    local logged = #ns.log
+    wow.advance(1)
+    wow.advance(1)
+    assert.is_false(measured)
+    assert.equal(logged, #ns.log)
+    wow.state.fontsStuck = false
+    wow.advance(1)
+    assert.is_true(measured)
+    assert.is_true(Kit.FontsReady())
   end)
 end)
 
