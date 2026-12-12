@@ -474,7 +474,7 @@ describe("Drops", function()
 
     it("reads a malformed plural code as missing, never a wrong time", function()
       local bad = { "3 |4hour 58 min", "3 |4hour:hrs 58 min", "3 |4hour;hrs; 58 min",
-        "3 |4fortnight:fortnights; 58 min" }
+        "3 |4hour:; 58 min", "3 |4:hrs; 58 min", "3 |4fortnight:fortnights; 58 min" }
       for _, time in ipairs(bad) do
         wow.setBag(0, 1, copy(1, "g1", { trade = TRADE:format(time) }))
         assert.same({ "missing" }, { D.ReadTradeTime(0, 1) }, time)

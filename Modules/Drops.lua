@@ -116,7 +116,7 @@ local UNITS = {
 -- line ("3 |4hour:hrs; 58 min"): it is resolved by the number before it (singular after 1, else
 -- plural), and a code that can't be resolved leaves the line unread.
 local function seconds(text)
-  text = text:gsub("(%d+)(%s*)|4([^:;|]*):([^;|]*);", function(n, space, one, many)
+  text = text:gsub("(%d+)(%s*)|4([^:;|]+):([^;|]+);", function(n, space, one, many)
     return n .. space .. (tonumber(n) == 1 and one or many)
   end)
   if text:find("|", 1, true) then return nil end
