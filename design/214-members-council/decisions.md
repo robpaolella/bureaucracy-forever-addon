@@ -10,8 +10,10 @@
 Robert picked per decision (below); his picks come from different versions, so version C
 combines them: version A's stacked pop-up with version B's For you card, and no marks on
 the rows in the list (B's way, since the card holds the player's own business). It adds no
-behaviour neither version had, so no new critique (design-feature step 6). Not approved
-yet: waiting for Robert's "approved".
+behaviour neither version had, so no new critique (design-feature step 6).
+
+**Approved: version C** (now `index.html`). Robert, 2026-12-12: "C is approved. Let's get it
+going." Reason: it holds his pick on each decision below.
 
 | # | Decision | Options (version) | Robert's pick and why |
 | --- | --- | --- | --- |
@@ -52,7 +54,16 @@ design PR approves them.
 5. The "Your SR" / "Your HR" pills (design B's reserve pills, worded for the player).
 
 ## Alternatives
-Not chosen yet.
+Rejected versions, kept as evidence in `screenshots/all/` (`a-*`, `b-*`; version C's
+images there match `screenshots/approved/`):
+- **Version A** (`screenshots/all/a-*`): only it had the amber bar and marks on the
+  player's own rows in the list.
+- **Version B** (`screenshots/all/b-*`): only it had the one-at-a-time pop-up for several
+  requests ("Roll-off · 1 of 3" with "Next: …").
+
+Robert was told what each loses before approving (2026-12-12: "Approving also drops A and
+B, which loses two things you already decided against: A's amber marks on your own rows in
+the list; B's \"1 of 3\" pop-up"), and answered "C is approved."
 
 ## Independent critique
 - **Reviewer:** GPT-5.6 Terra (openai/gpt-5.6-terra, thinking medium), routed by
@@ -91,9 +102,10 @@ Not chosen yet.
 None.
 
 ## Open items
-None of Robert's decisions; waiting for his "approved". Carried from the brief: the members' messages spec (site#769) is
+None affecting the approved scope. Carried to the build from the brief: the members' messages spec (site#769) is
 not written; the design assumes the drops message carries each copy's answer. The boss
-and item names are sample names, not checked for WoW Forever.
+and item names are sample names, not checked for WoW Forever. Which classes use which
+armour and weapon types (brief 4b) is not checked for WoW Forever; the build checks it.
 
 ## Build handoff
 Merged folder/revision is the feature authority; design A's DESIGN.md governs the look.

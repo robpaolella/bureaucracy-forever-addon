@@ -1,0 +1,524 @@
+{
+  "images": [
+    {
+      "image": "approved-drops-default-390.png",
+      "version": "approved",
+      "state": "drops",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-drops-default-1440.png",
+      "version": "approved",
+      "state": "drops",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-roll-popup-default-390.png",
+      "version": "approved",
+      "state": "roll-popup",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-roll-popup-default-1440.png",
+      "version": "approved",
+      "state": "roll-popup",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-rolled-default-390.png",
+      "version": "approved",
+      "state": "rolled",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-rolled-default-1440.png",
+      "version": "approved",
+      "state": "rolled",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-passed-default-390.png",
+      "version": "approved",
+      "state": "passed",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-passed-default-1440.png",
+      "version": "approved",
+      "state": "passed",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-open-roll-default-390.png",
+      "version": "approved",
+      "state": "open-roll",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-open-roll-default-1440.png",
+      "version": "approved",
+      "state": "open-roll",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-won-default-390.png",
+      "version": "approved",
+      "state": "won",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-won-default-1440.png",
+      "version": "approved",
+      "state": "won",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-awarded-first-default-390.png",
+      "version": "approved",
+      "state": "awarded-first",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-awarded-first-default-1440.png",
+      "version": "approved",
+      "state": "awarded-first",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-popup-default-390.png",
+      "version": "approved",
+      "state": "council-popup",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-popup-default-1440.png",
+      "version": "approved",
+      "state": "council-popup",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-wanted-default-390.png",
+      "version": "approved",
+      "state": "wanted",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-wanted-default-1440.png",
+      "version": "approved",
+      "state": "wanted",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-boss-fight-default-390.png",
+      "version": "approved",
+      "state": "boss-fight",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-boss-fight-default-1440.png",
+      "version": "approved",
+      "state": "boss-fight",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-several-default-390.png",
+      "version": "approved",
+      "state": "several",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-several-default-1440.png",
+      "version": "approved",
+      "state": "several",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-popup-closed-default-390.png",
+      "version": "approved",
+      "state": "popup-closed",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-popup-closed-default-1440.png",
+      "version": "approved",
+      "state": "popup-closed",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-popup-council-default-390.png",
+      "version": "approved",
+      "state": "council-popup-council",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-popup-council-default-1440.png",
+      "version": "approved",
+      "state": "council-popup-council",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-vote-default-390.png",
+      "version": "approved",
+      "state": "council-vote",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-vote-default-1440.png",
+      "version": "approved",
+      "state": "council-vote",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-voted-default-390.png",
+      "version": "approved",
+      "state": "council-voted",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-voted-default-1440.png",
+      "version": "approved",
+      "state": "council-voted",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-awarded-default-390.png",
+      "version": "approved",
+      "state": "council-awarded",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-awarded-default-1440.png",
+      "version": "approved",
+      "state": "council-awarded",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-removed-default-390.png",
+      "version": "approved",
+      "state": "council-removed",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-removed-default-1440.png",
+      "version": "approved",
+      "state": "council-removed",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-no-lm-default-390.png",
+      "version": "approved",
+      "state": "no-lm",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-no-lm-default-1440.png",
+      "version": "approved",
+      "state": "no-lm",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-lm-no-addon-default-390.png",
+      "version": "approved",
+      "state": "lm-no-addon",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-lm-no-addon-default-1440.png",
+      "version": "approved",
+      "state": "lm-no-addon",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-lm-not-officer-default-390.png",
+      "version": "approved",
+      "state": "lm-not-officer",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-lm-not-officer-default-1440.png",
+      "version": "approved",
+      "state": "lm-not-officer",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-catching-up-default-390.png",
+      "version": "approved",
+      "state": "catching-up",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-catching-up-default-1440.png",
+      "version": "approved",
+      "state": "catching-up",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-caught-up-default-390.png",
+      "version": "approved",
+      "state": "caught-up",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-caught-up-default-1440.png",
+      "version": "approved",
+      "state": "caught-up",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-update-notice-default-390.png",
+      "version": "approved",
+      "state": "update-notice",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-update-notice-default-1440.png",
+      "version": "approved",
+      "state": "update-notice",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-empty-default-390.png",
+      "version": "approved",
+      "state": "empty",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-empty-default-1440.png",
+      "version": "approved",
+      "state": "empty",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-crowded-default-390.png",
+      "version": "approved",
+      "state": "crowded",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-crowded-default-1440.png",
+      "version": "approved",
+      "state": "crowded",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    },
+    {
+      "image": "approved-council-cant-use-default-390.png",
+      "version": "approved",
+      "state": "council-cant-use",
+      "theme": "default",
+      "width": 390,
+      "height": 844,
+      "pixelWidth": 390,
+      "pixelHeight": 844
+    },
+    {
+      "image": "approved-council-cant-use-default-1440.png",
+      "version": "approved",
+      "state": "council-cant-use",
+      "theme": "default",
+      "width": 1440,
+      "height": 900,
+      "pixelWidth": 1440,
+      "pixelHeight": 968
+    }
+  ]
+}
