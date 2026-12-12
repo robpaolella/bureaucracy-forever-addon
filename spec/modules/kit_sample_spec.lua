@@ -104,9 +104,11 @@ describe("the toolkit sample page (#226)", function()
   end)
 
   it("says so when a page's build returns no list of pieces", function()
-    Kit.AddPage("kit-overlays", "Overlays", function() end)
-    wow.slash("/bf toolkit")
-    assert.has_error(function() click(KitSample.links["kit-overlays"]) end)
+    -- A page only this test adds, as the three parts' pages are taken by their parts.
+    Kit.pageKeys[#Kit.pageKeys + 1] = "kit-broken"
+    Kit.AddPage("kit-broken", "Broken", function() end)
+    assert.has_error(function() Kit.DrawPage("kit-broken", CreateFrame("Frame")) end,
+      "Kit: page kit-broken returned no list of pieces")
   end)
 end)
 
