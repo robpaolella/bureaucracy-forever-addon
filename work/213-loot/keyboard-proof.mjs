@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const folder = process.argv[2];
+// The files to check, from the folder: the three versions before the choice, index.html after it.
+const files = process.argv.length > 3 ? process.argv.slice(3) : ['versions/a.html', 'versions/b.html', 'versions/c.html'];
 const port = 9333;
 const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
   `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp213-'))}`, '--window-size=1440,968', 'about:blank'], { stdio: 'ignore' });
@@ -36,9 +38,10 @@ await send('Runtime.enable');
 let fails = 0;
 const ok = (cond, what) => { console.log((cond ? 'ok   ' : 'FAIL ') + what); if (!cond) fails++; };
 
-for (const v of ['a', 'b', 'c']) {
-  console.log(`-- version ${v}`);
-  await send('Page.navigate', { url: `file://${folder}/versions/${v}.html?state=drops&theme=default` });
+for (const f of files) {
+  const v = f === 'index.html' ? 'a' : f.match(/([abc])\.html$/)[1];
+  console.log(`-- ${f}`);
+  await send('Page.navigate', { url: `file://${folder}/${f}?state=drops&theme=default` });
   await sleep(1500);
   ok(await js(`document.documentElement.dataset.state === 'drops' && document.documentElement.dataset.theme === 'default' && document.getElementById('pick').value === 'drops'`), 'URL state, markers and switcher agree (drops)');
   // Tab from the top: the switcher first, then into the add-on window.
@@ -68,7 +71,7 @@ for (const v of ['a', 'b', 'c']) {
   await key('Enter');
   ok(await js(`!document.querySelector('[data-id="pend1"]')`), 'Award (Enter) awards Rimeheart Pendant copy 1');
   // To trade: Handed over ends a trade.
-  await send('Page.navigate', { url: `file://${folder}/versions/${v}.html?state=to-trade&theme=default` });
+  await send('Page.navigate', { url: `file://${folder}/${f}?state=to-trade&theme=default` });
   await sleep(1200);
   const before = await js(`document.querySelectorAll('[data-act="done"]').length`);
   if (v === 'b') { await js(`document.querySelector('[data-pick="t2"]').focus()`); await key('Enter'); }
