@@ -26,8 +26,9 @@ local MAX_TEXT = 200
 local COMPARED = { "boss", "item", "char", "method" }
 
 -- The one place for the "not a guild run" rule (spec 2.1 "No"; #63): nothing new is recorded.
--- Voids and replaces of awards already held still are (Robert, #7, 2026-10-15).
-local QUIET_ALLOWED = { void = true, replace = true }
+-- Voids and replaces of awards already held still are (Robert, #7, 2026-10-15), and so are their
+-- confirms: an owed item traded or handed over after the run changed (#223).
+local QUIET_ALLOWED = { void = true, replace = true, confirm = true }
 
 -- A Test drop's practice records (#108) have no raid and are never sent, so a run that is not a
 -- guild run doesn't stop them: `testDrop`.

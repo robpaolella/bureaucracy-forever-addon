@@ -2938,8 +2938,7 @@ describe("Pick winner (#126)", function()
       assert.are.same({ { "replace", "recorded" }, { "confirm", "recorded" } }, sends)
     end)
 
-    it("while not a guild run: the replace stands, its confirm is refused and logged, nothing sent",
-      function()
+    it("while not a guild run: the replace and its confirm stand (#223), nothing sent", function()
       local key = undone()
       ns.Selection.ChooseOff()
       local p = pick({ kind = "holder", char = "Doran Vale" })
@@ -2947,13 +2946,8 @@ describe("Pick winner (#126)", function()
       local messages = #wow.addonMessages
       assert.is_table(correct(key, p)[1])
       for _ = 1, 30 do wow.advance(1) end
-      assert.are.equal("announced", ns.Records.Get(p.newKey).state)
-      assert.are.same({ { "replace", "recorded" }, { nil, "quiet" } }, sends)
-      local logged
-      for _, entry in ipairs(ns.log) do
-        logged = logged or entry.text:find("wasn't confirmed: quiet", 1, true)
-      end
-      assert.is_truthy(logged)
+      assert.are.equal("confirmed", ns.Records.Get(p.newKey).state)
+      assert.are.same({ { "replace", "recorded" }, { "confirm", "recorded" } }, sends)
       assert.are.equal(messages, #wow.addonMessages)
       assert.are.equal(1, #wow.sent)
     end)
