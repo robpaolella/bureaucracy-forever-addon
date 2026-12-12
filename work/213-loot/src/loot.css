@@ -151,3 +151,5 @@
 .detail .inset .ia .small { flex-basis:100%; }
 .tbl .item { min-width:0; max-width:100%; }
 .tbl .item span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Keyboard focus: a teal ring on whatever Tab reached. */
+#screen button:focus-visible, #screen [tabindex]:focus-visible { outline:2px solid var(--teal); outline-offset:1px; }

@@ -114,7 +114,15 @@ versions reuse design A's toolkit and window code with the probe's six static TT
 - Offline: each version is one file with no external URL; `design.ts shots` opens them by
   `file://` with the network off.
 - Captures: `node /git/maestro/scripts/design.ts shots design/213-loot --out <dir>`
-  (222 images: 3 versions × 37 states × 1 theme × 2 widths).
+  (222 images: 3 versions × 37 states × 1 theme × 2 widths). Each 1440 image is 1440 × 968: the
+  1440 × 900 game screen under the 68-pixel prototype controls bar. The helper's
+  manifest records the 1440 × 900 viewport it asked for, not that bar.
+- Keyboard and offline proof: `node work/213-loot/keyboard-proof.mjs "$PWD/design/213-loot"`
+  opens each version in headless Chrome with the network off and uses real key presses:
+  URL state, markers and switcher agree; Tab reaches the switcher and the window, with a
+  focus ring; Enter on More opens its menu and focuses its first choice, Tab moves
+  through the choices, Esc closes it; awarding from the menu or Award, and Handed over
+  in To trade, take the row off its list; no request leaves the computer.
 - Host parts used: none (no host file).
 
 ## Confirmed decisions

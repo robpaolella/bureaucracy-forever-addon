@@ -81,7 +81,7 @@
       list.push({ id: "t6", name: "Scale of the Brood", q: "rare", to: "Ivo Marchbank", how: "Open roll, roll 71", boss: "Anetheron", st: "missing" });
       list.push({ id: "t7", name: "Ashen Girdle", q: "rare", to: "Tessaly Quill", how: "Open roll, roll 61", boss: "Anetheron", st: "notrade" });
     }
-    return list;
+    return list.filter(function (o) { return !(S.gone && S.gone[o.id]); });
   }
 
   // ── Small pieces (design A's toolkit) ────────────────────────────────
@@ -113,7 +113,8 @@
   function menu(items, style) {
     return '<div class="menu" role="menu" style="' + (style || "") + '">' + items.map(function (m) {
       if (m === "-") return '<div class="sep"></div>';
-      return '<div class="mi' + (m.sel ? " sel" : "") + (m.hover ? " hover" : "") + (m.dis ? " dis" : "") + '" role="menuitem"' + (m.act ? ' data-act="' + m.act + '"' : "") + (m.id ? ' data-id="' + m.id + '"' : "") + '><span class="tk">' + (m.sel ? TICK : "") + "</span>" +
+      return '<div class="mi' + (m.sel ? " sel" : "") + (m.hover ? " hover" : "") + (m.dis ? " dis" : "") + '" role="menuitem"' +
+        (m.dis ? ' aria-disabled="true"' : ' tabindex="0" data-act="' + (m.act || "menu-pick") + '" data-id="' + (m.id || S.sel || "") + '"') + '><span class="tk">' + (m.sel ? TICK : "") + "</span>" +
         (m.html || esc(m.t)) + (m.sub ? '<span class="sub">' + esc(m.sub) + "</span>" : "") + "</div>";
     }).join("") + "</div>";
   }
@@ -270,14 +271,14 @@
     var list = dropList(), up = !wide && typeof list !== "string" && list.indexOf(list.filter(function (x) { return x.id === d.id; })[0]) >= list.length - 2;
     var at = up ? "right:0;bottom:28px" : "right:0;top:28px";
     if (S.menu === "more" && S.sel === d.id) h += menu([{ t: "Award to someone else", act: "someone", id: d.id }, { t: "Start an open roll instead" }, "-", { t: "Leave it for now", sub: "stays in Drops" }], at);
-    if (S.menu === "someone" && S.sel === d.id) h += awardMenu(at);
+    if (S.menu === "someone" && S.sel === d.id) h += awardMenu(at, wide); // B's detail pane: a shorter list that scrolls, so the window doesn't cut it off
     return h;
   }
-  function awardMenu(at) {
-    var at = ["Corwin Ashdown", "Doran Fairweather", "Hollis Grey", "Ivo Marchbank", "Maelis Thornbury", "Sefa Oakhollow", "Wilhelminaar Thistlewoode"];
-    return menu([{ t: "Award to: who was at the kill", dis: true }].concat(at.map(function (n, i) {
+  function awardMenu(at, wide) {
+    var kill = ["Corwin Ashdown", "Doran Fairweather", "Hollis Grey", "Ivo Marchbank", "Maelis Thornbury", "Sefa Oakhollow", "Wilhelminaar Thistlewoode"];
+    return menu([{ t: "Award to: who was at the kill", dis: true }].concat(kill.map(function (n, i) {
       return { html: who(n), sub: n === "Ivo Marchbank" ? "SR" : "", hover: i === 1 };
-    })).concat(["-", { t: "Rennick Vale", sub: "not at the kill", dis: true }, { t: "Garrow Pike", sub: "not at the kill", dis: true }]), at + ";min-width:280px;max-height:300px;overflow:hidden");
+    })).concat(["-", { t: "Rennick Vale", sub: "not at the kill", dis: true }, { t: "Garrow Pike", sub: "not at the kill", dis: true }]), at + ";min-width:280px;" + (wide ? "max-height:180px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent" : "max-height:300px;overflow:hidden"));
   }
   // The part that opens inside a row: the roll-off or the council's answers.
   function rollInset(d) {
@@ -336,7 +337,7 @@
     if (S.none) return empty("No loot yet tonight", "Loot a boss and its drops show here, each with who should get it.");
     var list = S.crowded ? dropsCrowded() : drops();
     if (S.corpse === "failed" || S.byHand) list = list.filter(function (d) { return d.boss === "an" || d.id === "gaunt"; });
-    return list;
+    return list.filter(function (d) { return !(S.gone && S.gone[d.id]); });
   }
   function byBoss(list) {
     var groups = [], seen = {};
@@ -380,8 +381,8 @@
     var dis = !isLM(), r = "Only the loot master can change awards.";
     var h = "";
     if (o.st === "unresolved") h += btn("secondary", "Pick the copy", { sm: true, disabled: dis, title: dis ? r : "" });
-    h += btn("quiet", "Handed over", { sm: true, disabled: dis, title: dis ? r : "Mark it given, when it reached " + first(o.to) + " some other way." });
-    h += btn("quiet", o.st === "expired" || o.st === "notrade" ? "Undo award" : "Undo", { sm: true, disabled: dis, title: dis ? r : "Take the award back: posts an undo line in raid chat; the item stays with you." });
+    h += btn("quiet", "Handed over", { sm: true, act: "done", id: o.id, disabled: dis, title: dis ? r : "Mark it given, when it reached " + first(o.to) + " some other way." });
+    h += btn("quiet", o.st === "expired" || o.st === "notrade" ? "Undo award" : "Undo", { sm: true, act: "done", id: o.id, disabled: dis, title: dis ? r : "Take the award back: posts an undo line in raid chat; the item stays with you." });
     h += btn("quiet", "", { sm: true, cls: "more", act: "else", id: o.id, html: CARET, aria: "More choices for " + o.name, disabled: dis, title: dis ? r : "More choices" });
     if (S.menu === "else" && S.sel === o.id) h += menu([{ t: "Give to someone else", dis: true }, { html: who("Doran Fairweather"), sub: "rolled 64", hover: true }, { html: who("Tessaly Quill"), sub: "rolled 42" }, "-",
       { html: who("Corwin Ashdown") }, { html: who("Hollis Grey") }, { html: who("Ivo Marchbank") }, { t: "Everyone at the kill…" }], "right:0;top:28px;min-width:260px");
@@ -758,6 +759,12 @@
     if (a === "reroll") { S.roll = "called"; return render(); }
     if (a === "council" && id === "cloak") { S.sel = "cloak"; S.council = true; return render(); }
     if (a === "answer") { S.notice = "handout"; return render(); }
+    // Awarding, or ending a trade: the row leaves its list. Other menu picks just close the menu.
+    if (a === "award" || a === "db" || a === "done" || (a === "menu-pick" && (S.menu === "someone" || S.menu === "else"))) {
+      if (!id) { S.notice = null; return render(); }
+      S.gone = S.gone || {}; S.gone[id] = true; S.menu = null; S.sel = null; return render();
+    }
+    if (a === "menu-pick") { S.menu = null; return render(); }
     if (a === "check") { t.classList.toggle("on"); t.setAttribute("aria-checked", t.classList.contains("on")); }
   });
   document.addEventListener("keydown", function (e) {
@@ -765,7 +772,12 @@
       if (S.menu) S.menu = null; else if (S.notice) S.notice = null; else S.closed = true;
       render();
     }
-    if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-sec],[data-tab],[data-act],[data-pick]")) { e.preventDefault(); e.target.click(); }
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-sec],[data-tab],[data-act],[data-pick]")) {
+      e.preventDefault(); e.target.click();
+      // A menu opened from the keyboard takes the focus, so Tab moves through its choices.
+      var first = document.querySelector(".menu .mi[tabindex]");
+      if (first) first.focus();
+    }
   });
   document.addEventListener("DOMContentLoaded", function () {
     var pick = document.getElementById("pick");
