@@ -60,7 +60,7 @@ local listeners = {}
 local tokens = 0
 local lastSent       -- when the latest invite went, so every batch keeps the pace
 local step           -- sends a batch's next invite, or moves it on (below)
-local fullNote       -- writes a batch's Raid full note (below)
+local fullNote       -- writes a batch's Raid full note, as the group stood when the last was marked
 
 local bare = ns.Rules.Bare
 local function secret(value) return issecretvalue ~= nil and issecretvalue(value) end
@@ -225,10 +225,7 @@ function Invites.WouldFormGroup() return not IsInGroup() end
 -- The notes to show, newest batch's first: { kind = "info" | "warn" | "stop", lead, text }.
 function Invites.Notes()
   local out = {}
-  for _, note in ipairs(batch and batch.notes or {}) do
-    if note.owner then fullNote(note.owner) end
-    out[#out + 1] = note
-  end
+  for _, note in ipairs(batch and batch.notes or {}) do out[#out + 1] = note end
   for _, note in ipairs(strays) do out[#out + 1] = note end
   return out
 end
