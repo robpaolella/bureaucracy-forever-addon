@@ -12,9 +12,9 @@
 -- Assumptions (Robert, 2026-12-11: BF Probe v7 part two's tests pass, #197; not yet checked for
 -- WoW Forever). Each is named "ASSUMPTION" where the code relies on it:
 -- 1. Placing with no click works (probe step 24): C_Container.PickupContainerItem then
---    ClickTradeButton(slot) on TRADE_SHOW, and the slot reads the item at once
---    (GetTradePlayerItemLink). Fallback: a copy not read there is listed to place by hand, with its
---    bag and slot.
+--    ClickTradeButton(slot) on TRADE_SHOW, the slot reads the item at once (GetTradePlayerItemLink),
+--    and the placement fires one TRADE_PLAYER_ITEM_CHANGED for its slot. Fallback: a copy not read
+--    there is listed to place by hand, with its bag and slot.
 -- 2. "Trade complete." (ERR_TRADE_COMPLETE) arrives readable, as UI_INFO_MESSAGE or CHAT_MSG_SYSTEM,
 --    within a few seconds of TRADE_CLOSED, before or after it, and no item change comes between the
 --    last accept and it (probe step 26). Fallback: no message, or a hidden one, confirms nothing
@@ -36,7 +36,7 @@ Trade.closeWait = 5
 local open = false
 local partner, read  -- the partner's full name (nil: unknown) and the name as read
 local plan           -- the copies owed to the partner at TRADE_SHOW: { copies, blocked }
-local placed = {}    -- [trade slot] = { item, copy }: the copies the add-on placed
+local placed = {}    -- [trade slot] = { item, copy, expect }: the copies the add-on placed
 local capture        -- the offer at the last accept: { partner, ids, unclear }
 local closing        -- a token while a closed trade may still complete
 local done, err, hidden
@@ -146,16 +146,16 @@ end
 local function put(entry, slot)
   local bag, bagSlot = where(entry.id)
   if not bag then return false end
-  -- ASSUMPTION 1: a pick-up and a click on the trade slot place it, with no click behind them.
+  -- ASSUMPTION 1: a pick-up and a click on the trade slot place it, with no click behind them. The
+  -- placement's own item change is expected (itemChanged); any other change to the slot forgets it.
+  placed[slot] = { item = entry.item, copy = ns.Drops.Get(entry.id).copy, expect = true }
   local ok, why = pcall(function()
     C_Container.PickupContainerItem(bag, bagSlot)
     ClickTradeButton(slot)
   end)
   if CursorHasItem() then ClearCursor() end
-  if ok and slotItem(slot) == entry.item then
-    placed[slot] = { item = entry.item, copy = ns.Drops.Get(entry.id).copy }
-    return true
-  end
+  if ok and slotItem(slot) == entry.item then return true end
+  placed[slot] = nil
   ns.Log("Trade: " .. entry.link .. " wasn't placed" .. (ok and "" or " (" .. tostring(why) .. ")")
     .. "; it is to place by hand.")
   return false
@@ -244,12 +244,12 @@ end
 
 -- A closed trade that never completed: nothing is recorded, and the log says why.
 local function settle()
-  if capture then
+  if closing then
     local why = err and ("the game refused it: " .. err)
       or hidden and "its message was hidden"
-      or "cancelled, or no \"Trade complete.\""
-    ns.Log("Trade with " .. tostring(capture.partner or read) .. " not completed (" .. why
-      .. "): nothing recorded.")
+      or capture and "cancelled, or no \"Trade complete.\""
+      or "cancelled before an accept"
+    ns.Log("Trade with " .. tostring(partner or read) .. " not completed (" .. why .. "): nothing recorded.")
   end
   capture, closing = nil, nil
 end
@@ -310,16 +310,21 @@ on("TRADE_SHOW", function()
   changed()
 end)
 
-local function itemChanged()
+-- A change to a slot the add-on placed forgets that copy, unless it is the placement's own change
+-- (ASSUMPTION 1): another copy of the same item may have taken its place.
+local function itemChanged(slot)
   if not open then return end
-  for slot, p in pairs(placed) do
-    if slotItem(slot) ~= p.item then placed[slot] = nil end
+  local p = slot and placed[slot]
+  if p and p.expect and slotItem(slot) == p.item then
+    p.expect = nil
+  elseif p then
+    placed[slot] = nil
   end
   capture = nil -- the offer changed: only the next accept counts
   changed()
 end
 on("TRADE_PLAYER_ITEM_CHANGED", itemChanged)
-on("TRADE_TARGET_ITEM_CHANGED", itemChanged)
+on("TRADE_TARGET_ITEM_CHANGED", function() itemChanged() end)
 
 local function accepted(value) return value == 1 or value == true end
 on("TRADE_ACCEPT_UPDATE", function(mine, theirs)
