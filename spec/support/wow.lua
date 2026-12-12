@@ -380,6 +380,8 @@ local function installGlobals(metadata)
   -- The group: wow.state.group lists its names, the player first; groupIsRaid says if it is a raid.
   -- wow.inParty(fn) runs fn with every raid group in the tests a party instead.
   _G.IsInRaid = function() return not wow.party and wow.state.groupIsRaid or false end
+  -- wow.state.inGuild: the player is in a guild.
+  _G.IsInGuild = function() return wow.state.inGuild or false end
   _G.IsInGroup = function() return wow.state.groupIsRaid or #(wow.state.group or {}) > 1 end
   -- wow.state.shift: the Shift key is held.
   _G.IsShiftKeyDown = function() return wow.state.shift or false end
