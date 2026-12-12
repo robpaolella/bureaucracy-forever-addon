@@ -126,6 +126,7 @@ function KitSample.Show(key)
     mark(KitSample.links[k], k == key)
   end
   local page = KitSample.pages[key]
+  Kit.Remeasure()
   if not Kit.DrawPage(key, page) and not page.empty then
     page.empty = Kit.Text(page, "body")
     page.empty:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)

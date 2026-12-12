@@ -61,7 +61,11 @@ local function newButton(parent, words, kind, onClick)
     button:SetScript("OnClick", onClick)
     pressable(button, button.text)
   end
-  Kit.AfterFonts(function() button:SetWidth(button.text:GetStringWidth() + 2 * Kit.size.button.sides) end)
+  Kit.AfterFonts(function()
+    local width = Kit.Width(button.text)
+    if not width then return false end
+    button:SetWidth(width + 2 * Kit.size.button.sides)
+  end)
   return button
 end
 
@@ -280,7 +284,9 @@ function Kit.SetTooltipLines(tip, lines)
     local inner = 0
     for i = 1, count do
       tip.lines[i]:SetWidth(0)
-      inner = math.max(inner, tip.lines[i]:GetStringWidth())
+      local width = Kit.Width(tip.lines[i])
+      if not width then return false end
+      inner = math.max(inner, width)
     end
     inner = math.min(math.ceil(inner), TIP_WIDTH - 2 - 2 * TIP_PAD_X)
     local y = 1 + TIP_PAD_Y
@@ -388,6 +394,7 @@ function Kit.Notice(view, parent)
   Kit.SetText(notice.text, view.text)
   notice.actions = newActions(notice, view)
   Kit.AfterFonts(function()
+    if not Kit.Width(notice.text) or not Kit.Width(notice.title) then return false end
     local y = NOTICE_PAD + notice.title:GetStringHeight() + 8
     notice.text:SetPoint("TOPLEFT", notice, "TOPLEFT", NOTICE_PAD, -y)
     y = y + notice.text:GetStringHeight() + 16
@@ -480,6 +487,7 @@ function Kit.Popup(view, parent)
   Kit.SetText(popup.text, view.text)
   popup.actions = newActions(popup, view)
   Kit.AfterFonts(function()
+    if not Kit.Width(popup.text) then return false end
     local y = top + 26 + 18 + 6 + popup.text:GetStringHeight() + 12
     placeActions(popup, popup.actions, left, -y)
     popup:SetHeight(y + Kit.size.button.height + POPUP_PAD_Y + 1)

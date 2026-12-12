@@ -97,6 +97,9 @@ variable Archivo: it draws as semibold (part one).
 | Pills | Archivo-SemiBold | 11 | per pill | `StatusPill`, 12 semibold |
 
 - Nothing smaller than 10 at 100%.
+- Line spacing: wrapped lines are 1.5 × the type size apart (the prototype's `.body`), 1.4 ×
+  inside the paste box (`.input.area`), set with `Kit.SetSpacing`: the game's `SetSpacing` adds to the
+  font's own line height, taken as 1.2 × the size (not measured in the game). Decided in #293.
 - Newsreader's weight 500 isn't shipped (part one tested 400 and 600): titles use Regular.
 - Times, counts and rolls line up: the fonts' numbers are close to even widths, and numeric
   columns are right-aligned (site: tabular numerals, `DataTable`).

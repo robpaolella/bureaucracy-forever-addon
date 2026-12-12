@@ -379,4 +379,41 @@ describe("the toolkit's boxes and lines (#226)", function()
     assert.same({ Kit.Color("ink-950") }, tint(tick))
     assert.is_nil(Kit.Image(UIParent, "Mark.tga", 28, 32).vertexColor)
   end)
+
+  it("measures again, in order, what couldn't be measured yet (#293)", function()
+    local ns = wow.start()
+    Kit = ns.Kit
+    wow.advance(0)
+    local text = Kit.Text(UIParent, "body")
+    Kit.SetText(text, "Award")
+    wow.state.unmeasurable = true
+    local sizes = {}
+    Kit.AfterFonts(function()
+      local width = Kit.Width(text)
+      if not width then return false end
+      sizes[#sizes + 1] = width
+    end)
+    local after = 0
+    Kit.AfterFonts(function() after = after + 1 end)
+    assert.same({}, sizes)
+    wow.state.unmeasurable = false
+    wow.advance(0.1)
+    assert.same({ 30 }, sizes)
+    assert.equal(2, after) -- run again with the one before it
+    wow.advance(1)
+    assert.equal(2, after) -- and then no more
+  end)
+
+  it("gives a text its font again once the fonts have loaded, when its first SetFont failed (#293)", function()
+    local ns = wow.start()
+    Kit = ns.Kit
+    wow.state.fontsStuck = true
+    local text = Kit.Text(UIParent, "button")
+    Kit.SetText(text, "Award")
+    assert.equal(0, text:GetStringWidth())
+    wow.advance(0)
+    wow.state.fontsStuck = false
+    wow.advance(0.1)
+    assert.equal(30, text:GetStringWidth())
+  end)
 end)

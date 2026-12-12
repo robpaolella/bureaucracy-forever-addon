@@ -250,6 +250,105 @@ describe("the toolkit's controls (#272)", function()
     assert.same({ 2, { Kit.Color("sand") } }, { link.underline:GetHeight(), { unpack(link.underline.color, 1, 3) } })
   end)
 
+  describe("sizing to the words (#293)", function()
+    -- The first /bf toolkit of a session: Controls is built before the fonts have loaded, and the fonts'
+    -- first use leaves a text with no font (measuring 0) until it is given its font again.
+    local function firstPage()
+      ns = wow.start()
+      Kit, C = ns.Kit, ns.KitControls
+      wow.slash("/bf toolkit")
+    end
+
+    -- Every text inside a button, toggle, segment, link or pill is narrower than the piece around it.
+    local function undersized()
+      local bad = {}
+      for _, text in ipairs(wow.allFrames()) do
+        local p = text.parent
+        if text.kind == "FontString" and (text.text or "") ~= "" and p and p.kind == "Button" and p.width
+          and p.scripts.OnClick and text.font and text.font.file:find("Media", 1, true) then
+          if p:GetWidth() < #text.text * 6 then bad[#bad + 1] = text.text end
+        end
+      end
+      return bad
+    end
+
+    local function ready()
+      wow.advance(0)
+      wow.advance(0)
+    end
+
+    it("sizes every control to its words when the page is drawn before the fonts load", function()
+      firstPage()
+      ready()
+      assert.same({}, undersized())
+      local widths = {}
+      for _, f in ipairs(wow.allFrames()) do
+        if f.label and f.label.text == "Change raid" then widths[#widths + 1] = f:GetWidth() end
+      end
+      assert.is_true(#widths >= 4)
+      for _, w in ipairs(widths) do assert.is_true(w == 11 * 6 + 28 or w == 11 * 6 + 20) end
+    end)
+
+    it("sizes them when the texts can't be measured until later, then lays the page out", function()
+      firstPage()
+      wow.state.unmeasurable = true
+      ready()
+      wow.advance(0.1)
+      wow.state.unmeasurable = false
+      wow.advance(0.1)
+      assert.same({}, undersized())
+    end)
+
+    it("measures a control built on a page that is hidden, when it is shown", function()
+      ns = wow.start()
+      Kit, C = ns.Kit, ns.KitControls
+      ready()
+      wow.state.unmeasurable = true
+      local hidden = CreateFrame("Frame", nil, UIParent)
+      hidden:Hide()
+      local button = C.Button(hidden, "primary", "Award")
+      wow.state.unmeasurable = false
+      assert.equal(0, button:GetWidth())
+      Kit.Remeasure()
+      assert.equal(5 * 6 + 28, button:GetWidth())
+    end)
+
+    it("places the disabled buttons row, with its reasons", function()
+      firstPage()
+      ready()
+      local award
+      for _, f in ipairs(wow.allFrames()) do
+        if f.reasonText and f.reasonText.text == "Only the loot master can award." then award = f end
+      end
+      assert.is_truthy(award)
+      assert.equal(1, #award.points)
+      assert.equal(-188, award.points[1].y)
+      assert.is_true(award.reasonText:IsShown())
+    end)
+
+    it("makes the paste box 56 high, and keeps it so if the game resizes it", function()
+      ns = wow.start()
+      Kit, C = ns.Kit, ns.KitControls
+      ready()
+      local paste = C.Field(UIParent, 300, { paste = true })
+      assert.equal(56, paste:GetHeight())
+      paste:SetHeight(16)
+      assert.equal(56, paste:GetHeight())
+    end)
+
+    it("spaces wrapped lines at design A's pitch: 1.5 × the size, 1.4 × in the paste box", function()
+      ns = wow.start()
+      Kit, C = ns.Kit, ns.KitControls
+      ready()
+      local body = Kit.Text(UIParent, "body")
+      assert.is_near(13 * (1.5 - 1.2), body:GetSpacing(), 0.001)
+      local help = Kit.Text(UIParent, "help")
+      assert.is_near(12 * 0.3, help:GetSpacing(), 0.001)
+      local paste = C.Field(UIParent, 300, { paste = true })
+      assert.is_near(13 * (1.4 - 1.2), paste:GetSpacing(), 0.001)
+    end)
+  end)
+
   describe("the kit-controls page", function()
     -- Every piece and state design A's kit-controls state shows (approved-kit-controls-default-1440.png),
     -- with the segmented control's hover from DESIGN.md.

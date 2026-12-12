@@ -86,10 +86,25 @@ end
 -- with none or to override it).
 function Kit.SetType(text, name, colour)
   local s = step(name)
-  text:SetFont(Kit.FontFile(s.file), s.size, "")
+  if text:SetFont(Kit.FontFile(s.file), s.size, "") == false then Kit.unloaded[text] = true end
   text:SetTextColor(Kit.Color(colour or s.color or "fg"))
   text.kitStep = name
+  Kit.SetSpacing(text)
 end
+
+-- Design A's line pitch (the prototype's .body and .input.area): 1.5 × the type size, 1.4 in the
+-- paste box. SetSpacing adds to the font's own line height, taken as 1.2 × the size (not measured
+-- in the game), so wrapped lines sit design A's distance apart.
+Kit.LINE_PITCH, Kit.AREA_PITCH, Kit.NATURAL_LINE = 1.5, 1.4, 1.2
+
+function Kit.SetSpacing(text, pitch)
+  local _, size = text:GetFont()
+  text:SetSpacing(math.max((pitch or Kit.LINE_PITCH) - Kit.NATURAL_LINE, 0) * size)
+end
+
+-- Texts whose SetFont returned false (the font's first use in a session): the game may leave such
+-- a text with no font, measuring 0 wide, so each is given its font again once the fonts have loaded.
+Kit.unloaded = {}
 
 -- A new text in a type step.
 function Kit.Text(parent, name, colour, layer)
@@ -109,7 +124,7 @@ end
 -- width measured is the fallback font's (part one). So each file is used once at load by a hidden
 -- text, and text is measured only in Kit.AfterFonts, once SetFont says every file has loaded. It is
 -- asked every 0.1 seconds, then, past 2 seconds (logged once), every second until they have.
-local fontsReady, waiting = false, {}
+local fontsReady, measures = false, {}
 local warm = CreateFrame("Frame")
 warm:Hide()
 local warmTexts = {}
@@ -118,6 +133,47 @@ for _, file in ipairs(Kit.fonts) do
   text:SetFont(Kit.FontFile(file), 12, "")
   text:SetText(file)
   warmTexts[file] = text
+end
+
+-- Runs the measures from the first not done on, in the order they were made: a later one reads the
+-- sizes an earlier one set, so one that has to be redone redoes those after it. A measure that
+-- finds a text of 0 width (not measurable yet) returns false and is tried again, every 0.1 seconds,
+-- then every second.
+local retrying, firstUndone
+local function measure(from, tries)
+  local undone
+  for i = from, #measures do
+    local m = measures[i]
+    m.done = m.fn() ~= false
+    if not m.done and not undone then undone = i end
+  end
+  if not undone and not firstUndone() then measures = {} end
+  if undone and not retrying then
+    retrying = true
+    C_Timer.After(tries < 20 and 0.1 or 1, function()
+      retrying = false
+      measure(undone, tries + 1)
+    end)
+  end
+end
+
+function firstUndone()
+  for i, m in ipairs(measures) do
+    if not m.done then return i end
+  end
+end
+
+-- Measures again what could not be measured yet: called when a page is shown.
+function Kit.Remeasure()
+  local from = fontsReady and firstUndone()
+  if from then measure(from, 0) end
+end
+
+-- The width of a text, rounded up; nil while a text with words measures 0, which isn't a width yet.
+function Kit.Width(text)
+  local width = text:GetStringWidth()
+  if width <= 0 and (text:GetText() or "") ~= "" then return nil end
+  return math.ceil(width)
 end
 
 local function checkFonts(tries)
@@ -133,17 +189,25 @@ local function checkFonts(tries)
     return
   end
   fontsReady = true
-  local run = waiting
-  waiting = {}
-  for _, fn in ipairs(run) do fn() end
+  for text in pairs(Kit.unloaded) do
+    Kit.unloaded[text] = nil
+    local s = Kit.type[text.kitStep]
+    if s then
+      text:SetFont(Kit.FontFile(s.file), s.size, "")
+      text:SetText(text:GetText() or "")
+    end
+  end
+  measure(1, 0)
 end
 C_Timer.After(0, function() checkFonts(0) end)
 
 function Kit.FontsReady() return fontsReady end
 
--- Runs fn once the fonts have loaded: now, if they have. Measure text (widths, cuts) only in here.
+-- Runs fn once the fonts have loaded: now, if they have. Measure text (widths, cuts) only in here,
+-- with Kit.Width; fn returns false when a text isn't measurable yet and is run again.
 function Kit.AfterFonts(fn)
-  if fontsReady then fn() else waiting[#waiting + 1] = fn end
+  measures[#measures + 1] = { fn = fn }
+  if fontsReady then measure(#measures, 0) end
 end
 
 -- Spacing, sizes and radii -------------------------------------------------------------------

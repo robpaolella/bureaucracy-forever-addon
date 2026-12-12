@@ -48,7 +48,11 @@ function Kit.Pill(parent, tone, word, dot)
   pill.text = Kit.Text(pill, "pill", colours[1])
   pill.text:SetPoint("LEFT", pill, "LEFT", left, 0)
   Kit.SetText(pill.text, word)
-  Kit.AfterFonts(function() pill:SetWidth(math.ceil(left + pill.text:GetStringWidth() + size.sides)) end)
+  Kit.AfterFonts(function()
+    local width = Kit.Width(pill.text)
+    if not width then return false end
+    pill:SetWidth(left + width + size.sides)
+  end)
   return pill
 end
 
@@ -80,7 +84,11 @@ function Kit.Tag(parent, words)
   tag.text = Kit.Text(tag, "pill", "fg-2")
   tag.text:SetPoint("LEFT", tag, "LEFT", TAG_SIDES, 0)
   Kit.SetText(tag.text, words)
-  Kit.AfterFonts(function() tag:SetWidth(math.ceil(tag.text:GetStringWidth() + 2 * TAG_SIDES)) end)
+  Kit.AfterFonts(function()
+    local width = Kit.Width(tag.text)
+    if not width then return false end
+    tag:SetWidth(width + 2 * TAG_SIDES)
+  end)
   return tag
 end
 
@@ -137,7 +145,11 @@ local function quietButton(parent, words, onClick)
     self.text:SetTextColor(Kit.Color("fg-2"))
   end)
   button:SetScript("OnClick", onClick)
-  Kit.AfterFonts(function() button:SetWidth(math.ceil(button.text:GetStringWidth()) + 2 * size.sides) end)
+  Kit.AfterFonts(function()
+    local width = Kit.Width(button.text)
+    if not width then return false end
+    button:SetWidth(width + 2 * size.sides)
+  end)
   return button
 end
 
@@ -162,6 +174,7 @@ function Kit.NoteBar(parent, tone, width, sentence, lead, button)
     note.button:SetPoint("RIGHT", note, "RIGHT", -NOTE_SIDES, 0)
   end
   Kit.AfterFonts(function()
+    if not Kit.Width(note.text) then return false end
     local room = width - 2 * NOTE_SIDES - (note.button and note.button:GetWidth() + NOTE_GAP or 0)
     note.text:SetWidth(room)
     local tall = math.ceil(note.text:GetStringHeight())
@@ -191,7 +204,10 @@ function Kit.SetCutText(text, words, width)
   text.whole, text.cut, text.cutRequest = words, false, request
   Kit.SetText(text, words)
   Kit.AfterFonts(function()
-    if text.cutRequest ~= request or text:GetStringWidth() <= width then return end
+    if text.cutRequest ~= request then return end
+    local whole = Kit.Width(text)
+    if not whole then return false end
+    if whole <= width then return end
     local keep = #words
     repeat
       keep = keep - 1
