@@ -81,7 +81,8 @@ end
 -- actions: the loot master's view. { sid, copy, call, pending (the request hasn't left yet), summary
 -- (the heading's line), people = { { name, class, worn (words), won, reserve ("HR", "SR" or nil), votes,
 -- voters = { { words, mine } }, mine (the player's vote is for them), top } } (most votes first),
--- canVote (the player is on the council), hint, actions, winner (the person Award goes to: the one
+-- canVote (the player is on the council), held (set by the caller: Vote hidden, as in a boss fight), hint,
+-- actions, winner (the person Award goes to: the one
 -- picked, else the single most votes), tie }.
 function CouncilTable.View(sid, copy, options)
   options = options or {}
@@ -104,7 +105,7 @@ function CouncilTable.View(sid, copy, options)
   -- After a late join this copy hasn't given the vote itself: the tally's is the player's.
   local myVote = votes.mine
   if view.canVote then
-    myVote = myVote or byVoter[me()]
+    if not votes.given then myVote = byVoter[me()] end
     byVoter[me()] = myVote
   end
   local byName = {}
@@ -407,7 +408,7 @@ function CouncilTable.Fill(part, view)
     end
     for j = #person.voters + 1, #line.chips do line.chips[j]:Hide() end
     line.yours:SetShown(view.canVote and person.mine)
-    line.vote:SetShown(view.canVote and not person.mine)
+    line.vote:SetShown(view.canVote and not person.mine and not view.held)
     line:Show()
   end
   for i = #view.people + 1, #part.lines do part.lines[i]:Hide() end

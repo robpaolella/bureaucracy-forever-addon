@@ -315,6 +315,8 @@ local function rowOf(session, held, requests, fight, member)
     row.pills[#row.pills + 1] = { tone = "council", word = "Loot council" }
     local council = member and ns.CouncilTable.View(session.sid, held.copy) or nil
     if council then
+      -- No buttons in a boss fight: Vote waits for its end too.
+      council.held = fight
       row.council = council
       local passed = held.passed or (request and request.answer == "Passed")
       row.text = MembersLoot.COUNCIL.voting:format(#council.people, council.cast, council.size)

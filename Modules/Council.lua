@@ -647,7 +647,8 @@ end
 -- copy, on any copy, from the newest T and U held (SessionStore.Votes): { call, votes = { { voter,
 -- person } }, counts = { [person] = votes }, passed, waiting, noaddon (nil before any T), mine (the
 -- player's own vote as this copy sent or counted it, nil for none; shown whether the T agrees yet or
--- not) }. Nil with no open council request.
+-- not), given (this copy gave or withdrew a vote under the player's present place on the council: false
+-- after a late join, when only the T knows their vote) }. Nil with no open council request.
 function Council.Votes(sid, copy)
   local master = ns.Roles.LootMaster()
   local open = councilCall(master, sid, copy)
@@ -662,7 +663,8 @@ function Council.Votes(sid, copy)
   local since = sinceOn(master, me())
   return { call = open.rev, votes = votes, counts = counts, passed = tally.passed, waiting = tally.waiting,
     noaddon = tally.noaddon,
-    mine = given and given.person and since == given.council and given.person or nil }
+    mine = given and given.person and since == given.council and given.person or nil,
+    given = given ~= nil and since == given.council }
 end
 
 -- At login or /reload: the player's own vote the /reload may have caught in the queue is whispered
