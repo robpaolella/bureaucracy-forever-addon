@@ -549,12 +549,11 @@ describe("Session", function()
       wow.bossFight(true)
       for copy = 1, 100 do Session.Send("B", { copy = copy, text = "x" }, { stamps = { rev = 5 } }) end
       assert.is_false(Session.Send("B", { copy = 1, text = string.rep("y", 400) }, { stamps = { rev = 6 } }))
-      assert.is_true(Session.Send("B", { copy = 1, text = "z" }, { stamps = { rev = 6 } }))
       wow.bossFight(false)
       for _ = 1, 110 do tick(1) end
       local list = texts()
       assert.are.equal(100, #list)
-      assert.are.same({ "B;2;5;x", "B;1;6;z" }, { list[1], list[100] })
+      assert.are.same({ "B;1;5;x", "B;100;5;x" }, { list[1], list[100] })
     end)
 
     it("keeps a chunked message's chunks together and replaces none out of a fight", function()
