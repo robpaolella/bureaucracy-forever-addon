@@ -2000,6 +2000,18 @@ describe("the loot list", function()
       assert.is_false(ns.Loot.drawn.byHand:IsShown())
     end)
 
+    it("says master loot is off even while an earlier success note waits", function()
+      ns.db.takeAllAuto = true
+      corpse({ { id = 1 } })
+      took(1)
+      wow.closeLoot()
+      wow.state.lootMethod = { "group", 0, 0 }
+      corpse({ { id = 2 } })
+      open()
+      assert.is_true(ns.Loot.drawn.takeDone:IsShown())
+      assert.is_true(ns.Loot.drawn.byHand:IsShown())
+    end)
+
     it("shows a boss fight's refusal in the panel and can run once it ends", function()
       corpse({ { id = 1 } })
       wow.bossFight(true)

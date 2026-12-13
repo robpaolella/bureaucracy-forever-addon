@@ -417,7 +417,7 @@ function Loot.State()
   state.lists = officer or mine
   if state.lists then
     state.take = ns.TakeAll.Result()
-    state.byHand = not state.take and ns.LootWindow.NumItems() > 0 and not ns.LootWindow.fake
+    state.byHand = ns.LootWindow.NumItems() > 0 and not ns.LootWindow.fake
       and not ns.Selection.IsQuiet() and not masterLootOn() and ns.TakeAll.Count() > 0
   end
   return state
