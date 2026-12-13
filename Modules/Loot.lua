@@ -54,6 +54,11 @@ Loot.VIEWER = "%s is the loot master; only they can award. The drops they hold s
 Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
   "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer the loot"
     .. " master." }
+-- Take all's panel and note when master loot is off, in design B's words (#297).
+Loot.BY_HAND = "Master loot is off, so Take all can't run. Loot the items yourself: each shows here once"
+  .. " it's in your bags, ready to award."
+Loot.TAKE_OFF = "Take all by itself is off in Settings."
+Loot.TAKE_ALL, Loot.TAKE_OK = "Take all", "OK"
 Loot.UNRESOLVED = "The add-on can't tell the %s copies apart. Pick one."
 Loot.PICK = "Pick the copy"
 Loot.AWARD, Loot.DB = "Award", "Disenchant/bank"
@@ -410,6 +415,11 @@ function Loot.State()
   state.viewer = officer and master ~= nil and not mine and not state.notOfficer
   state.noSnapshot = mine and not officer
   state.lists = officer or mine
+  if state.lists then
+    state.take = ns.TakeAll.Result()
+    state.byHand = ns.LootWindow.NumItems() > 0 and not ns.LootWindow.fake
+      and not ns.Selection.IsQuiet() and not masterLootOn() and ns.TakeAll.Count() > 0
+  end
   return state
 end
 
@@ -787,8 +797,10 @@ end
 -- Sets a note bar's words and fits its height; called once the fonts have loaded.
 local function fitNote(note, width)
   if not Kit.Width(note.text) then return false end
-  note.text:SetWidth(width - 2 * NOTE_SIDES)
-  note:SetHeight(math.ceil(note.text:GetStringHeight()) + 2 * NOTE_TOP)
+  note.text:SetWidth(width - 2 * NOTE_SIDES - (note.button and note.button:GetWidth() + NOTE_SIDES or 0))
+  local tall = math.ceil(note.text:GetStringHeight())
+  if note.button then tall = math.max(tall, Kit.size.buttonSmall.height) end
+  note:SetHeight(tall + 2 * NOTE_TOP)
 end
 
 local function noteWords(note, sentence, lead)
@@ -1505,6 +1517,11 @@ function Loot.Build(section)
   loot.noSnapshot = Kit.NoteBar(body, "info", CONTENT, Loot.NO_SNAPSHOT)
   loot.viewer = Kit.NoteBar(body, "info", CONTENT, Loot.VIEWER:format(""))
   loot.notOfficer = Kit.NoteBar(body, "warn", CONTENT, Loot.NOT_OFFICER[2], Loot.NOT_OFFICER[1]:format(""))
+  -- Take all's notes, under the others: what it just did (with OK), what it left, and master loot off.
+  loot.takeDone = Kit.NoteBar(body, "info", CONTENT, "", nil,
+    { Loot.TAKE_OK, function() ns.TakeAll.Dismiss() end })
+  loot.takeFailed = Kit.NoteBar(body, "stop", CONTENT, "")
+  loot.byHand = Kit.NoteBar(body, "info", CONTENT, Loot.BY_HAND)
   local names = {}
   for i, key in ipairs(Loot.TABS) do names[i] = Loot.TAB_NAMES[key] end
   loot.tabs = KitControls.Segmented(body, names, Loot.TAB_NAMES[tab], function(value)
@@ -1549,6 +1566,13 @@ function Loot.Refresh(section)
   loot.notOfficer:SetShown(state.notOfficer ~= nil)
   if state.notOfficer then
     noteWords(loot.notOfficer, Loot.NOT_OFFICER[2], Loot.NOT_OFFICER[1]:format(plain(state.notOfficer)))
+  end
+  local take = state.take
+  loot.takeDone:SetShown(take ~= nil and take.kind == "done")
+  loot.takeFailed:SetShown(take ~= nil and take.kind == "failed")
+  loot.byHand:SetShown(state.byHand == true)
+  if take then
+    noteWords(take.kind == "done" and loot.takeDone or loot.takeFailed, ns.TakeAll.Words(take).note)
   end
   loot.tabs:SetShown(state.lists)
 
@@ -1621,7 +1645,8 @@ function Loot.Lay(section)
     if note:IsShown() then top = top + note:GetHeight() + NOTE_GAP end
   end
   local y = 0
-  for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer }) do
+  for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer, loot.takeDone, loot.takeFailed,
+    loot.byHand }) do
     if note:IsShown() then
       if fitNote(note, CONTENT) == false then return false end
       note:ClearAllPoints()
@@ -1879,8 +1904,123 @@ end
 
 ns.Trade.OnChange(function() Loot.RefreshTrade() end)
 
+-- Take all's panel -------------------------------------------------------------------------------
+
+-- Under the game's loot window, whether or not the add-on's window is open (design B's take-all-corpse
+-- and take-all-failed): shown to the loot master with master loot on, while Take all by itself is off,
+-- after it left something on the corpse, or when a boss fight kept it from running. Never in
+-- loot-by-hand: master loot off is the note's (Loot.State). Returns nil when there is no panel, else
+-- { count, caption ("3 items to your bags" or "2 left: bags full"), line (what it says under the button,
+-- or nil), tone ("stop" for a failure), refusal (why the button is greyed, or nil) }.
+function Loot.TakeView()
+  if ns.LootWindow.fake or ns.LootWindow.NumItems() == 0 or ns.Selection.IsQuiet() or not masterLootOn()
+    or not ns.Popup.IsLootMaster() then
+    return nil
+  end
+  local why, text = ns.TakeAll.Refusal()
+  if why == "nothing" then return nil end
+  local r = ns.TakeAll.Result()
+  local failed = r and r.kind == "failed" and r or nil
+  if not (failed or not ns.TakeAll.Auto() or ns.TakeAll.Skipped()) then return nil end
+  local count = ns.TakeAll.Count()
+  local view = { count = count, tone = failed and "stop" or nil }
+  view.caption = failed and ns.TakeAll.Words(failed).short
+    or string.format("%d %s to your bags", count, count == 1 and "item" or "items")
+  if why then
+    view.refusal = text:gsub("^%l", string.upper)
+    view.line = why == "busy" and view.refusal or ("Take all can't run: " .. text)
+  elseif failed then
+    view.line = ns.TakeAll.Words(failed).help
+  elseif not ns.TakeAll.Auto() then
+    view.line = Loot.TAKE_OFF
+  end
+  return view
+end
+
+local TK_WIDTH, TK_PAD, TK_CAPTION_GAP = 230, 10, 8
+
+local function newTakePanel()
+  local panel = CreateFrame("Frame", "BureaucracyForeverTakeAllPanel", UIParent)
+  panel:SetSize(TK_WIDTH, 60)
+  panel:SetFrameStrata("DIALOG")
+  panel:EnableMouse(true)
+  panel.box = Kit.BorderedBox(panel, Kit.radius.card, "line-strong", "ink-800")
+  panel.button = KitControls.Button(panel, "primary", Loot.TAKE_ALL, { ground = "ink-800",
+    onClick = function()
+      ns.TakeAll.Run()
+      ns.Window.Refresh()
+    end })
+  panel.button:SetPoint("TOPLEFT", panel, "TOPLEFT", 1 + TK_PAD, -(1 + TK_PAD))
+  panel.caption = Kit.Text(panel, "help")
+  panel.caption:SetJustifyH("LEFT")
+  panel.line = Kit.Text(panel, "help")
+  panel.line:SetWidth(TK_WIDTH - 2 - 2 * TK_PAD)
+  panel:Hide()
+  return panel
+end
+
+local function layTake(panel)
+  local view = panel.view
+  if not Kit.Width(panel.caption) then return false end
+  local button = panel.button
+  -- The caption wraps in what the button leaves, so a long reason is read whole.
+  panel.caption:SetWidth(TK_WIDTH - 2 - 2 * TK_PAD - button:GetWidth() - TK_CAPTION_GAP)
+  local tall = math.max(button:GetHeight(), math.ceil(panel.caption:GetStringHeight()))
+  panel.caption:ClearAllPoints()
+  panel.caption:SetPoint("TOPLEFT", panel, "TOPLEFT", 1 + TK_PAD + button:GetWidth() + TK_CAPTION_GAP,
+    -(1 + TK_PAD + (tall - math.ceil(panel.caption:GetStringHeight())) / 2))
+  local y = 1 + TK_PAD + tall
+  if view.line then
+    if not Kit.Width(panel.line) then return false end
+    panel.line:ClearAllPoints()
+    panel.line:SetPoint("TOPLEFT", panel, "TOPLEFT", 1 + TK_PAD, -(y + 6))
+    y = y + 6 + math.ceil(panel.line:GetStringHeight())
+  end
+  panel:SetHeight(y + TK_PAD + 1)
+end
+
+-- Draws the panel for the open loot window, or hides it.
+function Loot.RefreshTake()
+  local view = Loot.TakeView()
+  local panel = Loot.takePanel
+  if not view then
+    if panel then panel:Hide() end
+    return
+  end
+  panel = panel or newTakePanel()
+  Loot.takePanel = panel
+  panel.view = view
+  Kit.SetText(panel.caption, view.caption)
+  panel.caption:SetTextColor(Kit.Color(view.tone == "stop" and "fg-2" or "fg-3"))
+  panel.line:SetShown(view.line ~= nil)
+  if view.line then
+    Kit.SetText(panel.line, view.line)
+    panel.line:SetTextColor(Kit.Color(view.tone == "stop" and "stop" or "fg-3"))
+  end
+  if view.refusal then
+    KitControls.DisableButton(panel.button, view.refusal, "tooltip")
+  else
+    KitControls.EnableButton(panel.button)
+  end
+  panel:ClearAllPoints()
+  if LootFrame then
+    panel:SetPoint("TOPLEFT", LootFrame, "BOTTOMLEFT", 0, -8)
+  else
+    panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
+  panel:Show()
+  local request = {}
+  panel.request = request
+  Kit.AfterFonts(function()
+    if panel.request ~= request then return end
+    return layTake(panel)
+  end)
+end
+
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
 ns.Drops.OnChange(function() ns.Window.Refresh() end)
-for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED" }) do
+for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED",
+  "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
+  "ENCOUNTER_END" }) do
   ns.On(event, function() ns.Window.Refresh() end)
 end

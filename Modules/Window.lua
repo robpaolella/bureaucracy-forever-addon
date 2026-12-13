@@ -275,6 +275,8 @@ end
 -- Draws the window for the role and the moment: links, pills, the selected section and its
 -- heading and notes. Does nothing while it is closed; opening it draws it.
 function Window.Refresh()
+  -- Take all's panel hangs on the game's loot window, whether or not this window is open.
+  ns.Loot.RefreshTake()
   if not window or not window:IsShown() then return end
   local officer = ns.Roles.IsOfficerMode()
   local fight, practice = Window.InBossFight(), ns.Practice()
@@ -435,6 +437,14 @@ end
 function Window.Toggle()
   if not window then build() end
   if window:IsShown() then window:Hide() else window:Show() end
+end
+
+-- Opens the window, built if need be, on a section (Loot's by default) without closing one that is
+-- open already: Take all's.
+function Window.Open(key)
+  if not window then build() end
+  if not window:IsShown() then window:Show() end
+  Window.Select(key or "loot")
 end
 
 -- Open when the last session ended, it opens again.

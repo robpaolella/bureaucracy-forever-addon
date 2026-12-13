@@ -63,6 +63,10 @@ Settings.COPIED = "%s and %s, selected. Press Ctrl+C, then paste into Import awa
 Settings.ROWS = {
   practice = { "Practice mode", "Made-up reserves from your group, to try the add-on out. Nothing is"
     .. " recorded or sent to the site. /bf practice does the same." },
+  takeAuto = { "Take all when I open a corpse", "As loot master, every drop at or above the loot threshold"
+    .. " goes into your bags at once. Off: a Take all button shows beside the loot window." },
+  takeOpen = { "Open this window after Take all",
+    "Shows the drops to award as soon as they're in your bags." },
   minimap = { "Minimap button", "The guild logo by the minimap. Click it to open or close this window." },
   size = { "Window size", "Shrink the window while you raid, or grow it to read." },
   version = { "Version", "Type /bf to open or close this window. Esc closes it." },
@@ -834,6 +838,10 @@ end
 -- the toggle's call).
 local function minimapShown() return ns.UI.button ~= nil and ns.UI.button:IsShown() end
 
+-- The rows only officers see: practice mode and the two Take all toggles.
+local OFFICER_ROWS = { "practice", "takeAuto", "takeOpen" }
+local OFFICER_ROWS_SET = { practice = true, takeAuto = true, takeOpen = true }
+
 local function newRow(card, key, control)
   local row = { key = key, control = control }
   row.line = Kit.Line(card, "line-faint", INNER, 1)
@@ -849,6 +857,8 @@ local function buildAddon(body)
   local card = newCard(body, Settings.ADDON)
   card.rows = {}
   newRow(card, "practice", KitControls.Toggle(card, false, function(on) ns.SetPractice(on) end))
+  newRow(card, "takeAuto", KitControls.Toggle(card, true, function(on) ns.TakeAll.SetAuto(on) end))
+  newRow(card, "takeOpen", KitControls.Toggle(card, true, function(on) ns.TakeAll.SetOpenAfter(on) end))
   newRow(card, "minimap", KitControls.Toggle(card, true, function(on)
     ns.UI.ShowMinimapButton(on)
     ns.Window.Refresh()
@@ -867,11 +877,13 @@ end
 
 local function fillAddon(card, officer)
   local rows = card.rows
-  local practice = rows.practice
-  for _, piece in ipairs({ practice.line, practice.label, practice.help, practice.control }) do
-    piece:SetShown(officer)
+  for _, key in ipairs(OFFICER_ROWS) do
+    local row = rows[key]
+    for _, piece in ipairs({ row.line, row.label, row.help, row.control }) do piece:SetShown(officer) end
   end
   KitControls.SetToggle(rows.practice.control, ns.Practice())
+  KitControls.SetToggle(rows.takeAuto.control, ns.TakeAll.Auto())
+  KitControls.SetToggle(rows.takeOpen.control, ns.TakeAll.OpenAfter())
   KitControls.SetToggle(rows.minimap.control, minimapShown())
   KitControls.SelectSegment(rows.size.control, ns.Window.WindowSize() .. "%")
   Kit.SetText(rows.version.control, tostring(ns.version))
@@ -881,9 +893,9 @@ end
 local function layAddon(card)
   local y = PAD + TITLE + 4
   local first = true
-  for _, key in ipairs({ "practice", "minimap", "size", "version" }) do
+  for _, key in ipairs({ "practice", "takeAuto", "takeOpen", "minimap", "size", "version" }) do
     local row = card.rows[key]
-    if key ~= "practice" or card.officer then
+    if not OFFICER_ROWS_SET[key] or card.officer then
       row.line:SetShown(not first)
       if not first then put(row.line, card, y) end
       first = false
