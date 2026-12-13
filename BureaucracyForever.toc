@@ -47,6 +47,7 @@ Modules\Loot.lua
 Modules\Settings.lua
 Modules\Group.lua
 Modules\Window.lua
+Modules\Minimap.lua
 Modules\RollPopup.lua
 Modules\Reload.lua
 Modules\MembersLoot.lua
