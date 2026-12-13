@@ -1921,7 +1921,7 @@ function Loot.TakeView()
   if why == "nothing" then return nil end
   local r = ns.TakeAll.Result()
   local failed = r and r.kind == "failed" and r or nil
-  if not (failed or not ns.TakeAll.Auto() or why == "boss fight") then return nil end
+  if not (failed or not ns.TakeAll.Auto() or ns.TakeAll.Skipped()) then return nil end
   local count = ns.TakeAll.Count()
   local view = { count = count, tone = failed and "stop" or nil }
   view.caption = failed and ns.TakeAll.Words(failed).short
@@ -1937,7 +1937,7 @@ function Loot.TakeView()
   return view
 end
 
-local TK_WIDTH, TK_PAD = 230, 10
+local TK_WIDTH, TK_PAD, TK_CAPTION_GAP = 230, 10, 8
 
 local function newTakePanel()
   local panel = CreateFrame("Frame", "BureaucracyForeverTakeAllPanel", UIParent)
@@ -1947,11 +1947,12 @@ local function newTakePanel()
   panel.box = Kit.BorderedBox(panel, Kit.radius.card, "line-strong", "ink-800")
   panel.button = KitControls.Button(panel, "primary", Loot.TAKE_ALL, { ground = "ink-800",
     onClick = function()
-      local _, why = ns.TakeAll.Run()
-      if why then Loot.RefreshTake() end
+      ns.TakeAll.Run()
+      ns.Window.Refresh()
     end })
   panel.button:SetPoint("TOPLEFT", panel, "TOPLEFT", 1 + TK_PAD, -(1 + TK_PAD))
   panel.caption = Kit.Text(panel, "help")
+  panel.caption:SetJustifyH("LEFT")
   panel.line = Kit.Text(panel, "help")
   panel.line:SetWidth(TK_WIDTH - 2 - 2 * TK_PAD)
   panel:Hide()
@@ -1962,9 +1963,13 @@ local function layTake(panel)
   local view = panel.view
   if not Kit.Width(panel.caption) then return false end
   local button = panel.button
+  -- The caption wraps in what the button leaves, so a long reason is read whole.
+  panel.caption:SetWidth(TK_WIDTH - 2 - 2 * TK_PAD - button:GetWidth() - TK_CAPTION_GAP)
+  local tall = math.max(button:GetHeight(), math.ceil(panel.caption:GetStringHeight()))
   panel.caption:ClearAllPoints()
-  panel.caption:SetPoint("LEFT", button, "RIGHT", 8, 0)
-  local y = 1 + TK_PAD + button:GetHeight()
+  panel.caption:SetPoint("TOPLEFT", panel, "TOPLEFT", 1 + TK_PAD + button:GetWidth() + TK_CAPTION_GAP,
+    -(1 + TK_PAD + (tall - math.ceil(panel.caption:GetStringHeight())) / 2))
+  local y = 1 + TK_PAD + tall
   if view.line then
     if not Kit.Width(panel.line) then return false end
     panel.line:ClearAllPoints()
@@ -2013,15 +2018,9 @@ function Loot.RefreshTake()
 end
 
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
-ns.Drops.OnChange(function()
-  ns.Window.Refresh()
-  Loot.RefreshTake()
-end)
+ns.Drops.OnChange(function() ns.Window.Refresh() end)
 for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED",
   "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
   "ENCOUNTER_END" }) do
-  ns.On(event, function()
-    ns.Window.Refresh()
-    Loot.RefreshTake()
-  end)
+  ns.On(event, function() ns.Window.Refresh() end)
 end

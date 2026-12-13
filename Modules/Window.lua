@@ -275,6 +275,8 @@ end
 -- Draws the window for the role and the moment: links, pills, the selected section and its
 -- heading and notes. Does nothing while it is closed; opening it draws it.
 function Window.Refresh()
+  -- Take all's panel hangs on the game's loot window, whether or not this window is open.
+  ns.Loot.RefreshTake()
   if not window or not window:IsShown() then return end
   local officer = ns.Roles.IsOfficerMode()
   local fight, practice = Window.InBossFight(), ns.Practice()
