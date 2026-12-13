@@ -304,7 +304,7 @@ describe("the loot list", function()
       assert.equal("0", ns.Loot.drawn.tabs.segments[1].count:GetText())
     end)
 
-    it("shows Awards and Reserves as empty until their builds", function()
+    it("shows Awards with no awards, and Reserves until its build, as empty", function()
       load()
       hold(1)
       local section = open()
@@ -1884,6 +1884,1239 @@ describe("the loot list", function()
       assert.is_nil(ns.Loot.tradePopup)
       wow.closeTrade(false)
       assert.is_nil(ns.Loot.tradePopup)
+    end)
+  end)
+
+  describe("Awards (#246)", function()
+    local ONLY = "Only the loot master can change awards."
+    before_each(function()
+      load()
+      for id = 1, 8 do
+        wow.state.items[id] = { name = "Item " .. id, link = link(id), icon = id, quality = 4 }
+      end
+    end)
+
+    -- An award recorded in the selected raid, then given its state: "confirmed" (the default),
+    -- "manual", "not-confirmed" or left "announced". Returns its key. Each award is a minute later;
+    -- `char = false` or `boss = false` leaves that out.
+    local function give(fields, state)
+      wow.state.time = wow.state.time + 60
+      local f = { boss = "b_anetheron", item = 1, char = CORWIN, method = "HR", user = "corwinashdown" }
+      for k, v in pairs(fields or {}) do f[k] = v end
+      if f.char == false then f.char, f.user = nil, nil end
+      if f.boss == false then f.boss = nil end
+      local op = assert(ns.Records.Award(f))
+      state = state or "confirmed"
+      if state == "confirmed" then assert(ns.Records.Confirm(op.id))
+      elseif state == "not-confirmed" then assert(ns.Records.NotConfirmed(op.id))
+      elseif state == "manual" then ns.Records.Get(op.id).state = "manual" end
+      return op.id
+    end
+
+    local function awardsTab()
+      local section = open()
+      ns.Loot.SelectTab("awards")
+      wow.advance(1)
+      return section
+    end
+
+    local function press(button)
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+
+    -- The drawn pieces of a kind, in order.
+    local function drawnPieces(kind)
+      local list = {}
+      for _, piece in ipairs(ns.Loot.drawn.awardPool[kind]) do
+        if piece:IsShown() then list[#list + 1] = piece end
+      end
+      return list
+    end
+    local function rowOf(char)
+      for _, row in ipairs(drawnPieces("award")) do
+        if row.winner:IsShown() and row.winner:GetText() == char then return row end
+      end
+    end
+    local function subOf(key)
+      for _, sub in ipairs(drawnPieces("sub")) do
+        if sub.key == key then return sub end
+      end
+    end
+    local function statusOf(row)
+      for key, pill in pairs(row.pieces) do
+        if key:sub(1, 7) == "status-" and pill:IsShown() then return key:sub(8), pill.text:GetText() end
+      end
+    end
+    local function howOf(row)
+      for key, piece in pairs(row.pieces) do
+        if key:sub(1, 4) == "how-" and piece:IsShown() then
+          return key:sub(5), piece.text:GetText()
+        end
+      end
+      if row.howText:IsShown() then return "text", row.howText:GetText() end
+    end
+    local function y(piece) return -piece.points[1].y end
+    local function textColour(text) return { unpack(text.textColor, 1, 3) } end
+    local function colour(name)
+      if name == "epic" then return ns.KitData.QUALITY.epic end
+      return { ns.Kit.Color(name) }
+    end
+    local function buttonsOf(sub)
+      local list = {}
+      for _, b in ipairs(sub.choices) do
+        if b:IsShown() then list[#list + 1] = b end
+      end
+      return list
+    end
+
+    describe("with nothing to list", function()
+      it("explains what will appear, and draws no table", function()
+        local section = awardsTab()
+        assert.is_true(section.empty:IsShown())
+        assert.equal("No awards yet tonight", section.empty.title:GetText())
+        assert.equal("Items you award show here with the time, boss, winner and how they won.",
+          section.empty.sentence:GetText())
+        assert.is_false(ns.Loot.drawn.list:IsShown())
+        assert.is_true(ns.Loot.AwardsView().empty)
+      end)
+
+      it("explains the same with no raid chosen", function()
+        ns.Selection.ChooseRaid(nil)
+        local section = awardsTab()
+        assert.is_true(section.empty:IsShown())
+        assert.is_false(ns.Loot.drawn.list:IsShown())
+      end)
+
+      it("is the Awards sub-tab of the strip, shown whichever tab was shown last", function()
+        local section = awardsTab()
+        assert.equal("awards", ns.Loot.Tab())
+        ns.Loot.SelectTab("drops")
+        ns.Loot.SelectTab("awards")
+        wow.advance(1)
+        assert.is_true(section.empty:IsShown())
+      end)
+    end)
+
+    describe("the list", function()
+      it("says design B's line under the tabs, naming the raid", function()
+        give()
+        awardsTab()
+        local hint = ns.Loot.drawn.hint
+        assert.is_true(hint:IsShown())
+        assert.equal("Every award for Hyjal Summit tonight, sent to the other officers and, through the"
+          .. " helper, to the site.", hint:GetText())
+      end)
+
+      it("groups by boss in the order of the kills, each with its name and count, time order inside",
+        function()
+          local a = give({ boss = "b_kazrogal", item = 8, char = BRANNOC })
+          local b = give({ boss = "b_anetheron", item = 1, char = CORWIN })
+          local c = give({ boss = "b_kazrogal", item = 8, char = MAELIS })
+          awardsTab()
+          local view = ns.Loot.AwardsView()
+          assert.same({ "Kaz'rogal", "Anetheron" }, { view.groups[1].heading, view.groups[2].heading })
+          assert.same({ "2 awards", "1 award" }, { view.groups[1].count, view.groups[2].count })
+          assert.same({ a, c }, { view.groups[1].rows[1].key, view.groups[1].rows[2].key })
+          assert.equal(b, view.groups[2].rows[1].key)
+          local heads = drawnPieces("head")
+          assert.same({ "Kaz'rogal", "Anetheron" }, { heads[1].name:GetText(), heads[2].name:GetText() })
+          assert.same({ "2 awards", "1 award" }, { heads[1].count:GetText(), heads[2].count:GetText() })
+          assert.equal(2, #drawnPieces("cols"))
+          -- Top to bottom: heading, column labels, rows.
+          local order = {}
+          for _, piece in ipairs(ns.Loot.drawn.pool) do order[#order + 1] = piece.entry.kind end
+          assert.same({ "head", "cols", "award", "award", "head", "cols", "award" }, order)
+        end)
+
+      it("labels the columns Time, Item, Winner, How, Roll and Status", function()
+        give()
+        awardsTab()
+        local labels = drawnPieces("cols")[1].labels
+        local words = {}
+        for i, key in ipairs({ "time", "item", "winner", "how", "roll", "status" }) do
+          words[i] = labels[key]:GetText()
+        end
+        assert.same({ "TIME", "ITEM", "WINNER", "HOW", "ROLL", "STATUS" }, words)
+      end)
+
+      it("draws a row's time, item, winner, how and roll", function()
+        wow.state.items[2] = { name = "Rimeheart Pendant", link = link(2, "Rimeheart Pendant"), icon = 5 }
+        local key = give({ item = 2, char = MAELIS, method = "SR", roll = 87 })
+        awardsTab()
+        local row = rowOf(MAELIS)
+        assert.equal(date("%H:%M", ns.Records.Get(key).at), row.time:GetText())
+        assert.equal("Rimeheart Pendant", row.name:GetText())
+        assert.same({ "sr", "SR" }, { howOf(row) })
+        assert.equal("87", row.roll:GetText())
+        assert.same(colour("epic"), textColour(row.name))
+        assert.same(colour("fg"), textColour(row.winner))
+        assert.is_true(row.icon:IsShown())
+        assert.is_false(row.note:IsShown())
+      end)
+
+      it("says how each award was made: HR, SR, Loot council, Disenchant/bank, Open roll", function()
+        give({ char = CORWIN, method = "HR" })
+        give({ char = MAELIS, method = "SR" })
+        give({ char = SEFA, method = "LOOT_COUNCIL" })
+        give({ char = false, method = "DISENCHANT_BANK" })
+        give({ char = TESSALY, method = "OPEN_ROLL", roll = 61 })
+        awardsTab()
+        local got = {}
+        for i, row in ipairs(drawnPieces("award")) do
+          local kind, words = howOf(row)
+          got[i] = { kind, words, row.roll:GetText() }
+        end
+        assert.same({ { "hr", "HR", "–" }, { "sr", "SR", "–" }, { "council", "Loot council", "–" },
+          { "tag", "Disenchant/bank", "–" }, { "text", "Open roll", "61" } }, got)
+        local pills = drawnPieces("award")[1].pieces["how-hr"]
+        assert.equal("hr", pills.tone)
+      end)
+
+      it("lists an award whose boss is on no list under Other", function()
+        give({ boss = false })
+        awardsTab()
+        assert.equal("Other", ns.Loot.AwardsView().groups[1].heading)
+      end)
+
+      it("cuts a long winner or item with …, keeping the whole words for the tooltip", function()
+        wow.state.items[2] = { name = "Greatcloak of the Unbroken Bureaucratic Oath", icon = 1,
+          link = link(2, "Greatcloak of the Unbroken Bureaucratic Oath") }
+        give({ item = 2 })
+        awardsTab()
+        local row = drawnPieces("award")[1]
+        assert.is_true(row.name.cut)
+        assert.equal("Greatcloak of the Unbroken Bureaucratic Oath", row.name.whole)
+      end)
+    end)
+
+    describe("each status", function()
+      it("To trade: a confirmed award whose copy is still owed, with Undo", function()
+        local id = hold(1)
+        wow.click(function() assert(ns.Owed.Award(id, { char = CORWIN, user = "corwinashdown",
+          method = "HR" })) end)
+        awardsTab()
+        local row = rowOf(CORWIN)
+        assert.same({ "trade", "To trade" }, { statusOf(row) })
+        assert.equal("warn", row.pieces["status-trade"].tone)
+        assert.equal("Undo", row.buttons.undo.label:GetText())
+        assert.is_true(row.buttons.undo:IsEnabled())
+        assert.equal("quiet", row.buttons.undo.kind)
+      end)
+
+      it("Handed over: a confirmed award no longer owed, with Undo", function()
+        give()
+        awardsTab()
+        local row = rowOf(CORWIN)
+        assert.same({ "given", "Handed over" }, { statusOf(row) })
+        assert.equal("ok", row.pieces["status-given"].tone)
+        assert.is_true(row.buttons.undo:IsShown())
+      end)
+
+      it("Handed over also for an award made by hand on the site", function()
+        give({}, "manual")
+        awardsTab()
+        assert.same({ "given", "Handed over" }, { statusOf(rowOf(CORWIN)) })
+        assert.is_true(rowOf(CORWIN).buttons.undo:IsShown())
+      end)
+
+      it("Not confirmed: the game didn't confirm it, with its line and choices under the row", function()
+        local key = give({ char = "Ivo Marchbank", method = "OPEN_ROLL", roll = 71 }, "not-confirmed")
+        awardsTab()
+        local row = rowOf("Ivo Marchbank")
+        assert.same({ "notconf", "Not confirmed" }, { statusOf(row) })
+        assert.equal("warn", row.pieces["status-notconf"].tone)
+        assert.is_nil(row.buttons.undo and row.buttons.undo:IsShown() and true or nil)
+        local sub = subOf(key)
+        assert.equal("The game didn't confirm Ivo got it.", sub.text:GetText())
+        local words, enabled = {}, {}
+        for i, b in ipairs(buttonsOf(sub)) do words[i], enabled[i] = b.label:GetText(), b:IsEnabled() end
+        assert.same({ "Try again", "Someone else", "Not handed out" }, words)
+        assert.same({ true, true, true }, enabled)
+        -- The line and buttons sit directly under their row, in the table's item column.
+        assert.is_true(y(sub) > y(row))
+      end)
+
+      it("Needs a winner: an award undone after it left the corpse, with Pick winner", function()
+        local key = give({ char = SEFA })
+        assert(ns.Records.Void(key))
+        awardsTab()
+        local view = ns.Loot.AwardsView()
+        local row = view.groups[1].rows[1]
+        assert.equal("winner", row.status)
+        local shown = drawnPieces("award")[1]
+        assert.same({ "winner", "Needs a winner" }, { statusOf(shown) })
+        assert.is_false(shown.winner:IsShown())
+        assert.equal("Undone after it left the corpse", shown.note.whole)
+        assert.is_nil(howOf(shown))
+        assert.equal("–", shown.roll:GetText())
+        assert.equal("Pick winner", shown.buttons.pick.label:GetText())
+        assert.equal("secondary", shown.buttons.pick.kind)
+        assert.is_true(shown.buttons.pick:IsEnabled())
+        assert.is_false(shown.buttons.undo and shown.buttons.undo:IsShown() or false)
+      end)
+
+      it("Needs a winner also for a confirmed Disenchant/bank award undone", function()
+        local key = give({ char = false, method = "DISENCHANT_BANK" })
+        assert(ns.Records.Void(key))
+        awardsTab()
+        assert.equal("winner", ns.Loot.AwardsView().groups[1].rows[1].status)
+      end)
+
+      it("does not come for an undone award that was never confirmed, or one replaced", function()
+        local nc = give({ char = SEFA }, "not-confirmed")
+        assert(ns.Records.Void(nc))
+        local replaced = give({ char = TESSALY })
+        assert(ns.Records.Void(replaced))
+        ns.Records.Get(replaced).replacedBy = "x"
+        awardsTab()
+        for _, r in ipairs(ns.Loot.AwardsView().groups[1].rows) do
+          assert.equal("undone", r.status)
+          assert.is_nil(r.pick)
+        end
+      end)
+
+      it("an undone award shows greyed, Undone, with when or why in a line under it", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        assert(ns.Records.Void(key, { reason = "Wrong item" }))
+        local other = give({ char = TESSALY }, "not-confirmed")
+        assert(ns.Records.Void(other))
+        awardsTab()
+        local row = rowOf(SEFA)
+        assert.same({ "undone", "Undone" }, { statusOf(row) })
+        assert.equal("neutral", row.pieces["status-undone"].tone)
+        assert.equal("Wrong item", subOf(key).text:GetText())
+        assert.equal("Undone " .. date("%H:%M", ns.Records.Get(other).voidedAt), subOf(other).text:GetText())
+        assert.is_false(row.buttons.undo and row.buttons.undo:IsShown() or false)
+        assert.equal(0, #buttonsOf(subOf(key)))
+      end)
+
+      it("an award announced and not yet confirmed waits, with no action", function()
+        give({}, "announced")
+        awardsTab()
+        local row = rowOf(CORWIN)
+        assert.same({ "waiting", "Waiting for the game" }, { statusOf(row) })
+        assert.equal(0, #row.actions)
+      end)
+
+      it("Needs an answer: a hand-out from the game's loot menu put off, with Answer", function()
+        local O = ns.OutsideHandout
+        wow.click(function()
+          O.Ask({ winner = DORAN, link = link(2), item = 2, quantity = 1, at = time(), raid = "raid00001" })
+        end)
+        wow.click(function() O.frame.later.scripts.OnClick(O.frame.later) end)
+        awardsTab()
+        local view = ns.Loot.AwardsView()
+        local row = view.groups[1].rows[1]
+        assert.equal("answer", row.status)
+        local shown = rowOf(DORAN)
+        assert.same({ "answer", "Needs an answer" }, { statusOf(shown) })
+        assert.is_true(shown.note:IsShown())
+        assert.equal("· loot menu", shown.note:GetText())
+        assert.equal("Answer", shown.buttons.answer.label:GetText())
+        assert.is_true(shown.buttons.answer:IsEnabled())
+        assert.is_nil(howOf(shown))
+        -- Answer asks the hand-out's question again.
+        press(shown.buttons.answer)
+        assert.is_true(O.frame:IsShown())
+      end)
+
+      it("a hand-out made with no raid selected is not listed under this raid", function()
+        local O = ns.OutsideHandout
+        wow.click(function()
+          O.Ask({ winner = DORAN, link = link(2), item = 2, quantity = 1, at = time() })
+        end)
+        wow.click(function() O.frame.later.scripts.OnClick(O.frame.later) end)
+        awardsTab()
+        assert.is_true(ns.Loot.AwardsView().empty)
+      end)
+    end)
+
+    describe("for another officer", function()
+      -- Corwin Ashdown, second in the group, is the loot master.
+      local function otherMaster()
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        assert.is_false(ns.Popup.IsLootMaster())
+      end
+
+      it("greys every action with why, and they do nothing", function()
+        local winner = give({ char = SEFA })
+        assert(ns.Records.Void(winner))
+        local nc = give({ char = TESSALY }, "not-confirmed")
+        give({ char = MAELIS })
+        local O = ns.OutsideHandout
+        wow.click(function()
+          O.Ask({ winner = DORAN, link = link(2), item = 2, quantity = 1, at = time(), raid = "raid00001" })
+        end)
+        wow.click(function() O.frame.later.scripts.OnClick(O.frame.later) end)
+        otherMaster()
+        awardsTab()
+        local greyed = {}
+        for _, row in ipairs(drawnPieces("award")) do
+          for _, b in ipairs(row.actions) do
+            greyed[#greyed + 1] = { b.label:GetText(), b:IsEnabled(), b.reason }
+          end
+        end
+        assert.same({ { "Pick winner", false, ONLY }, { "Undo", false, ONLY }, { "Answer", false, ONLY } },
+          greyed)
+        for _, b in ipairs(buttonsOf(subOf(nc))) do
+          assert.same({ false, ONLY }, { b:IsEnabled(), b.reason })
+        end
+        local before = { #wow.sent, #ns.Raids.Awards("raid00001") }
+        assert.same({ nil, "not ready" }, { ns.Loot.AwardAct(nc, "tryagain") })
+        assert.same({ nil, "not ready" }, { ns.Loot.AwardAct(nc, "undo") })
+        assert.same({ nil, "not ready" }, { ns.Loot.TogglePicker(winner) })
+        assert.same(before, { #wow.sent, #ns.Raids.Awards("raid00001") })
+      end)
+    end)
+
+    describe("Undo", function()
+      it("voids the award and posts the undo line; the row follows", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        press(rowOf(SEFA).buttons.undo)
+        assert.is_true(ns.Records.Get(key).voided)
+        local sent = {}
+        for _, m in ipairs(wow.sent) do sent[#sent + 1] = m.text end
+        assert.equal(1, #sent)
+        assert.is_truthy(sent[1]:find("Item 1", 1, true))
+        assert.equal("winner", ns.Loot.AwardsView().groups[1].rows[1].status)
+      end)
+
+      it("is greyed in a boss fight with the pop-up's reason, and a click does nothing", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        wow.bossFight(true)
+        wow.advance(1)
+        local row = rowOf(SEFA)
+        assert.is_false(row.buttons.undo:IsEnabled())
+        assert.equal(ns.Popup.UndoButton().tooltip, row.buttons.undo.reason)
+        assert.same({ nil, "not ready" }, { ns.Loot.AwardAct(key, "undo") })
+        assert.is_false(ns.Records.Get(key).voided or false)
+      end)
+
+      it("is refused for an award that went meanwhile", function()
+        assert.same({ nil, "changed" }, { ns.Loot.AwardAct("no-such-award", "undo") })
+      end)
+    end)
+
+    describe("a not confirmed award's choices", function()
+      local function notConfirmed(fields)
+        local key = give(fields or { char = SEFA }, "not-confirmed")
+        awardsTab()
+        return key, subOf(key)
+      end
+
+      it("Not handed out voids it and posts its line", function()
+        local key, sub = notConfirmed()
+        press(sub.choices[3])
+        assert.is_true(ns.Records.Get(key).voided)
+        assert.equal(1, #wow.sent)
+      end)
+
+      it("Try again hands the item over again (the loot window must hold it)", function()
+        local key, sub = notConfirmed()
+        press(sub.choices[1])
+        -- Nothing in the loot window now: refused, and said on the row.
+        assert.is_not_nil(ns.Popup.Refusal(key))
+        assert.equal(ns.Popup.Refusal(key), subOf(key).refusal:GetText())
+        assert.is_true(subOf(key).refusal:IsShown())
+        assert.equal("not-confirmed", ns.Records.Get(key).state)
+      end)
+
+      it("Someone else opens a menu of the people it can go to, and Disenchant/bank", function()
+        local key, sub = notConfirmed({ char = SEFA, item = 4, method = "SR" })
+        wow.openLoot({ { id = 4, link = link(4), quality = 4, sourceGuid = "c9",
+          candidates = wow.state.group } })
+        wow.advance(1)
+        press(sub.choices[2])
+        local menu = ns.Loot.giveMenu
+        assert.is_true(menu:IsShown())
+        local words = {}
+        for i, row in ipairs(menu.rows) do words[i] = strip(row.text:GetText()) end
+        assert.is_truthy(words[1]:find("Give", 1, true))
+        assert.is_true(#words >= 2)
+        assert.equal("Disenchant/bank: choose first", words[#words])
+        assert.is_true(menu.rows[#menu.rows].state == "disabled")
+        assert.equal(key, subOf(key).key)
+      end)
+
+      it("giving to a listed person hands it out and replaces the award", function()
+        local key, sub = notConfirmed({ char = SEFA, item = 4, method = "SR" })
+        wow.openLoot({ { id = 4, link = link(4), quality = 4, sourceGuid = "c9",
+          candidates = wow.state.group } })
+        wow.advance(1)
+        press(sub.choices[2])
+        local menu = ns.Loot.giveMenu
+        local pick
+        for i, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == TESSALY then pick = i end
+        end
+        assert.is_not_nil(pick)
+        wow.click(function() menu.rows[pick].scripts.OnClick(menu.rows[pick]) end)
+        wow.advance(1)
+        assert.is_true(ns.Records.Get(key).voided)
+        assert.equal(1, #wow.gives)
+        assert.equal(6, wow.gives[1].candidate) -- Tessaly Quill, sixth in the group
+      end)
+
+      it("greys Someone else and Not handed out in a boss fight, leaving Try again", function()
+        local key = notConfirmed()
+        wow.bossFight(true)
+        wow.advance(1)
+        local sub = subOf(key)
+        local enabled = {}
+        for i, b in ipairs(buttonsOf(sub)) do enabled[i] = b:IsEnabled() end
+        assert.same({ true, false, false }, enabled)
+        assert.equal(ns.Popup.Choices(key).buttons[2].tooltip, buttonsOf(sub)[2].reason)
+        assert.same({ nil, "not ready" }, { ns.Loot.AwardAct(key, "nothandedout") })
+      end)
+
+      it("a Disenchant/bank award names no winner in its line", function()
+        local key = give({ char = false, method = "DISENCHANT_BANK" }, "not-confirmed")
+        awardsTab()
+        assert.equal("The game didn't confirm the hand-out.", subOf(key).text:GetText())
+      end)
+
+      it("a refusal for a player no longer the loot master still shows, the row greyed", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        press(subOf(key).choices[1])
+        wow.state.lootMethod = { "group", 0, 0 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        wow.advance(1)
+        assert.is_true(subOf(key).refusal:IsShown())
+        assert.is_false(subOf(key).choices[1]:IsEnabled())
+      end)
+
+      it("an award settled meanwhile is refused as changed, and the row redraws as settled", function()
+        local key, sub = notConfirmed()
+        assert(ns.Records.Confirm(key))
+        press(sub.choices[3])
+        assert.is_nil(subOf(key))
+        assert.same({ "given", "Handed over" }, { statusOf(rowOf(SEFA)) })
+      end)
+    end)
+
+    describe("Pick winner", function()
+      local key
+      local function undone(fields)
+        key = give(fields or { char = SEFA })
+        assert(ns.Records.Void(key))
+        return key
+      end
+      local function opened()
+        awardsTab()
+        press(drawnPieces("award")[1].buttons.pick)
+        return ns.Loot.drawn.awardPool.pick[1]
+      end
+      local function choose(menu, words)
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == words then
+            wow.click(function() row.scripts.OnClick(row) end)
+            wow.advance(1)
+            return true
+          end
+        end
+      end
+      local function type_(field, text)
+        field:SetText(text)
+        field.scripts.OnTextChanged(field, true)
+        wow.advance(1)
+      end
+
+      it("opens the picker under its row with nothing chosen; a second click closes it", function()
+        undone()
+        local box = opened()
+        assert.is_true(box:IsShown())
+        assert.equal("Choose who has it now", box.choice.text:GetText())
+        assert.is_truthy(box.intro:GetText():find("was undone after " .. SEFA, 1, true))
+        assert.equal("Choose who gets it.", box.preview:GetText())
+        assert.equal("POSTS IN RAID CHAT", box.headline:GetText())
+        assert.is_false(box.post:IsEnabled())
+        assert.equal("Choose who gets it.", box.post.reason)
+        assert.is_true(box.cancel:IsEnabled())
+        assert.equal("Traded by " .. SEFA, box.note:GetText())
+        assert.is_true(y(box) > y(drawnPieces("award")[1]))
+        press(drawnPieces("award")[1].buttons.pick)
+        assert.is_false(box:IsShown())
+      end)
+
+      it("is open under one row at a time", function()
+        undone({ char = SEFA })
+        local other = give({ char = TESSALY, item = 2, method = "HR" })
+        assert(ns.Records.Void(other))
+        awardsTab()
+        local rows = drawnPieces("award")
+        press(rows[1].buttons.pick)
+        press(rows[2].buttons.pick)
+        assert.is_true(ns.Loot.PickerModel().key == other)
+        assert.equal(1, #drawnPieces("pick"))
+      end)
+
+      it("Cancel closes it and changes nothing", function()
+        undone()
+        local box = opened()
+        press(box.cancel)
+        assert.is_false(box:IsShown())
+        assert.equal("winner", ns.Loot.AwardsView().groups[1].rows[1].status)
+      end)
+
+      it("lists reserve holders, Someone else, Disenchant/bank and the previous winner", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        local menu = ns.Loot.pickMenu
+        local words = {}
+        for i, row in ipairs(menu.rows) do words[i] = strip(row.text:GetText()) end
+        assert.same({ "Reserved it", TESSALY, DORAN, "Someone else in the raid", "Disenchant/bank", SEFA },
+          { words[1], words[3], words[4], words[#words - 2], words[#words - 1], words[#words] })
+      end)
+
+      it("a reserve holder: the line is shown and Post correction posts and records it", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        assert.is_true(choose(ns.Loot.pickMenu, TESSALY))
+        assert.equal(TESSALY, box.choice.text:GetText())
+        assert.is_true(box.post:IsEnabled())
+        assert.is_truthy(box.preview:GetText():find(TESSALY, 1, true))
+        press(box.post)
+        assert.is_true(ns.Records.Get(key).voided)
+        assert.is_true(ns.Records.Get(key).replacedBy ~= nil)
+        assert.equal(1, #wow.sent)
+        assert.is_false(box:IsShown())
+        assert.is_nil(ns.Loot.PickerModel())
+        local view = ns.Loot.AwardsView()
+        assert.equal("undone", view.groups[1].rows[1].status)
+        assert.equal("given", view.groups[1].rows[2].status)
+        local corrected = view.groups[1].rows[2]
+        assert.equal("Corrected " .. date("%H:%M", corrected.at), corrected.sub.text)
+      end)
+
+      it("Disenchant/bank: no winner in the line, and it posts", function()
+        undone()
+        local box = opened()
+        press(box.choice)
+        assert.is_true(choose(ns.Loot.pickMenu, "Disenchant/bank"))
+        assert.equal("Disenchant/bank", box.choice.text:GetText())
+        assert.is_true(box.post:IsEnabled())
+        press(box.post)
+        assert.equal("DISENCHANT_BANK", ns.Raids.Awards("raid00001")[2].method)
+      end)
+
+      it("the previous winner after all cancels the undo", function()
+        undone()
+        local box = opened()
+        press(box.choice)
+        assert.is_true(choose(ns.Loot.pickMenu, SEFA))
+        assert.equal(SEFA, box.choice.text:GetText())
+        assert.is_true(box.post:IsEnabled())
+      end)
+
+      it("someone else in the raid: a member and a roll, red until the roll is valid", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        assert.is_false(box.member:IsShown())
+        press(box.choice)
+        assert.is_true(choose(ns.Loot.pickMenu, "Someone else in the raid"))
+        assert.is_true(box.member:IsShown())
+        assert.is_true(box.roll:IsShown())
+        assert.equal("Choose a raid member", box.member.text:GetText())
+        assert.is_false(box.post:IsEnabled())
+        press(box.member)
+        local members = ns.Loot.memberMenu
+        for _, row in ipairs(members.rows) do assert.are_not.equal(SEFA, strip(row.text:GetText())) end
+        assert.is_true(choose(members, BRANNOC))
+        assert.equal(BRANNOC, box.member.text:GetText())
+        assert.equal("Type their roll, 1 to 100.", box.preview:GetText())
+        type_(box.roll, "0")
+        assert.equal("A roll is 1 to 100.", box.roll.error)
+        assert.equal("invalid", box.roll.state)
+        assert.is_false(box.post:IsEnabled())
+        type_(box.roll, "64")
+        assert.is_nil(box.roll.error)
+        assert.is_true(box.post:IsEnabled())
+        assert.equal(3, box.roll.maxLetters)
+        press(box.post)
+        local award = ns.Raids.Awards("raid00001")[2]
+        assert.same({ BRANNOC, "OPEN_ROLL", 64 }, { award.char, award.method, award.roll })
+      end)
+
+      it("keeps the note typed, and posts it with the correction", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        choose(ns.Loot.pickMenu, TESSALY)
+        type_(box.note, "Traded after the wipe")
+        assert.equal("Traded after the wipe", box.note:GetText())
+        assert.equal(1, #drawnPieces("pick"))
+        press(box.post)
+        assert.equal("Traded after the wipe", ns.Raids.Awards("raid00001")[2].note)
+      end)
+
+      it("in a boss fight waits: the choices work, Post correction is greyed with why", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        wow.bossFight(true)
+        wow.advance(1)
+        press(box.choice)
+        choose(ns.Loot.pickMenu, TESSALY)
+        assert.is_true(box.fight:IsShown())
+        assert.is_true(box.locked:IsShown())
+        assert.is_false(box.post:IsEnabled())
+        assert.is_not_nil(box.post.reason)
+      end)
+
+      it("a refused Post correction leaves the picker open, saying why", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        choose(ns.Loot.pickMenu, TESSALY)
+        wow.state.chatLockdown = true -- a boss fight the window hasn't redrawn for
+        local ops, sent = #ns.Records.Ops("raid00001"), #wow.sent
+        press(box.post)
+        assert.is_truthy(ns.log[#ns.log].text:find("refused: fight", 1, true))
+        assert.is_true(box:IsShown())
+        assert.equal(ops, #ns.Records.Ops("raid00001"))
+        assert.equal(sent, #wow.sent)
+        assert.is_nil(ns.Records.Get(key).replacedBy)
+        assert.is_true(box.refusal:IsShown())
+        assert.equal(ns.Popup.Refusal(key) or box.refusal:GetText(), box.refusal:GetText())
+        assert.is_false(box.post:IsEnabled())
+      end)
+
+      it("a correction that can't be posted stands, with the window's note", function()
+        undone({ char = SEFA, item = 4, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        choose(ns.Loot.pickMenu, TESSALY)
+        _G.C_ChatInfo.SendChatMessage = function() error("blocked") end
+        local sent = #wow.sent
+        press(box.post)
+        assert.equal(sent, #wow.sent)
+        local new = ns.Records.Get(ns.Records.Get(key).replacedBy)
+        assert.same({ TESSALY, "confirmed" }, { new.char, new.state })
+        assert.is_false(box:IsShown())
+        local note = ns.Loot.drawn.unposted
+        assert.is_true(note:IsShown())
+        assert.equal("warn", note.tone)
+        assert.equal(TESSALY .. " now has " .. link(4) .. " on the record, but the correction line couldn't"
+          .. " be posted in raid chat. Tell the raid yourself. Type /bf log for why.", note.text:GetText())
+        -- It stays until the next picker opens.
+        wow.fire("GROUP_ROSTER_UPDATE")
+        wow.advance(1)
+        assert.is_true(ns.Loot.drawn.unposted:IsShown())
+        local other = give({ char = SEFA, item = 4, method = "SR" })
+        assert(ns.Records.Void(other))
+        awardsTab()
+        press(drawnPieces("award")[3].buttons.pick)
+        assert.is_false(ns.Loot.drawn.unposted:IsShown())
+      end)
+
+      it("a Disenchant/bank correction that can't be posted says where the item goes now", function()
+        undone()
+        local box = opened()
+        press(box.choice)
+        choose(ns.Loot.pickMenu, "Disenchant/bank")
+        _G.C_ChatInfo.SendChatMessage = function() error("blocked") end
+        press(box.post)
+        assert.equal(link(1) .. " now goes to disenchant/bank on the record, but the correction line"
+          .. " couldn't be posted in raid chat. Tell the raid yourself. Type /bf log for why.",
+          ns.Loot.drawn.unposted.text:GetText())
+      end)
+
+      it("closes when its award no longer needs a winner", function()
+        undone()
+        local box = opened()
+        ns.Records.Get(key).replacedBy = "later"
+        wow.fire("GROUP_ROSTER_UPDATE")
+        wow.advance(1)
+        assert.is_false(box:IsShown())
+        assert.is_nil(ns.Loot.PickerModel())
+      end)
+    end)
+
+    describe("what the old Awards tab did", function()
+      local function lootWindow(item, who)
+        wow.openLoot({ { id = item, link = link(item), quality = 4, sourceGuid = "c9",
+          candidates = who or wow.state.group } })
+        wow.advance(1)
+      end
+      local function undoLine(key, practice)
+        local void
+        for _, op in ipairs(ns.Records.Ops("raid00001")) do
+          if op.type == "void" and op.key == key then void = op end
+        end
+        return assert(ns.OpText.BuildLine("undo", { raid = "SHY001", id = void.id, key = key, link = link(1),
+          winner = ns.Records.Get(key).char, practice = practice }))
+      end
+
+      it("lists an award whose item is on no boss's list in its boss group like any other", function()
+        give({ item = 99, char = SEFA })
+        awardsTab()
+        assert.equal("Anetheron", ns.Loot.AwardsView().groups[1].heading)
+      end)
+
+      it("greys nothing on a standing award and gives a confirmed one no line under it", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        local row = rowOf(SEFA)
+        assert.same(colour("fg-2"), textColour(row.time))
+        assert.is_nil(subOf(key))
+        assert.is_nil(ns.Loot.AwardsView().groups[1].rows[1].sub)
+      end)
+
+      it("greys the text of an undone award", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        assert(ns.Records.Void(key))
+        awardsTab()
+        assert.same(colour("fg-3"), textColour(rowOf(SEFA).time))
+        assert.same(colour("fg-3"), textColour(rowOf(SEFA).winner))
+      end)
+
+      it("Try again hands the item to the same winner again, confirmed once the game says so", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        lootWindow(1)
+        local sent = #wow.sent
+        press(subOf(key).choices[1])
+        assert.same({ { slot = 1, candidate = 5 } }, wow.gives) -- Sefa Oakhollow, fifth in the group
+        assert.equal(sent, #wow.sent)
+        wow.fire("LOOT_SLOT_CLEARED", 1)
+        wow.fire("CHAT_MSG_LOOT", SEFA .. " receives loot: " .. link(1) .. ".")
+        wow.advance(1)
+        assert.equal("confirmed", ns.Records.Get(key).state)
+        assert.same({ "given", "Handed over" }, { statusOf(rowOf(SEFA)) })
+        assert.is_nil(subOf(key))
+      end)
+
+      it("Try again with the loot window closed says so on the row", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        local before = { #wow.gives, #wow.sent, #ns.Raids.Awards("raid00001") }
+        press(subOf(key).choices[1])
+        assert.same(before, { #wow.gives, #wow.sent, #ns.Raids.Awards("raid00001") })
+        assert.equal("The loot window is closed. Open it to hand the item out.", subOf(key).refusal:GetText())
+        assert.is_true(subOf(key).refusal:IsShown())
+        assert.equal("Not confirmed choice tryagain for " .. link(1) .. " refused: window",
+          ns.log[#ns.log].text)
+        for _, b in ipairs(buttonsOf(subOf(key))) do assert.is_true(b:IsEnabled()) end
+      end)
+
+      it("a refusal clears once the loot window closes", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        lootWindow(1, { ME, CORWIN })
+        press(subOf(key).choices[1])
+        assert.equal("The game won't let them receive it now (usually: not nearby when the boss died).",
+          subOf(key).refusal:GetText())
+        wow.closeLoot()
+        wow.advance(1)
+        assert.is_false(subOf(key).refusal:IsShown())
+      end)
+
+      it("while a hand-out still waits for the game, a second choice is refused saying so", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        lootWindow(1)
+        press(subOf(key).choices[1])
+        press(subOf(key).choices[3])
+        assert.equal("A hand-out of it is still waiting for the game.", subOf(key).refusal:GetText())
+        assert.is_false(ns.Records.Get(key).voided or false)
+      end)
+
+      it("Someone else with the item gone from the loot window says so", function()
+        local key = give({ char = SEFA, item = 4, method = "SR" }, "not-confirmed")
+        awardsTab()
+        lootWindow(5)
+        press(subOf(key).choices[2])
+        local menu = ns.Loot.giveMenu
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == TESSALY then
+            wow.click(function() row.scripts.OnClick(row) end)
+          end
+        end
+        wow.advance(1)
+        assert.equal("The item isn't in the loot window now.", subOf(key).refusal:GetText())
+        assert.equal(0, #wow.gives)
+      end)
+
+      it("giving to a listed person posts the one correction line", function()
+        local key = give({ char = SEFA, item = 4, method = "SR" }, "not-confirmed")
+        awardsTab()
+        lootWindow(4)
+        local sent = #wow.sent
+        press(subOf(key).choices[2])
+        local menu = ns.Loot.giveMenu
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == TESSALY then
+            wow.click(function() row.scripts.OnClick(row) end)
+          end
+        end
+        wow.advance(1)
+        wow.fire("LOOT_SLOT_CLEARED", 1)
+        wow.fire("CHAT_MSG_LOOT", TESSALY .. " receives loot: " .. link(4) .. ".")
+        wow.advance(1)
+        assert.is_true(ns.Records.Get(key).voided)
+        assert.equal(sent + 1, #wow.sent)
+        assert.is_truthy(wow.sent[#wow.sent].text:find(TESSALY, 1, true))
+        assert.is_false(ns.Loot.giveMenu:IsShown())
+      end)
+
+      it("the menu's Disenchant/bank line gives to the raid's pick as Disenchant/bank", function()
+        assert(ns.Popup.SetDBPick(DORAN))
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        lootWindow(1)
+        press(subOf(key).choices[2])
+        local menu = ns.Loot.giveMenu
+        local last = menu.rows[#menu.rows]
+        assert.equal("Disenchant/bank", strip(last.text:GetText()))
+        assert.equal(DORAN, strip(last.sub:GetText()))
+        wow.click(function() last.scripts.OnClick(last) end)
+        wow.advance(1)
+        assert.same({ { slot = 1, candidate = 7 } }, wow.gives) -- Doran Fairweather, seventh
+        assert.is_true(ns.Records.Get(key).voided)
+      end)
+
+      it("a not confirmed Disenchant/bank award with no pick refuses Try again, saying so", function()
+        local key = give({ char = false, method = "DISENCHANT_BANK" }, "not-confirmed")
+        awardsTab()
+        lootWindow(1)
+        press(subOf(key).choices[1])
+        assert.equal("No disenchant/bank character is chosen for this raid. Choose one with D/B first.",
+          subOf(key).refusal:GetText())
+      end)
+
+      it("closes the menu once its row is settled or gone", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        awardsTab()
+        press(subOf(key).choices[2])
+        assert.is_true(ns.Loot.giveMenu:IsShown())
+        assert(ns.Records.Confirm(key))
+        wow.fire("GROUP_ROSTER_UPDATE")
+        wow.advance(1)
+        assert.is_false(ns.Loot.giveMenu:IsShown())
+      end)
+
+      it("a not confirmed practice award has the same choices in the practice group", function()
+        wow.slash("/bf practice")
+        local key = give({ char = SEFA, practice = true }, "not-confirmed")
+        awardsTab()
+        assert.is_nil(subOf(key))
+        press(drawnPieces("head")[1])
+        press(subOf(key).choices[3])
+        assert.is_true(ns.Records.Get(key).voided)
+      end)
+
+      it("is back in the loot master's hands once the player is the loot master again", function()
+        local key = give({ char = SEFA }, "not-confirmed")
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        awardsTab()
+        assert.is_false(subOf(key).choices[1]:IsEnabled())
+        wow.state.lootMethod = { "master", 0, 0 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        wow.advance(1)
+        assert.is_true(subOf(key).choices[1]:IsEnabled())
+        assert.is_nil(subOf(key).choices[1].reason)
+      end)
+
+      it("Undo posts the undo line OpText builds, and the row shows Undone", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        press(rowOf(SEFA).buttons.undo)
+        assert.same({ text = undoLine(key), channel = "RAID" }, wow.sent[#wow.sent])
+        assert.equal("winner", ns.Loot.AwardsView().groups[1].rows[1].status)
+      end)
+
+      it("Undo keeps the void when the line can't be posted, and tells the officer", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        _G.C_ChatInfo.SendChatMessage = function() error("blocked") end
+        local printed = #wow.printed
+        press(rowOf(SEFA).buttons.undo)
+        assert.is_true(ns.Records.Get(key).voided)
+        assert.is_truthy(table.concat(wow.printed, "\n", printed + 1):find("raid chat", 1, true))
+      end)
+
+      it("Undo of a practice award puts [Practice] before its line", function()
+        wow.slash("/bf practice")
+        local key = give({ char = SEFA, practice = true })
+        awardsTab()
+        press(drawnPieces("head")[1])
+        press(rowOf(SEFA).buttons.undo)
+        assert.equal(undoLine(key, true), wow.sent[#wow.sent].text)
+        assert.is_truthy(wow.sent[#wow.sent].text:find("[Practice]", 1, true))
+      end)
+
+      it("Undo in a boss fight the window hasn't redrawn for changes nothing", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        wow.state.chatLockdown = true
+        local sent = #wow.sent
+        press(rowOf(SEFA).buttons.undo)
+        assert.equal(sent, #wow.sent)
+        assert.is_false(ns.Records.Get(key).voided or false)
+        assert.equal(ns.Popup.UndoButton().tooltip, rowOf(SEFA).buttons.undo.reason)
+      end)
+
+      it("Undo refuses a player who stopped being the loot master before the window redrew", function()
+        local key = give({ char = SEFA })
+        awardsTab()
+        wow.state.lootMethod = { "group", 0, 0 }
+        local sent = #wow.sent
+        press(rowOf(SEFA).buttons.undo)
+        assert.equal(sent, #wow.sent)
+        assert.is_false(ns.Records.Get(key).voided or false)
+      end)
+
+      it("Undo of a To trade award frees the copy through the ledger and posts one line", function()
+        local id = hold(1)
+        local op
+        wow.click(function()
+          op = assert(ns.Owed.Award(id, { char = CORWIN, user = "corwinashdown", method = "HR" }))
+        end)
+        awardsTab()
+        local sent = #wow.sent
+        press(rowOf(CORWIN).buttons.undo)
+        assert.is_true(ns.Records.Get(op.id).voided)
+        assert.equal("held", ns.Drops.Get(id).state)
+        assert.equal(sent + 1, #wow.sent)
+      end)
+
+      it("Undo is not offered on a voided or not confirmed award", function()
+        local a = give({ char = SEFA }, "not-confirmed")
+        assert(ns.Records.Void(a))
+        give({ char = TESSALY }, "not-confirmed")
+        awardsTab()
+        for _, row in ipairs(drawnPieces("award")) do assert.equal(0, #row.actions) end
+      end)
+
+      it("an award voided by another officer or the site shows its reason, and needs a winner", function()
+        local key = give({ char = SEFA })
+        assert(ns.Records.Void(key, { reason = "Wrong item" }))
+        awardsTab()
+        assert.equal("winner", ns.Loot.AwardsView().groups[1].rows[1].status)
+        assert.equal("Wrong item", subOf(key).text:GetText())
+      end)
+
+      it("a Test drop's undone award needs a winner in the practice group", function()
+        wow.slash("/bf practice")
+        local key = give({ char = SEFA, practice = true })
+        assert(ns.Records.Void(key))
+        awardsTab()
+        local group = ns.Loot.AwardsView().groups[1]
+        assert.same({ true, "winner" }, { group.practice, group.rows[1].status })
+      end)
+
+      it("a hand-out put off in practice mode is an Answer row in the practice group, any raid", function()
+        wow.slash("/bf practice")
+        local O = ns.OutsideHandout
+        wow.click(function()
+          O.Ask({ winner = DORAN, link = link(2), item = 2, quantity = 1, at = time(), boss = "testdrop",
+            practice = true, kind = "SR", user = "practice-doran fairweather" })
+        end)
+        wow.click(function() O.frame.later.scripts.OnClick(O.frame.later) end)
+        awardsTab()
+        local view = ns.Loot.AwardsView()
+        assert.same({ true, "answer" }, { view.groups[1].practice, view.groups[1].rows[1].status })
+        press(drawnPieces("head")[1])
+        local row = rowOf(DORAN)
+        assert.is_true(row.buttons.answer:IsEnabled())
+        ns.Selection.ChooseRaid(nil)
+        assert.equal("answer", ns.Loot.AwardsView().groups[1].rows[1].status)
+      end)
+
+      it("never lists a real award made with no raid", function()
+        give({ char = SEFA, noRaid = true })
+        awardsTab()
+        assert.is_true(ns.Loot.AwardsView().empty)
+      end)
+
+      it("lists a put-off hand-out as soon as it is put off, with the window open", function()
+        give({ char = SEFA })
+        awardsTab()
+        local O = ns.OutsideHandout
+        wow.click(function()
+          O.Ask({ winner = DORAN, link = link(2), item = 2, quantity = 1, at = time(), raid = "raid00001" })
+        end)
+        wow.click(function() O.frame.later.scripts.OnClick(O.frame.later) end)
+        wow.advance(1)
+        assert.is_not_nil(rowOf(DORAN))
+      end)
+    end)
+
+    describe("Pick winner's choices", function()
+      local key
+      local function undone(fields)
+        key = give(fields or { char = SEFA, item = 4, method = "SR" })
+        assert(ns.Records.Void(key))
+      end
+      local function opened()
+        awardsTab()
+        press(drawnPieces("award")[1].buttons.pick)
+        return ns.Loot.drawn.awardPool.pick[1]
+      end
+      local function items(menu)
+        local list = {}
+        for i, row in ipairs(menu.rows) do list[i] = { strip(row.text:GetText()), row.state } end
+        return list
+      end
+
+      it("greys a holder who isn't in the raid, with why", function()
+        ns.Raids.Get("raid00001").reserves[4][#ns.Raids.Get("raid00001").reserves[4] + 1] =
+          holder("Cy Dune", "SR")
+        undone()
+        local box = opened()
+        press(box.choice)
+        local got = {}
+        for _, i in ipairs(items(ns.Loot.pickMenu)) do got[i[1]] = i[2] end
+        assert.equal("disabled", got["Cy Dune"])
+        assert.equal("normal", got[TESSALY])
+      end)
+
+      it("says so when nobody else reserved it, and the other choices work", function()
+        undone({ char = SEFA, item = 6 })
+        local box = opened()
+        press(box.choice)
+        assert.equal("Nobody else reserved it", items(ns.Loot.pickMenu)[1][1])
+        local menu = ns.Loot.pickMenu
+        local db
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == "Disenchant/bank" then db = row end
+        end
+        wow.click(function() db.scripts.OnClick(db) end)
+        wow.advance(1)
+        assert.is_true(box.post:IsEnabled())
+      end)
+
+      it("a hard reserve holder reads as one in the line", function()
+        undone({ char = SEFA, item = 2, method = "SR" })
+        local box = opened()
+        press(box.choice)
+        local menu = ns.Loot.pickMenu
+        assert.equal("Hard reserve", strip(menu.rows[2].sub:GetText()))
+        wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+        wow.advance(1)
+        assert.is_truthy(box.preview:GetText():find(MAELIS, 1, true))
+      end)
+
+      it("the previous winner after all: the note box is empty", function()
+        undone()
+        local box = opened()
+        press(box.choice)
+        local menu = ns.Loot.pickMenu
+        local last = menu.rows[#menu.rows]
+        wow.click(function() last.scripts.OnClick(last) end)
+        wow.advance(1)
+        assert.equal("", box.note:GetText())
+      end)
+
+      it("the Disenchant/bank award undone has no previous winner to choose", function()
+        undone({ char = false, method = "DISENCHANT_BANK" })
+        local box = opened()
+        press(box.choice)
+        for _, i in ipairs(items(ns.Loot.pickMenu)) do assert.are_not.equal(SEFA, i[1]) end
+        assert.is_truthy(box.intro:GetText():find("went to disenchant/bank", 1, true))
+      end)
+
+      it("in practice mode the line carries [Practice] and posts as usual", function()
+        wow.slash("/bf practice")
+        undone({ char = SEFA, item = 4, method = "SR", practice = true })
+        awardsTab()
+        press(drawnPieces("head")[1])
+        press(drawnPieces("award")[1].buttons.pick)
+        local box = ns.Loot.drawn.awardPool.pick[1]
+        press(box.choice)
+        local menu = ns.Loot.pickMenu
+        wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+        wow.advance(1)
+        assert.is_truthy(box.preview:GetText():find("[Practice]", 1, true))
+        press(box.post)
+        assert.is_truthy(wow.sent[#wow.sent].text:find("[Practice]", 1, true))
+      end)
+
+      it("a crowded list of members scrolls inside the menu", function()
+        undone()
+        local box = opened()
+        press(box.choice)
+        local menu = ns.Loot.pickMenu
+        local someone
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == "Someone else in the raid" then someone = row end
+        end
+        wow.click(function() someone.scripts.OnClick(someone) end)
+        wow.advance(1)
+        press(box.member)
+        assert.is_true(ns.Loot.memberMenu:IsShown())
+      end)
+
+      it("lays the picker under its row and the rows below it further down", function()
+        undone()
+        give({ char = TESSALY, item = 2 })
+        local box = opened()
+        local first, second = drawnPieces("award")[1], drawnPieces("award")[2]
+        assert.is_true(y(box) >= y(first) + 32)
+        assert.is_true(y(second) >= y(box) + box:GetHeight())
+        local withPicker = y(second)
+        press(first.buttons.pick)
+        assert.is_true(y(second) < withPicker)
+      end)
+    end)
+
+    describe("the practice group", function()
+      before_each(function() wow.slash("/bf practice") end)
+
+      it("sits at the foot, closed until opened, with its own heading", function()
+        give({ char = SEFA })
+        give({ char = TESSALY, practice = true })
+        awardsTab()
+        local view = ns.Loot.AwardsView()
+        assert.equal(2, #view.groups)
+        local last = view.groups[2]
+        assert.same({ "Practice awards", true, "1 award · never sent to the guild site" },
+          { last.heading, last.practice, last.count })
+        local heads = drawnPieces("head")
+        assert.equal("Practice awards", heads[2].name:GetText())
+        assert.is_nil(rowOf(TESSALY))
+        press(heads[2])
+        assert.is_not_nil(rowOf(TESSALY))
+        press(drawnPieces("head")[2])
+        assert.is_nil(rowOf(TESSALY))
+      end)
+
+      it("alone still draws the list", function()
+        give({ char = TESSALY, practice = true })
+        awardsTab()
+        assert.is_true(ns.Loot.drawn.list:IsShown())
+        assert.equal(1, #drawnPieces("head"))
+      end)
+
+      it("lists a Test drop's award (made with no raid) whichever raid is selected, hidden with practice off",
+        function()
+          give({ char = TESSALY, practice = true, noRaid = true })
+          awardsTab()
+          assert.equal("Practice awards", ns.Loot.AwardsView().groups[1].heading)
+          assert.is_true(ns.Loot.drawn.list:IsShown())
+          wow.slash("/bf practice")
+          awardsTab()
+          assert.is_true(ns.Loot.AwardsView().empty)
+        end)
+
+      it("undoes a Test drop's award, though the player isn't the loot master", function()
+        local key = give({ char = TESSALY, practice = true, noRaid = true })
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        assert.is_false(ns.Popup.IsLootMaster())
+        awardsTab()
+        local row = ns.Loot.AwardsView().groups[1].rows[1]
+        assert.is_nil(row.undo.reason)
+        assert.is_true(ns.Loot.AwardAct(key, "undo") ~= nil)
+        assert.is_true(ns.Records.Get(key).voided)
+      end)
     end)
   end)
 
