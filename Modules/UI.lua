@@ -1236,7 +1236,15 @@ end
 function UI.RaidLine() return ns.Sync.RaidLine() end
 
 -- The tooltip's lines: { text, kind } with kind "title", "text", "warning" or "hint".
-function UI.TooltipLines() return ns.Sync.TooltipLines() end
+function UI.TooltipLines()
+  local lines = ns.Sync.TooltipLines()
+  -- What waits for the player's answer, when the roll pop-up isn't showing it (#232).
+  local waiting = ns.RollPopup and ns.RollPopup.Unseen() or 0
+  if waiting > 0 then
+    table.insert(lines, 3, { waiting .. " waiting for your answer.", "warning" })
+  end
+  return lines
+end
 
 local COLORS = {
   title = { 1, 1, 1 }, text = { 1, 1, 1 }, warning = { 1, 0.6, 0.1 }, hint = { 0.7, 0.7, 0.7 },
@@ -1254,7 +1262,7 @@ end
 -- The badge shows the not-confirmed count, and is hidden at zero.
 function UI.RefreshBadge()
   if not button then return end
-  local count = #ns.Tracking.Pending()
+  local count = #ns.Tracking.Pending() + (ns.RollPopup and ns.RollPopup.Unseen() or 0)
   badge.text:SetText(count)
   if count > 0 then badge:Show() else badge:Hide() end
 end

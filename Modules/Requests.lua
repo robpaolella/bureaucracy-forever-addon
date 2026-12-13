@@ -1,0 +1,223 @@
+-- Requests: what waits for this player's answer (#232), as design C shows it (design/214-members-council:
+-- the roll-popup, rolled, open-roll, several and popup-closed states). A request is data the screens read:
+-- the members' pop-up (RollPopup), the minimap count and, in later parts, the Loot section's For you card,
+-- its rows and the "You won" pop-up. Each request kind names its requests and what each button does
+-- (Requests.RegisterKind); Roll / Pass is the first kind, and the loot council's Want it / Pass (#233) adds
+-- its own. A request is { kind, key, item (the item id), eyebrow, pill = { tone, word, dot }, tag (a plain
+-- label), text, hint (a line under the text), stackHint (the same line, when stacked with others),
+-- buttons = { { id, words, primary } }, answer (nil while it waits for the player; the word of the pill
+-- it shows once answered) }. It draws nothing and sends nothing but through the kind's buttons.
+-- Only what the game-named loot master sent asks (Session.View's sessions of their own, not ended).
+-- Assumed, not seen in WoW Forever: RandomRoll(1, 100) from a click rolls for the player, as part one's
+-- run showed from a click (#206); a hand-typed /roll counts the same.
+local _, ns = ...
+
+local Requests = {}
+ns.Requests = Requests
+
+local kinds, order = {}, {}
+local hooks = {}
+
+-- Requests.RegisterKind(name, { collect = function() -> list of requests, press = function(request,
+-- button) -> true, or nil and why }). Kinds are listed in the order they were registered.
+function Requests.RegisterKind(name, def)
+  if not kinds[name] then order[#order + 1] = name end
+  kinds[name] = def
+end
+
+-- Requests.OnChange(fn): fn runs after anything that may change what waits: a session message, a roll
+-- read, a button pressed.
+function Requests.OnChange(fn) hooks[#hooks + 1] = fn end
+function Requests.Changed()
+  for _, fn in ipairs(hooks) do fn() end
+end
+
+-- Every request now open for the player, waiting or answered, kind by kind.
+function Requests.List()
+  local list = {}
+  for _, name in ipairs(order) do
+    for _, request in ipairs(kinds[name].collect()) do
+      request.kind = name
+      list[#list + 1] = request
+    end
+  end
+  return list
+end
+
+-- The ones still waiting for the player's answer.
+function Requests.Waiting()
+  local list = {}
+  for _, request in ipairs(Requests.List()) do
+    if not request.answer then list[#list + 1] = request end
+  end
+  return list
+end
+
+function Requests.Find(key)
+  for _, request in ipairs(Requests.List()) do
+    if request.key == key then return request end
+  end
+end
+
+-- Presses a request's button: returns true, or nil and why ("gone" when the request has closed, "no
+-- button", or the kind's own reason).
+function Requests.Press(key, id)
+  local request = Requests.Find(key)
+  if not request then return nil, "gone" end
+  local found
+  for _, button in ipairs(request.buttons) do
+    if button.id == id then found = button end
+  end
+  if not found then return nil, "no button" end
+  local ok, why = kinds[request.kind].press(request, id)
+  Requests.Changed()
+  return ok, why
+end
+
+-- Roll / Pass ------------------------------------------------------------------------------------------
+
+local MODES = { HR = "hard reserved", SR = "soft reserved" }
+local MORE_FROM = 4 -- past this many others, two are named and the rest counted
+
+local function plain(name) return (tostring(name):gsub("|", "||")) end
+local function coloured(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
+local function strong(words) return "|cff" .. ns.Kit.color.fg.hex:sub(2) .. words .. "|r" end
+
+-- "You, A and B": the player first, then the others named in the call.
+local function who(call)
+  local names = { "You" }
+  local others = {}
+  for _, name in ipairs(call.names) do
+    if not ns.IsPlayer(name) then others[#others + 1] = name end
+  end
+  if #others >= MORE_FROM then
+    names[2], names[3] = coloured(others[1]), coloured(others[2])
+    names[4] = (#others - 2) .. " more"
+  else
+    for _, name in ipairs(others) do names[#names + 1] = coloured(name) end
+  end
+  if #names == 1 then return names[1] end
+  return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
+end
+
+-- What the player's own rolls and the highest of the others' show, per request key (a re-roll is a new
+-- call, so a new key): { mine, best }. Kept for this session.
+local rolls = {}
+local clicked = {} -- by key: Roll was pressed and the game's roll line hasn't come yet
+
+local function keyOf(owner, sid, copy, call) return table.concat({ owner, sid, copy, call }, ";") end
+
+-- One copy's open call as a request, or nil when the player isn't in it or it isn't a roll call.
+local function rollRequest(session, held)
+  local call = held.call
+  if not (call and held.canPass and (call.mode == "HR" or call.mode == "SR" or call.mode == "OPEN")) then
+    return nil
+  end
+  local key = keyOf(session.owner, session.sid, held.copy, call.rev)
+  local request = { key = key, item = held.listing.item, session = session.sid, copy = held.copy,
+    call = call, eyebrow = call.mode == "OPEN" and "Open roll" or "Roll-off",
+    hint = "Or type /roll.", stackHint = "Or type /roll for the roll-off.",
+    buttons = { { id = "pass", words = "Pass" }, { id = "roll", words = "Roll", primary = true } } }
+  if call.mode ~= "OPEN" then
+    request.pill = { tone = call.mode == "HR" and "hr" or "sr", word = "Your " .. call.mode }
+  end
+  local seen = rolls[key]
+  if held.passed then
+    request.answer, request.buttons, request.hint, request.stackHint = "Passed", {}, nil, nil
+    request.pill = { tone = "neutral", word = "Passed", dot = true }
+    request.text = "You passed."
+  elseif seen and seen.mine then
+    request.answer, request.buttons, request.hint, request.stackHint = "Rolled", {}, nil, nil
+    request.pill = { tone = "neutral", word = "Rolled", dot = true }
+    local words = "You rolled " .. strong(seen.mine)
+    if call.mode == "OPEN" then
+      request.text = words .. ". Good luck!"
+    elseif seen.mine >= (seen.best or 0) then
+      request.text = words .. ", the highest so far."
+    else
+      request.text = words .. "."
+    end
+  elseif call.mode == "OPEN" then
+    request.text = "Nobody reserved it. Anyone can roll."
+  elseif call.round > 1 then
+    request.text = who(call) .. " tied. Roll again!"
+  else
+    request.text = who(call) .. " " .. MODES[call.mode] .. " it. Roll for it!"
+  end
+  return request
+end
+
+local function collectRolls()
+  local list = {}
+  local master = ns.Roles.LootMaster()
+  if not master then return list end
+  for _, session in ipairs(ns.Session.View()) do
+    if session.owner == master and not session.ended then
+      for _, held in ipairs(session.copies) do
+        list[#list + 1] = rollRequest(session, held)
+      end
+    end
+  end
+  -- Oldest call first, so a hand-typed /roll counts for the newest and the list reads in order.
+  table.sort(list, function(a, b)
+    if a.call.rev ~= b.call.rev then return a.call.rev < b.call.rev end
+    return a.key < b.key
+  end)
+  return list
+end
+
+local function pressRoll(request, id)
+  if id == "pass" then
+    local ok, why = ns.Session.Pass(request.session, request.copy)
+    if not ok then return nil, why end
+    return true
+  end
+  if clicked[request.key] then return nil, "already rolled" end
+  clicked[request.key] = true
+  RandomRoll(1, 100)
+  return true
+end
+
+Requests.RegisterKind("roll", { collect = collectRolls, press = pressRoll })
+
+-- A roll line from the game (a click's or a typed /roll, the player's or another's): counted on the open
+-- roll calls it belongs to. The player's own goes to the request whose Roll was pressed, else the newest
+-- one waiting. A line the game hid is ignored (the pop-up isn't shown in a fight).
+ns.On("CHAT_MSG_SYSTEM", function(text)
+  if issecretvalue and issecretvalue(text) then return end
+  if type(text) ~= "string" then return end
+  local name, roll, low, high = text:match("^(.-) rolls (%d+) %((%d+)%-(%d+)%)$")
+  if not name or tonumber(low) ~= 1 or tonumber(high) ~= 100 then return end
+  roll = tonumber(roll)
+  local open = collectRolls()
+  if ns.IsPlayer(name) then
+    local target
+    for _, request in ipairs(open) do
+      if clicked[request.key] and not request.answer then target = request end
+    end
+    for _, request in ipairs(open) do
+      if not target and not request.answer then target = request end
+    end
+    if target then
+      clicked[target.key] = nil
+      rolls[target.key] = rolls[target.key] or {}
+      rolls[target.key].mine = roll
+    end
+  else
+    for _, request in ipairs(open) do
+      local named = request.call.mode == "OPEN"
+      for _, each in ipairs(request.call.names) do
+        if ns.Rules.Bare(each) == ns.Rules.Bare(name) then named = true end
+      end
+      if named then
+        rolls[request.key] = rolls[request.key] or {}
+        local seen = rolls[request.key]
+        seen.best = math.max(seen.best or 0, roll)
+      end
+    end
+  end
+  Requests.Changed()
+end)
+
+-- What the loot session holds changed: a call, a result, a Pass, a new loot master.
+ns.Session.OnChange(Requests.Changed)
