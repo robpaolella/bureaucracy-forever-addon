@@ -1,0 +1,807 @@
+-- Loot: the Loot section's sub-tabs and its Drops list (#229), as design B draws them
+-- (design/213-loot, revision 1: the drops, unresolved, eligibility-unknown, boss-fight, no-snapshot,
+-- officer-view, lm-not-officer, crowded and empty states), built from the toolkit alone. Window
+-- builds it into its Loot section (Loot.Build) and redraws it with the window (Loot.Refresh).
+-- The list is one row per copy waiting for an award, oldest drop first: every copy the loot master
+-- holds (a drop held, being taken, or unresolved and awarded to no one), then, while the game's loot
+-- window is open with master loot on, the corpse's copies that no Take all has failed on (those are
+-- named by Take all's own notes, #297). Each row's answer comes from the same rules as the pop-up's
+-- (Rules.Resolve, a single winner's earlier copies counted as received). Its action buttons are
+-- #245's; this build has only Pick the copy, for a copy the add-on can't tell apart. To trade, Awards
+-- and Reserves show an empty state until their builds (#230, #246, #247).
+-- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
+-- strong text after the fonts have loaded.
+local _, ns = ...
+
+local Kit, KitControls = ns.Kit, ns.KitControls
+
+local Loot = {}
+ns.Loot = Loot
+
+Loot.TABS = { "drops", "trade", "awards", "reserves" }
+Loot.TAB_NAMES = { drops = "Drops", trade = "To trade", awards = "Awards", reserves = "Reserves" }
+
+-- The sub-tabs whose builds are still to come show an empty state.
+Loot.EMPTY = {
+  trade = { "Nothing to trade yet", "Awarded items waiting for a trade show here in a later update." },
+  awards = { "No awards to show yet", "Tonight's awards show here in a later update." },
+  reserves = { "No reserves to show yet", "The raid's reserves show here in a later update." },
+  notOfficer = { "Nothing to show",
+    "%s isn't an officer, so their drops, awards and trades don't reach your add-on." },
+}
+
+-- Design B's notes, in its words.
+Loot.FIGHT = { "Boss fight.", "Awards you make now are announced in raid chat when it ends, and items"
+  .. " you send to the loot council reach it then. Roll-offs wait for the end of the fight." }
+Loot.NO_SNAPSHOT = "No reserves are loaded, so every item is an open roll and awards stay on this"
+  .. " computer: they aren't sent to the other officers or the site. Load the raid's reserves in Settings"
+  .. " to send them."
+-- Until the loot master's drops reach other officers (#310), the officers' note says so (conductor's
+-- decision on #229).
+Loot.VIEWER = "%s is the loot master; only they can award. The drops they hold show only on their"
+  .. " add-on for now."
+Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
+  "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer the loot"
+    .. " master." }
+Loot.UNRESOLVED = "The add-on can't tell the %s copies apart. Pick one."
+Loot.PICK = "Pick the copy"
+Loot.GROUP_PILL, Loot.WHICH_PILL = "Group not fully known", "Which copy?"
+Loot.ELIGIBILITY = "The game only lets you trade this to someone who was there. If the trade is"
+  .. " refused, award it again to someone else."
+
+local CONTENT = Kit.size.window.width - 2 - 2 * Kit.space.padSides
+local ROW, SIDES, TOP, LINE1, LINE_GAP, ICON, ICON_GAP, PILL_GAP = 54, 10, 7, 20, 3, 18, 6, 8
+local ACTIONS = 330 -- room on the right of a row for its actions (#245's buttons)
+local BAR, INSET_LEFT, INSET_SIDES, INSET_TOP, INSET_GAP = 3, 40, 12, 10, 8
+local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP = 12, 8, 14, 14, 6
+local ITEM_FONT, ITEM_SIZE = "Archivo-Medium", 16
+local MAX_CANDIDATES, MORE_AFTER = 40, 3
+local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
+
+local plain = ns.Sync.Plain
+
+local tab = "drops" -- the sub-tab shown, this session
+local open = {}     -- row key -> its inset is open
+
+-- Text ---------------------------------------------------------------------------------------
+
+local function hex(name) return "|cff" .. Kit.color[name].hex:sub(2) end
+local function rgbHex(rgb)
+  return string.format("|cff%02x%02x%02x", rgb[1] * 255 + 0.5, rgb[2] * 255 + 0.5, rgb[3] * 255 + 0.5)
+end
+
+-- The letters of a text (UTF-8), so a cut never splits one.
+local function letters(words)
+  local list = {}
+  for letter in words:gmatch("[%z\1-\127\194-\244][\128-\191]*") do list[#list + 1] = letter end
+  return list
+end
+
+-- A text's words from parts ({ words, colour code or nil }), keeping only the first keep letters.
+local function render(parts, keep)
+  local out, used = {}, 0
+  for _, part in ipairs(parts) do
+    local words = part[1]
+    if keep then
+      local list = letters(words)
+      if used + #list > keep then
+        words = table.concat(list, "", 1, math.max(keep - used, 0)):gsub("%s+$", "")
+      end
+      used = used + #list
+    end
+    if words ~= "" then out[#out + 1] = part[2] and (part[2] .. plain(words) .. "|r") or plain(words) end
+    if keep and used >= keep then break end
+  end
+  return table.concat(out)
+end
+
+local function wholeOf(parts)
+  local out = {}
+  for i, part in ipairs(parts) do out[i] = part[1] end
+  return table.concat(out)
+end
+
+-- Sets a one-line text from parts, cut with … to fit width; called once the fonts have loaded.
+-- Returns false when the text can't be measured yet.
+local function fit(text, parts, width)
+  text:SetWordWrap(false)
+  text:SetText(render(parts))
+  text.whole, text.cut = wholeOf(parts), false
+  local whole = Kit.Width(text)
+  if not whole then return false end
+  if whole <= width then return end
+  local keep = #letters(text.whole)
+  repeat
+    keep = keep - 1
+    text:SetText(render(parts, keep) .. "…")
+  until keep <= 0 or text:GetStringWidth() <= width
+  text.cut = true
+end
+
+-- A name in its class colour from the roster, as the heading draws it.
+local function who(name) return { name, ns.Window.ClassColour(name) } end
+
+-- "A", "A and B", "A, B and C"; past three for a soft reserve roll-off, "A and B and 5 more".
+local function nameParts(names, cap)
+  local parts = {}
+  local shown = names
+  if cap and #names > MORE_AFTER then shown = { names[1], names[2] } end
+  for i, name in ipairs(shown) do
+    if i > 1 then parts[#parts + 1] = { i == #shown and " and " or ", " } end
+    parts[#parts + 1] = who(name)
+  end
+  if #shown < #names then parts[#parts + 1] = { " and " .. (#names - #shown) .. " more" } end
+  return parts
+end
+
+-- The answer -------------------------------------------------------------------------------------
+
+-- A copy's answer as parts: what the rules say, with the winners in their class colours.
+function Loot.AnswerParts(row)
+  if row.unresolved then
+    return { { Loot.UNRESOLVED:format(row.unresolved == 2 and "two" or row.unresolved) } }
+  end
+  local parts
+  if row.kind == "hr" or row.kind == "sr" then
+    parts = { { row.kind == "hr" and "Hard reserve: " or "Soft reserve: " }, who(row.names[1]),
+      { ". Award?" } }
+  elseif row.kind == "hrroll" or row.kind == "srroll" then
+    parts = { { row.kind == "hrroll" and "Hard reserve roll-off: " or "Soft reserve roll-off: " } }
+    for _, part in ipairs(nameParts(row.names, row.kind == "srroll")) do parts[#parts + 1] = part end
+    parts[#parts + 1] = { "." }
+  else
+    parts = { { "Nobody reserved it. Open roll?" } }
+  end
+  return parts
+end
+
+-- The answer's words, without colours.
+function Loot.Answer(row) return wholeOf(Loot.AnswerParts(row)) end
+
+-- The rules' answer for one copy, the same as the pop-up's: earlier holds the winners assumed for
+-- the item's earlier copies, counted as received.
+local function resolve(row, ctx, earlier, cands)
+  local awards = {}
+  for _, a in ipairs(ctx.awards) do awards[#awards + 1] = a end
+  for _, a in ipairs(earlier) do awards[#awards + 1] = a end
+  local args = { item = row.item, reserves = ctx.reserves, awards = awards, roster = ctx.roster,
+    candidates = cands }
+  if cands then
+    for _, name in ipairs(cands) do
+      if name == "Unknown" then args.candidates = nil end -- a name not loaded skips nobody
+    end
+  end
+  local resolved = ns.Rules.Resolve(args)
+  local mode, names = resolved.mode, {}
+  for i, h in ipairs(resolved.contenders) do names[i] = h.char end
+  row.names = names
+  if mode == "hr-single" or (mode == "sr" and #names == 1) then
+    row.kind = mode == "sr" and "sr" or "hr"
+    earlier[#earlier + 1] = { item = row.item, user = resolved.contenders[1].user }
+  elseif mode == "hr-multi" then
+    row.kind = "hrroll"
+  elseif mode == "sr" then
+    row.kind = "srroll"
+  else
+    row.kind = "open"
+  end
+end
+
+-- What the rules read for a raid: its reserves and awards, or none.
+local function context(raidId, roster)
+  local snapshot = raidId and ns.Raids.Get(raidId)
+  local ctx = { reserves = {}, awards = {}, roster = roster, snapshot = snapshot }
+  if snapshot then
+    ctx.reserves = snapshot.reserves
+    for _, a in ipairs(snapshot.awards) do ctx.awards[#ctx.awards + 1] = a end
+    for _, a in ipairs(ns.Raids.Awards(raidId)) do ctx.awards[#ctx.awards + 1] = a end
+  end
+  return ctx
+end
+
+-- Which copies are listed --------------------------------------------------------------------------
+
+local function itemOf(link) return link and tonumber(link:match("item:(%d+)")) end
+
+-- The item's name, quality colour and icon, from what the game knows, else from its link.
+local function describe(row, quality)
+  local name, _, known, _, _, _, _, _, _, icon = ns.GetItemInfo(row.item)
+  row.name = name or (row.link and row.link:match("%[(.-)%]")) or ("Item " .. row.item)
+  row.icon = icon
+  local q = QUALITY[known or quality or -1]
+  local linkColour = row.link and row.link:match("^|c(%x%x%x%x%x%x%x%x)")
+  if q then
+    row.colour = rgbHex(ns.KitData.QUALITY[q])
+  elseif linkColour then
+    row.colour = "|c" .. linkColour
+  else
+    row.colour = hex("fg")
+  end
+end
+
+-- The bag copies of an item no held or owed drop claims, by its id.
+local function unclaimed(item)
+  local list = {}
+  for _, c in ipairs(ns.Drops.Copies(item) or {}) do
+    if not (c.guid and ns.Drops.Find(c.guid)) then list[#list + 1] = c end
+  end
+  return list
+end
+
+-- The held copies waiting for an award: held, being taken, or unresolved and awarded to no one
+-- while a copy of its item is in the bags.
+local function held()
+  local list = {}
+  for _, d in ipairs(ns.Drops.List()) do
+    local waiting = d.state == "held" or d.state == "taken"
+      or (d.state == "unresolved" and not d.key and #unclaimed(d.item) > 0)
+    if waiting then list[#list + 1] = d end
+  end
+  return list
+end
+
+local function masterLootOn()
+  if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return false end
+  local method = C_PartyInfo.GetLootMethod()
+  return method == "master" or (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) or false
+end
+
+-- How many copies of each corpse's item the latest Take all failed to take.
+local function failedTakes()
+  local failed = {}
+  local run = ns.TakeAll.Last()
+  for _, it in ipairs(run and run.items or {}) do
+    if it.status == "failed" then
+      local key = tostring(it.corpse) .. ";" .. tostring(it.link)
+      failed[key] = (failed[key] or 0) + 1
+    end
+  end
+  return failed
+end
+
+-- The open loot window's copies to list: at or above the threshold, with master loot on, on a guild
+-- run, none of a give in flight, none a Take all failed to take. { slot, item, link, quality, cands }.
+local function corpse()
+  local list = {}
+  if ns.LootWindow.fake or not masterLootOn() or ns.Selection.IsQuiet() then return list end
+  local giving = {}
+  for _, a in ipairs(ns.Tracking.Pending()) do
+    if a.status == "pending" and not a.windowClosed then giving[a.slot] = true end
+  end
+  local failed, threshold = failedTakes(), ns.LootWindow.Threshold() or 0
+  for slot = 1, ns.LootWindow.NumItems() do
+    local link = ns.LootWindow.SlotLink(slot)
+    local item = itemOf(link)
+    local quality = select(5, ns.LootWindow.SlotInfo(slot))
+    if item and quality and quality >= threshold and not giving[slot] then
+      local key = tostring((ns.LootWindow.SourceInfo(slot))) .. ";" .. link
+      if (failed[key] or 0) > 0 then
+        failed[key] = failed[key] - 1
+      else
+        local cands = {}
+        for i = 1, MAX_CANDIDATES do
+          local name = ns.LootWindow.Candidate(slot, i)
+          if not name then break end
+          cands[#cands + 1] = name
+        end
+        list[#list + 1] = { slot = slot, item = item, link = link, quality = quality,
+          cands = #cands > 0 and cands or nil }
+      end
+    end
+  end
+  return list
+end
+
+-- The boss's name in the drop's raid, or nil.
+local function bossName(drop)
+  local snapshot = drop.raid and ns.Raids.Get(drop.raid)
+  for _, b in ipairs(snapshot and snapshot.bosses or {}) do
+    if b.id == drop.boss then return b.name end
+  end
+end
+
+-- Every copy waiting for an award, oldest drop first, as rows: { key, item, link, name, colour, icon,
+-- kind ("hr", "sr", "hrroll", "srroll" or "open"), names, copy ("Copy 1 of 2"), index (its copy
+-- number), drop (its record's id) or slot (on the corpse), unresolved (how many copies the add-on
+-- can't tell apart), group ({ boss, recorded, size } when the group at its kill isn't fully known) }.
+function Loot.Rows()
+  local roster = ns.Popup.Roster()
+  local contexts, earlier, rows = {}, {}, {}
+  local function ctxOf(raidId)
+    local key = raidId or false
+    contexts[key] = contexts[key] or context(raidId, roster)
+    return contexts[key]
+  end
+  local function add(row, raidId, cands)
+    local ctx = ctxOf(raidId)
+    local ek = tostring(raidId) .. ";" .. row.item
+    earlier[ek] = earlier[ek] or {}
+    resolve(row, ctx, earlier[ek], cands)
+    rows[#rows + 1] = row
+  end
+  for _, d in ipairs(held()) do
+    local row = { key = d.id, drop = d.id, item = d.item, link = d.link }
+    describe(row)
+    if d.state == "unresolved" then row.unresolved = math.max(#unclaimed(d.item), 2) end
+    local group = ns.Drops.Group(d.id)
+    if group and not group.complete then
+      local recorded = 0
+      for _, name in ipairs(group.names) do
+        if name:find(" ", 1, true) then recorded = recorded + 1 end
+      end
+      row.group = { boss = bossName(d), recorded = recorded, size = group.size }
+    end
+    add(row, d.raid)
+  end
+  local raidId = ns.Selection.Status().activeRaid
+  for _, c in ipairs(corpse()) do
+    local row = { key = "slot:" .. c.slot .. ":" .. c.link, slot = c.slot, item = c.item, link = c.link }
+    describe(row, c.quality)
+    add(row, raidId, c.cands)
+  end
+  local total, seen = {}, {}
+  for _, row in ipairs(rows) do total[row.item] = (total[row.item] or 0) + 1 end
+  for _, row in ipairs(rows) do
+    if total[row.item] > 1 then
+      seen[row.item] = (seen[row.item] or 0) + 1
+      row.index = seen[row.item]
+      row.copy = string.format("Copy %d of %d", row.index, total[row.item])
+    end
+  end
+  return rows
+end
+
+-- What Loot shows ------------------------------------------------------------------------------
+
+-- The Loot section's state now: { lists (the loot master's list and sub-tabs show), master (the
+-- loot master's name), lootMaster (the player is), notOfficer (another loot master who isn't an
+-- officer), viewer (another officer's view), noSnapshot (the loot master with no reserves), fight }.
+function Loot.State()
+  local officer = ns.Roles.IsOfficerMode()
+  local master = ns.Sync.LootMaster()
+  local mine = ns.Popup.IsLootMaster() and true or false
+  local state = { master = master, lootMaster = mine, officer = officer, fight = ns.Window.InBossFight() }
+  local notOfficer = ns.Roles.LootMasterNotOfficer()
+  if notOfficer and master and not ns.IsPlayer(master) then state.notOfficer = master end
+  state.viewer = officer and master ~= nil and not mine and not state.notOfficer
+  state.noSnapshot = mine and not officer
+  state.lists = officer or mine
+  return state
+end
+
+-- Drawing ------------------------------------------------------------------------------------
+
+-- Sets a note bar's words and fits its height; called once the fonts have loaded.
+local function fitNote(note, width)
+  if not Kit.Width(note.text) then return false end
+  note.text:SetWidth(width - 2 * NOTE_SIDES)
+  note:SetHeight(math.ceil(note.text:GetStringHeight()) + 2 * NOTE_TOP)
+end
+
+local function noteWords(note, sentence, lead)
+  note.text:SetText(lead and (hex("warn") .. lead .. "|r " .. sentence) or sentence)
+end
+
+-- The item's icon: the game's, in a 1-unit line in its quality colour, radius 2.
+local function newIcon(parent)
+  local frame = CreateFrame("Frame", nil, parent)
+  frame:SetSize(ICON, ICON)
+  frame.box = Kit.BorderedBox(frame, Kit.radius.tag, "ink-700", "ink-700", "ARTWORK")
+  frame.image = frame:CreateTexture(nil, "OVERLAY")
+  frame.image:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+  frame.image:SetSize(ICON - 2, ICON - 2)
+  return frame
+end
+
+local function paintIcon(frame, row)
+  local r, g, b = tonumber(row.colour:sub(5, 6), 16), tonumber(row.colour:sub(7, 8), 16),
+    tonumber(row.colour:sub(9, 10), 16)
+  for _, piece in ipairs(frame.box.line.pieces) do piece:SetVertexColor(r / 255, g / 255, b / 255, 1) end
+  frame.image:SetTexture(row.icon)
+  frame.image:SetShown(row.icon ~= nil)
+end
+
+-- Sets a tag's words; its width is fitted with the row.
+local function tagWords(tag, words) Kit.SetText(tag.text, words) end
+
+local list -- the drawn list: { frame (the scroll list), rows (the pool) }
+
+-- A row frame, made once and reused.
+local function newRow(parent)
+  local row = CreateFrame("Button", nil, parent)
+  row:SetSize(parent:GetWidth(), ROW)
+  row.line = Kit.Line(row, "line-faint", parent:GetWidth(), 1)
+  row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+  row.bar = Kit.Line(row, "warn", BAR, ROW - 1, "ARTWORK")
+  row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+  row.icon = newIcon(row)
+  row.name = Kit.Text(row, "strong")
+  row.hr = Kit.Pill(row, "hr", "HR")
+  row.sr = Kit.Pill(row, "sr", "SR")
+  row.tag = Kit.Tag(row, "Copy 1 of 2")
+  row.group = Kit.StatusPill(row, "warn", Loot.GROUP_PILL)
+  row.which = Kit.StatusPill(row, "warn", Loot.WHICH_PILL)
+  row.answer = Kit.Text(row, "body")
+  row.pick = KitControls.Button(row, "primary", Loot.PICK, { small = true, onClick = function(self)
+    local key = self:GetParent().key
+    open[key] = not open[key] or nil
+    ns.Window.Refresh()
+  end })
+  row:SetScript("OnClick", function(self)
+    if not self.model or not self.model.group then return end
+    open[self.key] = not open[self.key] or nil
+    ns.Window.Refresh()
+  end)
+  -- Hovering a row shows the whole words of a cut name or answer, as the table does.
+  row:SetScript("OnEnter", function(self)
+    local lines, first = {}, nil
+    for _, text in ipairs({ self.name, self.answer }) do
+      if text.cut then
+        lines[#lines + 1] = text.whole
+        first = first or text
+      end
+    end
+    if not first then return end
+    Kit.ShowTooltip(first, lines)
+    Kit.sharedTooltip:ClearAllPoints()
+    Kit.sharedTooltip:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, -Kit.space.group)
+    self.tip = true
+  end)
+  row:SetScript("OnLeave", function(self)
+    if self.tip then Kit.HideTooltip() end
+    self.tip = nil
+  end)
+
+  local inset = CreateFrame("Frame", nil, row)
+  row.inset = inset
+  inset:SetWidth(parent:GetWidth() - INSET_LEFT - SIDES)
+  inset.box = Kit.BorderedBox(inset, Kit.radius.control, "line", "ink-850")
+  inset.title = Kit.Text(inset, "buttonSmall", "fg-2")
+  inset.title:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -INSET_TOP)
+  inset.text = Kit.Text(inset, "help", "fg-2")
+  inset.text:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
+  inset.note = Kit.Text(inset, "help")
+  inset.note:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
+  inset.copies = {}
+  return row
+end
+
+-- Picks the bag copy (its id) for an unresolved drop. Each copy is picked by the loot master, never
+-- by elimination: a copy left over may be one of their own that was in the bags before (#229 review).
+function Loot.Pick(id, guid)
+  if not ns.Drops.Pick(id, guid) then return false end
+  open[id] = nil
+  return true
+end
+
+-- The inset's bag buttons: one per copy the loot master can pick.
+local function copyButton(row, i)
+  local inset = row.inset
+  if not inset.copies[i] then
+    inset.copies[i] = KitControls.Button(inset, "secondary", "Bag 1, slot 1", { small = true,
+      ground = "ink-850", onClick = function(self)
+        local id = row.model and row.model.drop
+        if id and self.guid then Loot.Pick(id, self.guid) end
+        ns.Window.Refresh()
+      end })
+  end
+  return inset.copies[i]
+end
+
+-- What a row's inset says: the group at its kill, or which copy is which.
+local function insetWords(row, model)
+  local inset = row.inset
+  for _, button in ipairs(inset.copies) do button:Hide() end
+  inset.picks = {}
+  if model.unresolved then
+    Kit.SetText(inset.title, "Which " .. plain(model.name) .. " is "
+      .. (model.index and ("copy " .. model.index) or "this copy") .. "?")
+    inset.text:Hide()
+    local n = 0
+    for _, c in ipairs(unclaimed(model.item)) do
+      if c.guid then
+        n = n + 1
+        local button = copyButton(row, n)
+        button.guid = c.guid
+        Kit.SetText(button.label, string.format("Bag %d, slot %d", c.bag + 1, c.slot))
+        button:Show()
+        inset.picks[n] = button
+      end
+    end
+    Kit.SetText(inset.note, "Both are the same item; picking one tells the add-on which copy goes to whom.")
+    inset.note:Show()
+  else
+    local group = model.group
+    Kit.SetText(inset.title, "The group at " .. plain(group.boss or "the kill") .. " isn't fully known.")
+    local recorded
+    if group.size and group.size > group.recorded then
+      local missing = group.size - group.recorded
+      recorded = string.format("The add-on recorded %d of %d players at the kill (%d %s out of range). ",
+        group.recorded, group.size, missing, missing == 1 and "was" or "were")
+    else
+      recorded = string.format("The add-on recorded %d players at the kill; some names couldn't be read. ",
+        group.recorded)
+    end
+    Kit.SetText(inset.text, recorded .. Loot.ELIGIBILITY)
+    inset.text:Show()
+    inset.note:Hide()
+  end
+end
+
+-- Fills a row from its model; its sizes are fitted in layRow.
+local function fillRow(row, model, first)
+  row.model, row.key = model, model.key
+  row.line:SetShown(not first)
+  row.bar:SetShown(model.group ~= nil or model.unresolved ~= nil)
+  paintIcon(row.icon, model)
+  row.hr:SetShown(model.kind == "hr" or model.kind == "hrroll")
+  row.sr:SetShown(model.kind == "sr" or model.kind == "srroll")
+  row.tag:SetShown(model.copy ~= nil)
+  if model.copy then tagWords(row.tag, model.copy) end
+  row.group:SetShown(model.group ~= nil)
+  row.which:SetShown(model.unresolved ~= nil)
+  row.pick:SetShown(model.unresolved ~= nil and model.drop ~= nil)
+  row.inset:SetShown(open[model.key] == true and (model.group ~= nil or model.unresolved ~= nil))
+  if row.inset:IsShown() then insetWords(row, model) end
+  row:Show()
+end
+
+-- Lays a row out once the fonts have loaded; returns its height, or false to try again.
+local function layRow(row, y)
+  local model = row.model
+  local inner = row:GetWidth()
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -y)
+  local mid = -(TOP + LINE1 / 2)
+  row.icon:ClearAllPoints()
+  row.icon:SetPoint("LEFT", row, "TOPLEFT", SIDES, mid)
+  if row.name:SetFont(Kit.FontFile(ITEM_FONT), ITEM_SIZE, "") == false then return false end
+  row.name:SetTextColor(1, 1, 1)
+  local room = inner - 2 * SIDES - ACTIONS
+  -- The pills after the name, each 8 apart, the tag's width fitted to its words.
+  local pills, width = {}, 0
+  if row.tag:IsShown() then
+    local w = Kit.Width(row.tag.text)
+    if not w then return false end
+    row.tag:SetWidth(w + 12)
+  end
+  for _, pill in ipairs({ row.hr, row.sr, row.tag, row.group, row.which }) do
+    if pill:IsShown() then
+      if pill:GetWidth() <= 0 then return false end
+      pills[#pills + 1] = pill
+      width = width + PILL_GAP + pill:GetWidth()
+    end
+  end
+  local nameRoom = room - ICON - ICON_GAP - width
+  if fit(row.name, { { model.name, model.colour } }, nameRoom) == false then return false end
+  local x = SIDES + ICON + ICON_GAP
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row, "TOPLEFT", x, mid)
+  x = x + row.name:GetStringWidth()
+  for _, pill in ipairs(pills) do
+    x = x + PILL_GAP
+    pill:ClearAllPoints()
+    pill:SetPoint("LEFT", row, "TOPLEFT", x, mid)
+    x = x + pill:GetWidth()
+  end
+  row.answer:ClearAllPoints()
+  row.answer:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -(TOP + LINE1 + LINE_GAP))
+  if fit(row.answer, Loot.AnswerParts(model), room) == false then return false end
+  row.pick:ClearAllPoints()
+  row.pick:SetPoint("RIGHT", row, "TOPRIGHT", -SIDES, -(ROW - 1) / 2)
+
+  local height = ROW
+  local inset = row.inset
+  if inset:IsShown() then
+    local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
+    local below = inset.text:IsShown() and inset.text or inset.note
+    if inset.text:IsShown() then
+      if not Kit.Width(inset.text) then return false end
+      inset.text:ClearAllPoints()
+      inset.text:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
+      h = h + math.ceil(inset.text:GetStringHeight())
+    else
+      local bx = INSET_SIDES
+      for _, button in ipairs(inset.picks) do
+        local w = Kit.Width(button.label)
+        if not w then return false end
+        button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", inset, "TOPLEFT", bx, -h)
+        bx = bx + button:GetWidth() + Kit.space.controls
+      end
+      if #inset.picks > 0 then h = h + Kit.size.buttonSmall.height + Kit.space.controls end
+      if not Kit.Width(below) then return false end
+      below:ClearAllPoints()
+      below:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
+      h = h + math.ceil(below:GetStringHeight())
+    end
+    h = h + INSET_TOP
+    inset:SetHeight(h)
+    inset:ClearAllPoints()
+    inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(ROW - 1))
+    height = ROW - 1 + h + SIDES
+  end
+  row:SetHeight(height)
+  row.bar:SetHeight(height - 1)
+  return height
+end
+
+-- The sub-tabs' counts: Drops' alone in this build.
+local function tabWords(control, counts)
+  for _, segment in ipairs(control.segments) do
+    local key = segment.key
+    segment.count:SetShown(counts[key] ~= nil)
+    if counts[key] then
+      Kit.SetText(segment.count, tostring(counts[key]))
+      segment.count:SetTextColor(Kit.Color(key == tab and "teal-text" or "fg-3"))
+    end
+  end
+end
+
+local function layTabs(control)
+  local s = Kit.size.segment
+  local x = 0
+  for _, segment in ipairs(control.segments) do
+    local w = Kit.Width(segment.label)
+    if not w then return false end
+    local width = s.sides + w + s.sides
+    segment.label:ClearAllPoints()
+    segment.label:SetPoint("LEFT", segment, "LEFT", s.sides, 0)
+    if segment.count:IsShown() then
+      local c = Kit.Width(segment.count)
+      if not c then return false end
+      segment.count:ClearAllPoints()
+      segment.count:SetPoint("LEFT", segment, "LEFT", s.sides + w + COUNT_GAP, 0)
+      width = width + COUNT_GAP + c
+    end
+    segment:SetWidth(width)
+    segment:ClearAllPoints()
+    segment:SetPoint("TOPLEFT", control, "TOPLEFT", x, 0)
+    x = x + width + s.gap
+  end
+  control:SetWidth(math.max(x - s.gap, 0))
+end
+
+-- Builds Loot's part of the section, under its heading and Window's notes: design B's notes, the
+-- sub-tabs and the list. Window's own Boss fight note on Loot says design B's words.
+function Loot.Build(section)
+  local body = CreateFrame("Frame", nil, section.frame)
+  body:SetSize(CONTENT, 0)
+  section.body = body
+  local loot = { body = body, section = section }
+  Loot.drawn = loot
+  loot.noSnapshot = Kit.NoteBar(body, "info", CONTENT, Loot.NO_SNAPSHOT)
+  loot.viewer = Kit.NoteBar(body, "info", CONTENT, Loot.VIEWER:format(""))
+  loot.notOfficer = Kit.NoteBar(body, "warn", CONTENT, Loot.NOT_OFFICER[2], Loot.NOT_OFFICER[1]:format(""))
+  local names = {}
+  for i, key in ipairs(Loot.TABS) do names[i] = Loot.TAB_NAMES[key] end
+  loot.tabs = KitControls.Segmented(body, names, Loot.TAB_NAMES[tab], function(value)
+    for _, key in ipairs(Loot.TABS) do
+      if Loot.TAB_NAMES[key] == value then Loot.SelectTab(key) end
+    end
+  end)
+  for i, segment in ipairs(loot.tabs.segments) do
+    segment.key = Loot.TABS[i]
+    segment.count = Kit.Text(segment, "pill", "fg-3")
+  end
+  loot.list = Kit.ScrollList(body, CONTENT, 100)
+  loot.rows = {}
+  list = loot
+end
+
+-- Shows a sub-tab: drops, trade, awards or reserves. Returns false for any other.
+function Loot.SelectTab(key)
+  if not Loot.TAB_NAMES[key] then return false end
+  tab = key
+  if list then KitControls.SelectSegment(list.tabs, Loot.TAB_NAMES[key]) end
+  ns.Window.Refresh()
+  return true
+end
+
+function Loot.Tab() return tab end
+
+-- Fills Loot's part for the moment, under the heading and Window's notes; lays it out once the fonts
+-- have loaded.
+function Loot.Refresh(section)
+  local loot = list
+  if not loot then return end
+  local state = Loot.State()
+  local empty = section.empty
+  loot.state = state
+  loot.noSnapshot:SetShown(state.noSnapshot)
+  loot.viewer:SetShown(state.viewer)
+  if state.viewer then noteWords(loot.viewer, Loot.VIEWER:format(plain(state.master))) end
+  loot.notOfficer:SetShown(state.notOfficer ~= nil)
+  if state.notOfficer then
+    noteWords(loot.notOfficer, Loot.NOT_OFFICER[2], Loot.NOT_OFFICER[1]:format(plain(state.notOfficer)))
+  end
+  loot.tabs:SetShown(state.lists)
+
+  local rows = (state.lists and not state.notOfficer) and Loot.Rows() or {}
+  loot.count = #rows
+  tabWords(loot.tabs, { drops = #rows })
+  local showRows = state.lists and tab == "drops" and #rows > 0
+  loot.list:SetShown(showRows)
+  for _, row in ipairs(loot.rows) do row:Hide() end
+  if showRows then
+    for i, model in ipairs(rows) do
+      loot.rows[i] = loot.rows[i] or newRow(loot.list.content)
+      fillRow(loot.rows[i], model, i == 1)
+    end
+  end
+  empty:SetShown(not showRows)
+  if state.lists and tab ~= "drops" then
+    Kit.SetText(empty.title, Loot.EMPTY[tab][1])
+    Kit.SetText(empty.sentence, Loot.EMPTY[tab][2])
+  elseif state.notOfficer then
+    Kit.SetText(empty.title, Loot.EMPTY.notOfficer[1])
+    Kit.SetText(empty.sentence, Loot.EMPTY.notOfficer[2]:format(plain(state.notOfficer)))
+  end
+
+  local request = {}
+  loot.request = request
+  Kit.AfterFonts(function()
+    if loot.request ~= request then return end
+    return Loot.Lay(section)
+  end)
+end
+
+-- Lays Loot's part out from top down: its notes, the sub-tabs, then the list or the empty state.
+-- The list is as tall as its rows, up to the section's foot, and scrolls past it.
+function Loot.Lay(section)
+  local loot = list
+  local body = loot.body
+  -- Where the part starts: under the heading and Window's notes, as Window lays them.
+  local top = section.head:GetHeight() + Kit.space.section
+  for _, note in ipairs({ section.fight, section.practice }) do
+    if note:IsShown() then top = top + note:GetHeight() + NOTE_GAP end
+  end
+  local y = 0
+  for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer }) do
+    if note:IsShown() then
+      if fitNote(note, CONTENT) == false then return false end
+      note:ClearAllPoints()
+      note:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+      y = y + note:GetHeight() + NOTE_GAP
+    end
+  end
+  if loot.tabs:IsShown() then
+    if layTabs(loot.tabs) == false then return false end
+    loot.tabs:ClearAllPoints()
+    loot.tabs:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    y = y + Kit.size.segment.height + TABS_GAP
+  end
+  local empty = section.empty
+  if empty:IsShown() then
+    empty:ClearAllPoints()
+    empty:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    y = y + empty:GetHeight()
+  end
+  if loot.list:IsShown() then
+    local content = 0
+    for _, row in ipairs(loot.rows) do
+      if row:IsShown() then
+        local h = layRow(row, content)
+        if not h then return false end
+        content = content + h
+      end
+    end
+    loot.list.content:SetHeight(content)
+    local room = section.frame:GetHeight() - top - y
+    loot.list:SetHeight(math.max(math.min(content + 2, room), ROW + 2))
+    loot.list.scroll:SetHeight(loot.list:GetHeight() - 2)
+    loot.list.track:SetHeight(loot.list:GetHeight() - 2 * Kit.size.scrollBar.inset)
+    Kit.ScrollTo(loot.list, loot.list.scroll:GetVerticalScroll())
+    loot.list:ClearAllPoints()
+    loot.list:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    y = y + loot.list:GetHeight()
+  end
+  body:SetHeight(y)
+end
+
+-- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
+ns.Drops.OnChange(function() ns.Window.Refresh() end)
+for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED" }) do
+  ns.On(event, function() ns.Window.Refresh() end)
+end

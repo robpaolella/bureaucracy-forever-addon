@@ -192,18 +192,21 @@ local function rgbHex(rgb)
 end
 local plain = ns.Sync.Plain
 
--- A group member's name in their class colour (text only, DESIGN.md), or in fg when the roster
+-- The colour code of a group member's class colour (text only, DESIGN.md), or fg's when the roster
 -- doesn't give it.
-local function classColoured(name)
+function Window.ClassColour(name)
   local bare = ns.Rules.Bare
   for i = 1, GetNumGroupMembers() do
     local member, _, _, _, _, file = GetRaidRosterInfo(i)
     local rgb = member and bare(member) == bare(name) and type(file) == "string"
       and ns.KitData.CLASS[file:lower()]
-    if rgb then return rgbHex(rgb) .. plain(name) .. "|r" end
+    if rgb then return rgbHex(rgb) end
   end
-  return colourHex("fg") .. plain(name) .. "|r"
+  return colourHex("fg")
 end
+
+-- A group member's name in their class colour.
+local function classColoured(name) return Window.ClassColour(name) .. plain(name) .. "|r" end
 
 -- The heading's lines: { eyebrow, run, master }. The raid's name and its line (start, who chose
 -- it) only in officer mode with a loaded raid chosen; the loot master's line always.
@@ -211,8 +214,10 @@ function Window.Heading()
   local heading = {}
   local name = ns.Sync.LootMaster()
   if name then
+    local notOfficer = ns.Roles.LootMasterNotOfficer()
     heading.master = "Loot master: " .. classColoured(name)
-      .. (ns.IsPlayer(name) and " (you)" or "")
+      .. (ns.IsPlayer(name) and " (you)" or notOfficer and notOfficer == ns.Rules.Bare(name)
+        and " (not an officer)" or "")
   else
     heading.master = Window.NO_MASTER
   end
@@ -241,7 +246,8 @@ local function lay(section, heading)
     section.run:SetText(heading.run or "")
   end
   local previous, gap = section.head, Kit.space.section
-  for _, piece in ipairs({ section.fight, section.practice, section.empty }) do
+  -- Loot's body (ns.Loot) holds its notes, sub-tabs, list and empty state.
+  for _, piece in ipairs({ section.fight, section.practice, section.body or section.empty }) do
     if piece:IsShown() then
       piece:ClearAllPoints()
       piece:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -gap)
@@ -307,6 +313,7 @@ function Window.Refresh()
     section.practice:SetShown(practice)
     lay(section, section.master and heading or {})
   end
+  ns.Loot.Refresh(Window.sections.loot)
   syncEsc()
 end
 
@@ -348,12 +355,15 @@ local function newSection(key, withRun)
     section.run:SetJustifyH("RIGHT")
     section.run:SetPoint("BOTTOMRIGHT", section.master, "TOPRIGHT", 0, LINE - Kit.type.help.size)
   end
-  section.fight = Kit.NoteBar(frame, "warn", CONTENT, Window.FIGHT[2], Window.FIGHT[1])
+  -- Loot's Boss fight note says what the fight holds back there (design B).
+  local fight = key == "loot" and ns.Loot.FIGHT or Window.FIGHT
+  section.fight = Kit.NoteBar(frame, "warn", CONTENT, fight[2], fight[1])
   section.practice = Kit.NoteBar(frame, "warn", CONTENT, Window.PRACTICE[2], Window.PRACTICE[1],
     { "Turn off", function() ns.SetPractice(false) end })
   local empty = Window.EMPTY[key]
   section.empty = Kit.EmptyState(frame, CONTENT, EMPTY_HEIGHT, empty[1], empty[2])
   Window.sections[key] = section
+  if key == "loot" then ns.Loot.Build(section) end
 end
 
 local function build()

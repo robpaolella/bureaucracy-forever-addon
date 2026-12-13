@@ -354,10 +354,12 @@ describe("Drops", function()
     it("notes the names at a kill by raid and boss; the boss's drops know who was there", function()
       kill("Lucifron")
       wow.state.time = wow.state.time + 60
-      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true },
+      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true,
+        size = 3 },
         kills().raid00001.luc)
       local id = record(1, "c1")
-      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true },
+      assert.same({ at = 1792000000, names = { "Mas Looter", "Ana Vale", "Bo Reed" }, complete = true,
+        size = 3 },
         D.Group(id))
       assert.is_true(D.AtKill(id, "Ana Vale"))
       assert.is_false(D.AtKill(id, "Cy Late"))
@@ -377,7 +379,8 @@ describe("Drops", function()
       kill("Lucifron")
       local id = record(1, "c1")
       local group = D.Group(id)
-      assert.same({ { "Mas Looter", "Bo" }, false }, { group.names, group.complete })
+      -- The group's size is kept, so the loot list can say how many names it lacks (#229).
+      assert.same({ { "Mas Looter", "Bo" }, false, 4 }, { group.names, group.complete, group.size })
       assert.is_true(D.AtKill(id, "Mas Looter"))
       assert.is_nil(D.AtKill(id, "Ana Vale"))
     end)
@@ -410,6 +413,21 @@ describe("Drops", function()
       _G.UnitName = original
       local entry = kills().raid00001.luc
       assert.same({ { "Ana Vale" }, false }, { entry.names, entry.complete })
+    end)
+
+    it("tells its hooks when a drop moves or the bags are checked (#229)", function()
+      local calls = 0
+      D.OnChange(function() calls = calls + 1 end)
+      local id = record(1, "c1")
+      assert.equal(1, calls)
+      assert.is_true(D.Take(id))
+      local taken = calls
+      assert.is_true(taken > 1)
+      wow.advance(1)
+      assert.is_true(calls > taken) -- the bag check after the take
+      taken = calls
+      assert.is_true(D.Untake(id))
+      assert.is_true(calls > taken)
     end)
 
     it("notes nothing for a failed kill or an unmatched boss", function()
