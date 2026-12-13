@@ -709,7 +709,12 @@ function wow.advance(seconds)
 end
 
 -- Opens a loot window. Each item: { link, name, quality, quantity, candidates = { "First Last" } }.
+-- Take all by itself is on unless saved as false (#297). Most specs hand items out themselves, so a
+-- corpse opened here turns it off first if the spec hasn't chosen; set wow.state.takeAllDefault to
+-- keep the game's default.
 function wow.openLoot(items)
+  local db = wow.ns and wow.ns.db
+  if db and db.takeAllAuto == nil and not wow.state.takeAllDefault then db.takeAllAuto = false end
   wow.state.loot = items
   wow.fire("LOOT_OPENED", false)
 end
