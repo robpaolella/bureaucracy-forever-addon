@@ -152,20 +152,6 @@ describe("long names in the officers' window", function()
     end)
   end)
 
-  describe("the Awards tab", function()
-    it("keeps long names in their columns, the footer clear of the practice box", function()
-      local key = "k1"
-      ns.db.awards = { raid00001 = { { key = key, raid = "raid00001", boss = "b1", item = 100,
-        char = long(1), method = "HR", at = T0 + 60, state = "not-confirmed", stateAt = T0 + 60,
-        note = "A note about it that is quite long indeed" } } }
-      ns.UI.Toggle()
-      local tab = ns.UI.awards
-      noOverlap(tab.child)
-      assert.is_false(tab.footer.wordWrap)
-      assert.is_true(tab.footer:GetWidth() <= 380)
-    end)
-  end)
-
   describe("the pop-up", function()
     local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
 

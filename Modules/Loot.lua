@@ -3901,13 +3901,6 @@ ns.Session.OnChange(function() ns.Window.Refresh() end)
 for _, event in ipairs({ "confirmed", "unconfirmed", "late" }) do
   ns.Tracking.On(event, function() ns.Window.Refresh() end)
 end
--- A hand-out put off or answered changes the history too: OutsideHandout tells the old Awards tab, which
--- goes with the old screens (#246).
-local refreshAwards = ns.UI.RefreshAwards
-function ns.UI.RefreshAwards()
-  refreshAwards()
-  ns.Window.Refresh()
-end
 for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED",
   "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
   "ENCOUNTER_END" }) do

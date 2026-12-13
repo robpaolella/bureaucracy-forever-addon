@@ -1,7 +1,7 @@
 -- UI: the loot pop-up and the old officers' window (#9). Nothing opens the old window since the new
 -- one (Window.lua, #228); its code goes with the old screens' removal. The minimap button is
 -- Minimap.lua's (#275).
--- The officers' window (#37): a titled frame, three tabs (Awards, Reserves, Sync) and an empty
+-- The officers' window (#37): a titled frame, two tabs (Reserves, Sync) and an empty
 -- footer. Tab content and the footer's contents belong to #14 to #17:
 -- they draw into UI.tabs[name] and UI.footer. The footer's Practice mode checkbox and the
 -- "[Practice]" title are #17's.
@@ -11,7 +11,7 @@ local UI = {}
 ns.UI = UI
 
 local WIDTH, HEIGHT = 640, 420
-local TAB_NAMES = { "Awards", "Reserves", "Sync" }
+local TAB_NAMES = { "Reserves", "Sync" }
 
 UI.tabs = {}   -- tab name -> its content frame, shown while the tab is selected
 UI.tabButtons = {} -- tab name -> its button under the window
@@ -99,7 +99,6 @@ function UI.Select(name)
     if on then tab.label:SetTextColor(1, 0.82, 0) else tab.label:SetTextColor(0.6, 0.6, 0.6) end
   end
   UI.selected = name
-  if name == "Awards" then UI.RefreshAwards() end
   if name == "Reserves" then UI.RefreshReserves() end
   if name == "Sync" then UI.RefreshSync() end
 end
@@ -454,8 +453,8 @@ local function agree(count, one, many) return count == 1 and one or many end
 local RADIO = { [false] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:0:16:0:16|t",
   [true] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:16:32:0:16|t" }
 
--- The pieces the Awards tab (AwardsTab.lua) draws with.
-UI.parts = { newText = newText, newButton = newButton, itemText = itemText, lootMaster = ns.Sync.LootMaster }
+-- The pieces the raid question (StartQuestion.lua) draws with, filled in below.
+UI.parts = {}
 -- A note bar: a tinted strip of text, green (good), amber (warn) or red (bad).
 -- A raid picker: a button whose name is kept to one line inside its width, then the arrow.
 local function newPicker(parent, width)
@@ -1208,7 +1207,6 @@ local function build()
   end)
   window:SetScript("OnShow", function()
     saved().shown = true
-    UI.RefreshAwards()
     UI.RefreshReserves()
     UI.RefreshSync()
   end)

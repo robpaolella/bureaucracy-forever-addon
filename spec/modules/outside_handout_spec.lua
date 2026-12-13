@@ -749,7 +749,6 @@ describe("the outside hand-out question", function()
     end)
   end)
   describe("in the Awards tab (#143)", function()
-    local ANSWER = "|cffffa000NEEDS AN ANSWER|r Given to %s from the game's loot menu"
     local function saved(raidId) return ns.db.outside and ns.db.outside[raidId or "raid00001"] end
 
     -- The game writes saved data to disk and reads it back: a copy, not the same table.
@@ -783,23 +782,22 @@ describe("the outside hand-out question", function()
       return { formatVersion = 1, written = 1791999000, raids = raids }
     end
 
-    -- The old Awards tab, redrawn as it is read: the question redraws only the new window (#231), and
-    -- the old tab goes with the old screens (#249).
-    local function tab()
-      if not ns.UI.window:IsShown() then ns.UI.Toggle() end
-      ns.UI.RefreshAwards()
-      return ns.UI.awards
+    -- The selected raid's awards history (Loot.AwardsView), its rows in order across the groups.
+    local function rows()
+      local out = {}
+      for _, group in ipairs(ns.Loot.AwardsView().groups or {}) do
+        for _, r in ipairs(group.rows) do out[#out + 1] = r end
+      end
+      return out
     end
 
     -- Every drawn line: a heading alone, or a row's time, item, winner and its button's label.
     local function lines()
       local out = {}
-      for _, line in ipairs(tab().shown) do
-        if line.heading then out[#out + 1] = { line.heading:GetText() }
-        else
-          local b = line.answer or line.pick or line.undo
-          out[#out + 1] = { line.time:GetText(), line.item:GetText(), line.winner:GetText(),
-            b and b.label:GetText() or nil }
+      for _, group in ipairs(ns.Loot.AwardsView().groups or {}) do
+        out[#out + 1] = { group.heading .. " · " .. group.count }
+        for _, r in ipairs(group.rows) do
+          out[#out + 1] = { r.time, r.name, r.winner, r.status == "answer" and "Answer" or r.undo and "Undo" or nil }
         end
       end
       return out
@@ -807,14 +805,13 @@ describe("the outside hand-out question", function()
 
     local function answers()
       local out = {}
-      for _, line in ipairs(tab().shown) do
-        if line.answerNeeded then out[#out + 1] = line end
+      for _, r in ipairs(rows()) do
+        if r.status == "answer" then out[#out + 1] = r end
       end
       return out
     end
 
-    local function answer(i) click(answers()[i or 1].answer) end
-    local function grey(text) return "|cff808080" .. text .. "|r" end
+    local function answer(i) wow.click(function() ns.OutsideHandout.Ask(answers()[i or 1].handout) end) end
 
     -- A hand-out of item for winner in raidId, with no boss known, put off with Later.
     local function putOff(item, winner, raidId)
@@ -835,22 +832,18 @@ describe("the outside hand-out question", function()
       giveFromMenu(1, "Ashla Brightwater")
       later()
       assert.are.same({
-        { "Lucifron · 3 items" },
-        { grey(date("%H:%M", at - 60)), "Item 2", "Doran Vale", "Undo" },
-        { grey(date("%H:%M", at)), "Item 1", ANSWER:format("Ashla Brightwater"), "Answer" },
-        { grey(date("%H:%M", at + 60)), "Item 3", "Bram Ironvein", "Undo" },
+        { "Lucifron · 3 awards" },
+        { (date("%H:%M", at - 60)), "Item 2", "Doran Vale", "Undo" },
+        { (date("%H:%M", at)), "Item 1", "Ashla Brightwater", "Answer" },
+        { (date("%H:%M", at + 60)), "Item 3", "Bram Ironvein", "Undo" },
       }, lines())
-      assert.is_true(answers()[1].answer:IsEnabled())
-      assert.are.equal("2 awards · 1 needs an answer", tab().summary:GetText())
+      assert.is_not_nil(answers()[1].handout)
     end)
 
     it("lists one with no boss known under Other, and a raid with only it isn't empty", function()
       putOff(1, "Ashla Brightwater")
-      assert.are.same({ { "Other · 1 item" },
-        { grey(date("%H:%M", time())), "Item 1", ANSWER:format("Ashla Brightwater"), "Answer" } }, lines())
-      assert.are.equal("1 needs an answer", tab().summary:GetText())
-      assert.is_false(tab().title:IsShown())
-      assert.is_true(tab().scroll:IsShown())
+      assert.are.same({ { "Other · 1 award" },
+        { (date("%H:%M", time())), "Item 1", "Ashla Brightwater", "Answer" } }, lines())
     end)
 
     it("draws its row as the window opens on a reload, and none for an open, waiting or no-raid one",
@@ -862,7 +855,6 @@ describe("the outside hand-out question", function()
         assert.are.equal(1, #answers())
         O.Ask(O.Unanswered()[1])
         assert.are.equal(0, #answers())
-        assert.is_true(tab().title:IsShown())
         later()
         assert.are.equal(1, #answers())
         drop({ 2 })
@@ -897,7 +889,6 @@ describe("the outside hand-out question", function()
       local ops = sentOps()
       assert.are.same({ "award", "confirm" }, { ops[1][1], ops[2][1] })
       assert.are.equal(0, #answers())
-      assert.are.equal("1 award", tab().summary:GetText())
     end)
 
     it("asks again with the boss picked before, and Later brings the row back as it was", function()
@@ -906,7 +897,7 @@ describe("the outside hand-out question", function()
       O.PickBoss("boss-magma")
       later()
       local before = lines()
-      assert.are.same({ "Magmadar · 1 item" }, before[1])
+      assert.are.same({ "Magmadar · 1 award" }, before[1])
       answer()
       assert.are.equal("boss-magma", O.Shown().boss)
       assert.are.equal("Magmadar", view().boss.button)
@@ -936,12 +927,12 @@ describe("the outside hand-out question", function()
       assert.are.equal(link(1), O.Shown().handout.link)
     end)
 
-    it("keeps Answer enabled once someone else is loot master, and records from it", function()
+    it("greys Answer once someone else is loot master, and records from it", function()
       putOff(1, "Ashla Brightwater")
       wow.state.lootMethod = { "master", nil, 2 }
-      ns.UI.RefreshAwards()
-      assert.is_true(tab().view.readOnly)
-      assert.is_true(answers()[1].answer:IsEnabled())
+      ns.Window.Refresh()
+      assert.is_false(ns.Loot.AwardsView().lootMaster)
+      assert.are.equal(ns.Loot.ONLY_CHANGE, answers()[1].answer.reason)
       answer()
       O.PickBoss("boss-lucif")
       record()
@@ -953,11 +944,9 @@ describe("the outside hand-out question", function()
     it("shows no row on a run that is not a guild run, keeping it saved, and again once chosen", function()
       putOff(1, "Ashla Brightwater")
       assert(ns.Selection.ChooseOff())
-      ns.UI.RefreshAwards() -- as going to the tab does
       assert.are.equal(0, #answers())
       assert.are.equal(1, #saved())
       assert(ns.Selection.ChooseRaid("raid00001"))
-      ns.UI.RefreshAwards()
       assert.are.equal(1, #answers())
     end)
 
@@ -967,11 +956,10 @@ describe("the outside hand-out question", function()
       putOff(1, "Ashla Brightwater")
       putOff(2, "Doran Vale", "raid00002")
       assert.are.equal(1, #answers())
-      assert.are.equal("Item 1", answers()[1].item:GetText())
+      assert.are.equal("Item 1", answers()[1].name)
       assert(ns.Selection.ChooseRaid("raid00002"))
-      ns.UI.RefreshAwards() -- as going to the tab does
       assert.are.equal(1, #answers())
-      assert.are.equal("Item 2", answers()[1].item:GetText())
+      assert.are.equal("Item 2", answers()[1].name)
     end)
 
     describe("of a raid taken off the list", function()
@@ -1277,10 +1265,11 @@ describe("practice mode's menu hand-out (#135)", function()
 
   describe("put off with Later", function()
     local function row()
-      local view = ns.UI.AwardsView()
-      assert.is_nil(view.groups and view.groups[1])
-      assert.are.equal(1, #view.practice.rows)
-      return view.practice.rows[1]
+      local view = ns.Loot.AwardsView()
+      assert.are.equal(1, #view.groups)
+      assert.is_true(view.groups[1].practice)
+      assert.are.equal(1, #view.groups[1].rows)
+      return view.groups[1].rows[1]
     end
 
     it("is kept in memory only, listed in the practice group with any raid selected, Answer reopens it",
@@ -1293,7 +1282,7 @@ describe("practice mode's menu hand-out (#135)", function()
         assert.are.same(before, ns.db.outside)
         assert.is_nil(ns.db.outside and next(ns.db.outside))
         local r = row()
-        assert.is_true(r.answerNeeded)
+        assert.is_true(r.status == "answer")
         assert.are.equal(winner, r.winner)
         -- the Test drop's window is long gone, and a raid is selected now
         assert.is_false(ns.TestDrop.IsOpen())
@@ -1320,26 +1309,20 @@ describe("practice mode's menu hand-out (#135)", function()
       wow.advance(ns.TestDrop.confirmAfter)
       later()
       assert.are.equal(1, #O.Unanswered())
-      assert.is_true(row().answerNeeded)
+      assert.is_true(row().status == "answer")
       O.Ask(O.Unanswered()[1])
       record()
       assert.are.equal(1, #ns.Raids.NoRaidAwards())
     end)
 
-    it("is drawn in the Awards tab with an Answer button", function()
+    it("is drawn in the awards history with an Answer button", function()
       openMenu()
       wow.advance(ns.TestDrop.confirmAfter)
       later()
-      ns.UI.Toggle()
-      local tab = ns.UI.awards
-      wow.click(function() tab.practiceToggle.scripts.OnClick() end)
-      local answers = {}
-      for _, line in ipairs(tab.shown) do
-        if line.answerNeeded then answers[#answers + 1] = line end
-      end
-      assert.are.equal(1, #answers)
-      assert.are.equal("Answer", answers[1].answer.label:GetText())
-      click(answers[1].answer)
+      local r = row()
+      assert.are.equal("answer", r.status)
+      assert.is_nil(r.answer.reason)
+      wow.click(function() ns.OutsideHandout.Ask(r.handout) end)
       assert.is_true(O.frame:IsShown())
     end)
   end)
@@ -1376,7 +1359,7 @@ describe("practice mode's menu hand-out (#135)", function()
     assert.is_false(O.frame:IsShown())
     assert.are.same({}, O.Waiting())
     assert.are.same({}, O.Unanswered())
-    assert.is_nil(ns.UI.AwardsView().practice)
+    assert.is_true(ns.Loot.AwardsView().empty)
   end)
 
   it("drops a kept one too, and the ask refuses a practice hand-out with practice mode off", function()
