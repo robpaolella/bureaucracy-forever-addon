@@ -280,6 +280,7 @@ describe("RollPopup", function()
       assert.equal("Congratulations! |cff", b.text.text:sub(1, 21))
       assert.truthy(b.text.text:find("Rae Quill|r will trade it to you.", 1, true))
       assert.equal("Time left to trade", b.timeLabel.text)
+      assert.is_false(b.lineIcon:IsShown())
       assert.equal("1 h 50 min", b.timeValue.text)
       assert.equal("Counted from when Rae picked it up. Stay near Rae and accept the trade.", b.hint.text)
       assert.same({ "OK" }, buttons(1))
@@ -411,6 +412,161 @@ describe("RollPopup", function()
       receive("L;s8k2m4;1;1792001130;SR;1;Bo Marsh,Zoé Brûlé", CY)
       assert.is_false(Popup.IsShown())
       assert.same({}, ns.Requests.List())
+    end)
+  end)
+  -- The loot council's (#325): design C's council-popup, wanted, awarded-first, council-popup-council,
+  -- and the council rows in several and popup-closed.
+  describe("the loot council", function()
+    local B3 = "B;s7k2m4;3/3;1792001102;SA0001;1792001100;Lucifron;16802;OPEN;"
+    local LC1 = "L;s7k2m4;1;1792001140;LC;1;"
+    local LC3 = "L;s7k2m4;3;1792001142;LC;1;"
+
+    local function kinds()
+      local list = {}
+      for i, b in ipairs(Popup.blocks[1].live) do list[i] = b.kind end
+      return list
+    end
+
+    before_each(function()
+      wow.state.class = { "Shaman", "SHAMAN" }
+      wow.state.items[16800] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      wow.state.items[16802] = { name = "Mantle of the Dreadlord", equip = "INVTYPE_SHOULDER", class = 4,
+        subclass = 1 }
+      wow.state.items[16900] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1,
+        icon = 133762 }
+      wow.state.worn = { [15] = "|cff0070dd|Hitem:16900::::::::60:::::::|h[Stormweave Cloak]|h|r" }
+      receive(B1)
+    end)
+
+    describe("a council item (council-popup)", function()
+      before_each(function() receive(LC1) end)
+
+      it("shows Loot council, the item and its slot, the question, You wear, and Pass and Want it", function()
+        assert.is_true(Popup.IsShown())
+        assert.equal("LOOT COUNCIL", Popup.frame.eyebrow.text)
+        local b = Popup.blocks[1]
+        assert.equal("Nightmare Cloak", b.name.text)
+        assert.equal("Back", b.mark.text.text)
+        assert.equal("The loot council is deciding on this item. Would you like it?", b.text.text)
+        assert.is_true(b.lineBox:IsShown())
+        assert.equal("You wear", b.timeLabel.text)
+        assert.truthy(b.timeValue.text:find("Stormweave Cloak", 1, true))
+        assert.is_true(b.lineIcon:IsShown())
+        assert.equal(133762, b.lineIcon.texture)
+        assert.is_false(b.hint:IsShown())
+        assert.same({ "Pass", "Want it" }, buttons(1))
+        assert.same({ "secondary", "primary" }, kinds())
+      end)
+
+      it("after Want it shows Sent and its line with Pass instead, until the award (wanted)", function()
+        click(1, "Want it")
+        assert.is_true(Popup.IsShown())
+        local b = Popup.blocks[1]
+        assert.same({ "ok", "Sent" }, { b.mark.tone, b.mark.text.text })
+        assert.equal("The council has been told you'd like it.", b.text.text)
+        assert.is_false(b.lineBox:IsShown())
+        assert.same({ "Pass instead" }, buttons(1))
+        assert.same({ "quiet" }, kinds())
+        click(1, "Pass instead")
+        assert.is_false(Popup.IsShown())
+      end)
+
+      it("closes on Pass", function()
+        click(1, "Pass")
+        assert.is_false(Popup.IsShown())
+        assert.equal(0, Popup.Unseen())
+      end)
+
+      it("is gone once awarded to someone who had the player's answer", function()
+        click(1, "Want it")
+        receive("R;s7k2m4;1;1792001190;A;LOOT_COUNCIL;;Bo Marsh;aw-6k1m4v8z")
+        assert.is_false(Popup.IsShown())
+      end)
+    end)
+
+    it("tells a player who hadn't answered who the council gave it to (awarded-first)", function()
+      receive(LC1)
+      Popup.frame.close.scripts.OnClick(Popup.frame.close)
+      receive("R;s7k2m4;1;1792001190;A;LOOT_COUNCIL;;Bo Marsh;aw-6k1m4v8z")
+      assert.is_true(Popup.IsShown())
+      assert.equal("LOOT COUNCIL", Popup.frame.eyebrow.text)
+      local b = Popup.blocks[1]
+      assert.same({ "neutral", "Awarded" }, { b.mark.tone, b.mark.text.text })
+      assert.truthy(b.text.text:find("^The council gave it to .-Bo Marsh|r%.$"))
+      assert.same({ "OK" }, buttons(1))
+      assert.equal(0, Popup.Unseen())
+      click(1, "OK")
+      assert.is_false(Popup.IsShown())
+      ns.Requests.Changed()
+      assert.is_false(Popup.IsShown())
+    end)
+
+    it("gives a council member Vote, opening Loot and closing the pop-up (council-popup-council)", function()
+      receive("U;1792001000;Rae Quill=1792001000,Zoé Brûlé=1792001000")
+      receive(LC1)
+      assert.same({ "Vote", "Pass", "Want it" }, buttons(1))
+      assert.same({ "quiet", "secondary", "primary" }, kinds())
+      click(1, "Vote")
+      assert.is_false(Popup.IsShown())
+      assert.is_true(ns.Window.frame:IsShown())
+      assert.equal("loot", ns.Window.Section())
+      -- Still waiting: the minimap counts it.
+      assert.equal(1, Popup.Unseen())
+    end)
+
+    it("shows nothing to a player whose class can't use it (council-cant-use)", function()
+      wow.state.items[16800] = { name = "Dreadforged Pauldrons", equip = "INVTYPE_SHOULDER", class = 4,
+        subclass = 4 }
+      receive(LC1)
+      assert.is_false(Popup.IsShown())
+      assert.equal(0, Popup.Unseen())
+    end)
+
+    it("shows nothing for a council item from anyone but the game-named loot master", function()
+      receive("B;s8k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16800;OPEN;", ANA)
+      receive("L;s8k2m4;1;1792001140;LC;1;", ANA)
+      assert.is_false(Popup.IsShown())
+    end)
+
+    describe("with a roll-off, after a boss fight (several)", function()
+      before_each(function()
+        wow.state.items[16801] = { name = "Felbark Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+        wow.bossFight(true)
+        receive(B2)
+        receive(B3)
+        receive(L1)
+        receive("L;s7k2m4;2;1792001141;LC;1;")
+        receive(LC3)
+      end)
+
+      it("holds them in the fight, then stacks the roll-off and the council items", function()
+        assert.is_false(Popup.IsShown())
+        wow.bossFight(false)
+        assert.is_true(Popup.IsShown())
+        assert.equal("FOR YOU", Popup.frame.eyebrow.text)
+        assert.equal("3 waiting", Popup.frame.count.text)
+        assert.same({ "Pass", "Roll" }, buttons(1))
+        assert.same({ "Pass", "Want it" }, buttons(2))
+        assert.same({ "Pass", "Want it" }, buttons(3))
+        assert.is_true(Popup.blocks[2].live[1].small)
+        assert.is_true(Popup.blocks[2].lineBox:IsShown())
+        assert.is_true(Popup.blocks[2].lineIcon:IsShown())
+        assert.equal("Or type /roll for the roll-off.", Popup.frame.hint.text)
+      end)
+
+      it("folds each answered one, and the close mark leaves the rest counted on the minimap", function()
+        wow.bossFight(false)
+        click(2, "Want it")
+        local b = Popup.blocks[2]
+        assert.same({ "ok", "Sent" }, { b.mark.tone, b.mark.text.text })
+        assert.same({}, buttons(2))
+        assert.is_false(b.lineBox:IsShown())
+        assert.equal("2 waiting", Popup.frame.count.text)
+        Popup.frame.close.scripts.OnClick(Popup.frame.close)
+        assert.is_false(Popup.IsShown())
+        assert.equal(2, ns.Minimap.button.badge.text:GetText())
+        assert.equal("2 waiting for your answer.", ns.Minimap.TooltipLines()[5])
+      end)
     end)
   end)
 end)

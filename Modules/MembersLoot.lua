@@ -9,7 +9,10 @@
 -- time left, or their reserves that have dropped), the welcome note after a catch-up, and one row per
 -- copy tonight, oldest first, no boss headings and no award actions: a done row with its result, a
 -- waiting one with its reserves, a called one with its Roll / Pass buttons (Requests, #232: they act
--- once each, on the row and on the card). Nothing is sent from here but through those buttons.
+-- once each, on the row and on the card), or a loot council's Want it / Pass, with Pass instead once
+-- wanted, and for a council item the player's class can't use (CanUse) no buttons and why: "The loot
+-- council is deciding. Not for shamans (plate)." (#325). Nothing is sent from here but through those
+-- buttons.
 -- What a member's copy can't know, and the section says less for: a disenchant/bank result names no
 -- one (ADDON-SPEC 10.8's R has no winner for it), and the raid's reserves aren't held, so the card's
 -- reserves line lists only the drops seen so far. The loot master has no add-on, or the add-on has no
@@ -56,6 +59,8 @@ MembersLoot.CARD = { eyebrow = "For you", none = "Nothing waiting for your answe
 MembersLoot.METHODS = { HR = "hard reserve", SR = "soft reserve", MAIN_SPEC = "main spec",
   OFF_SPEC = "off spec", OPEN_ROLL = "open roll", LOOT_COUNCIL = "loot council" }
 MembersLoot.HEADINGS = { HR = "Hard reserve roll-off", SR = "Soft reserve roll-off", OPEN = "Open roll" }
+MembersLoot.COUNCIL = { deciding = "The loot council is deciding.",
+  passed = "You passed. The loot council is deciding." }
 
 local plain = ns.Sync.Plain
 
@@ -196,7 +201,7 @@ local function callText(held, request)
   return label .. " between " .. people(call.names) .. ", rolling now."
 end
 
--- One copy as a row: { key, item, text, pills = { { tone, word, dot } }, tags, done, won, request,
+-- One copy as a row: { key, item, text, pills = { { tone, word, dot } or { tag } }, tag, done, won, request,
 -- buttons (the request's, none in a boss fight), time = { value, tone }, mine (the reserve it holds
 -- for the player: "HR" or "SR") }.
 local function rowOf(session, held, requests, fight)
@@ -226,9 +231,27 @@ local function rowOf(session, held, requests, fight)
       row.time = timeLeft(session)
     end
   elseif held.call and held.call.mode == "LC" then
-    -- The loot council's requests are #233's: here the row only says it is with the council.
+    -- The loot council's (#325): Want it and Pass, unless the player's class can't use it.
     row.pills[#row.pills + 1] = { tone = "council", word = "Loot council" }
-    row.text = "The loot council is deciding."
+    if request and request.answer == "Sent" then
+      row.text = ns.Requests.COUNCIL.wanted
+    elseif request and request.answer == "Passed" then
+      row.text = MembersLoot.COUNCIL.passed
+    elseif request then
+      row.text = ns.Requests.COUNCIL.ask
+    else
+      local ok, why = ns.CanUse.Check(listing.item)
+      local words = ok == false and ns.CanUse.Words(why)
+      if why and why.tag then row.pills[#row.pills + 1] = { tag = why.tag } end
+      row.text = MembersLoot.COUNCIL.deciding .. (words and (" " .. words) or "")
+    end
+    if request and not fight then
+      row.request = request
+      -- Vote is the pop-up's: the row is where it leads.
+      for _, spec in ipairs(request.buttons) do
+        if spec.id ~= "vote" then row.buttons[#row.buttons + 1] = spec end
+      end
+    end
   elseif held.call then
     row.called = true
     row.pills[#row.pills + 1] = { tone = "neutral", word = "Rolling", dot = true }
@@ -246,7 +269,9 @@ end
 local function requestsByCopy()
   local by = {}
   for _, request in ipairs(ns.Requests.List()) do
-    if request.kind == "roll" then by[request.session .. ";" .. request.copy] = request end
+    if (request.kind == "roll" or request.kind == "council") and not request.info then
+      by[request.session .. ";" .. request.copy] = request
+    end
   end
   return by
 end
@@ -330,6 +355,14 @@ end
 
 local drawn -- { body, notes, card, list, empty, pieces (the row pool), cardPieces }
 
+-- Vote (#325): the row of key (owner;sid;copy) is scrolled into view at the next lay, once it is
+-- listed. Window.Open("loot") opens the section first.
+function MembersLoot.Focus(key)
+  if not drawn then return end
+  drawn.focus = key
+  ns.Window.Refresh()
+end
+
 -- Sets a note bar's words and fits its height; called once the fonts have loaded.
 local function fitNote(note)
   if not Kit.Width(note.text) then return false end
@@ -355,9 +388,10 @@ local function tagOf(p, words)
 end
 
 local function buttonOf(p, spec)
-  local id = (spec.primary and "primary" or "secondary") .. ":" .. spec.words
+  local look = spec.look or (spec.primary and "primary" or "secondary")
+  local id = look .. ":" .. spec.words
   if not p.buttons[id] then
-    p.buttons[id] = KitControls.Button(p.frame, spec.primary and "primary" or "secondary", spec.words, {
+    p.buttons[id] = KitControls.Button(p.frame, look, spec.words, {
       small = true, ground = p.ground,
       onClick = function(self) ns.Requests.Press(self.requestKey, self.buttonId) end })
   end
@@ -396,7 +430,9 @@ local function fillPiece(p, model, first)
   for _, each in pairs(p.tags) do each:Hide() end
   for _, each in pairs(p.buttons) do each:Hide() end
   p.marks = {}
-  for _, spec in ipairs(model.pills) do p.marks[#p.marks + 1] = pillOf(p, spec) end
+  for _, spec in ipairs(model.pills) do
+    p.marks[#p.marks + 1] = spec.tag and tagOf(p, spec.tag) or pillOf(p, spec)
+  end
   if model.tag then
     -- The copy tag follows a reserve pill, before the status.
     local at = (model.mine and 1 or 0)
@@ -606,7 +642,9 @@ function MembersLoot.Lay(section)
     d.card:ClearAllPoints()
     d.card:SetPoint("TOPLEFT", d.list.content, "TOPLEFT", LIST_PAD, -LIST_PAD)
     local content = d.card:GetHeight() + 2 * LIST_PAD
+    local focus
     for i = 1, #view.rows do
+      if d.focus and view.rows[i].key == d.focus then focus = content end
       local h = layPiece(d.pieces[i], 0, content, ROW)
       if not h then return false end
       content = content + h
@@ -616,7 +654,8 @@ function MembersLoot.Lay(section)
     d.list:SetHeight(math.max(math.min(content + 2, room), ROW + 2))
     d.list.scroll:SetHeight(d.list:GetHeight() - 2)
     d.list.track:SetHeight(d.list:GetHeight() - 2 * Kit.size.scrollBar.inset)
-    Kit.ScrollTo(d.list, d.list.scroll:GetVerticalScroll())
+    Kit.ScrollTo(d.list, focus and math.max(focus - LIST_PAD, 0) or d.list.scroll:GetVerticalScroll())
+    if focus then d.focus = nil end
     d.list:ClearAllPoints()
     d.list:SetPoint("TOPLEFT", d.body, "TOPLEFT", 0, -y)
     y = y + d.list:GetHeight()
