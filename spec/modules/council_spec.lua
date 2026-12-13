@@ -185,6 +185,22 @@ describe("Council", function()
         of("U")[2])
     end)
 
+    it("sends a council change again after a /reload lost it from the queue", function()
+      assert.is_true(Council.Set({ BO }))
+      tick(6)
+      wow.bossFight(true)
+      assert.is_true(Council.Set({ CY }))
+      reload()
+      wow.bossFight(false)
+      tick(10)
+      assert.same({ RAE, CY }, Council.Members())
+      -- Once it has left, a later /reload sends nothing again.
+      reload()
+      tick(10)
+      assert.same({}, of("U"))
+      assert.same({ RAE, CY }, Council.Members())
+    end)
+
     it("refuses someone not in the group, and refuses outright when not the loot master", function()
       assert.same({ nil, "not in the group: Eve Stone" }, { Council.Set({ BO, "Eve Stone" }) })
       wow.state.lootMethod = { "master", 1, 2 }
@@ -321,6 +337,18 @@ describe("Council", function()
       tick(5)
       assert.equal(2, #of("A"))
       assert.same({}, Council.Seen(sid, 1))
+    end)
+
+    it("relays a Want it the full queue refused once it can, looking again by itself", function()
+      local sid, call = requested()
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      want(sid, call, CY, "")
+      tick(2)
+      ns.Hub.QueueSession = queue
+      assert.same({}, Council.Seen(sid, 1))
+      tick(10)
+      assert.same({ CY }, { Council.Seen(sid, 1)[1].name })
     end)
 
     it("lists someone added by hand like one who answered, and takes them off", function()

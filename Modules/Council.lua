@@ -24,6 +24,10 @@ local function log(text) ns.Log("Council: " .. text) end
 -- queue lost to a /reload is sent again. pending: what was queued for each sid;copy;call;name and
 -- hasn't left yet.
 local relaying, pending = {}, {}
+-- Seconds before a relay the full queue refused is tried again.
+local RETRY = 5
+local retrying = false
+local relayAll
 
 ns.On("ADDON_LOADED", function(addon)
   if addon ~= ns.name then return end
@@ -54,8 +58,15 @@ function Council.Members()
   return list
 end
 
--- A U queued and not yet left: the council a request may already count on.
-local councilQueued = false
+-- The council set while its U waits in the queue (its names), saved in Session.saved.councilQueued so
+-- a /reload that empties the queue sends it again; nil once it has left or been dropped. A request
+-- may already count on it.
+local function queued() return ns.Session.saved.councilQueued end
+local function setQueued(list)
+  ns.Session.Keep()
+  ns.Session.saved.councilQueued = list
+end
+local send
 
 -- The loot master sets the council to names (group members): the player is always on it, first.
 -- Remembered for the next raid, and sent to the group as a U, whose since values are worked out as
@@ -75,12 +86,23 @@ function Council.Set(names)
     end
   end
   ns.db.lastCouncil = list
+  local ok, why = send(list)
+  if not ok then return nil, why end
+  log("set the council: " .. table.concat(list, ", ") .. ".")
+  return true
+end
+
+-- Queues the U of the council list (names, the loot master first).
+send = function(list)
   local members = {}
   for i, name in ipairs(list) do members[i] = { name = name } end
+  -- Marked before it is queued: the queue may send it at once.
+  local before = queued()
+  setQueued(list)
   local ok, why = ns.Session.Send("U", { members = members }, { stamps = { rev = "council" },
     still = function()
       local still = ns.Session.Running()
-      if not still then councilQueued = false end
+      if not still and queued() == list then setQueued(nil) end
       return still
     end,
     sent = function(values)
@@ -92,21 +114,28 @@ function Council.Set(names)
         member.since = since[member.name] or values.rev
         applied[i] = { name = member.name, since = member.since }
       end
-      councilQueued = false
+      if queued() == list then setQueued(nil) end
       ns.SessionStore.Apply(me(), { kind = "U", rev = values.rev, members = applied })
     end })
-  if not ok then return nil, why end
-  councilQueued = true
-  log("set the council: " .. table.concat(list, ", ") .. ".")
-  return true
+  if not ok then setQueued(before) end
+  return ok, why
 end
+
+-- At login or /reload: a council set whose U the queue lost goes again, while this copy still runs
+-- the session; otherwise it is forgotten.
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+  local list = (isLogin or isReload) and queued()
+  if not list then return end
+  setQueued(nil)
+  if ns.Session.Running() and list[1] == me() then send(list) end
+end)
 
 -- Sending a copy to the council ------------------------------------------------------------------
 
 -- The loot master puts one of its listed copies to the council: Session.Request's LC call, once a
 -- council is set. Returns true, or nil and why: "no council" or Session.Request's.
 function Council.Request(sid, copy)
-  if ns.Session.Running() and not ns.SessionStore.Council(me()) and not councilQueued then
+  if ns.Session.Running() and not ns.SessionStore.Council(me()) and not queued() then
     return nil, "no council"
   end
   return ns.Session.Request(sid, copy)
@@ -226,11 +255,19 @@ local function relay(sid, copy, call, name)
   if not ok then
     forget()
     log("didn't relay " .. name .. ": " .. why .. ".")
+    -- A full queue drains: it looks again in RETRY seconds, once at a time.
+    if why == "the sending queue is full" and not retrying then
+      retrying = true
+      C_Timer.After(RETRY, function()
+        retrying = false
+        relayAll()
+      end)
+    end
   end
 end
 
 -- Forgets the relays meant for calls no longer open, and queues what any open one still lacks.
-local function relayAll()
+relayAll = function()
   for key, names in pairs(relaying) do
     local sid, copy, call = key:match("^(%w+);(%d+);(%d+)$")
     copy, call = tonumber(copy), tonumber(call)
