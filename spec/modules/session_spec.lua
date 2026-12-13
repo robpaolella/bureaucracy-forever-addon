@@ -1042,3 +1042,376 @@ describe("Session kinds", function()
       texts())
   end)
 end)
+
+describe("The loot session (#242)", function()
+  local ns, Session, Store
+  local RAID_ID = "raid00001"
+  local RAE, ANA = "Rae Quill", "Ana Vale"
+  local GROUP = { RAE, ANA, BO, ZOE, CY }
+  local HR_ITEM, SR_ITEM, OPEN_ITEM = 16805, 16800, 16801
+
+  local function link(item)
+    return "|cffa335ee|Hitem:" .. item .. "::::::::60:::::|h[Item " .. item .. "]|h|r"
+  end
+  local function holder(char, kind)
+    return { user = char:lower():gsub("[^%w]", ""), char = char, kind = kind, trial = false }
+  end
+  local function tree()
+    return {
+      formatVersion = 1, raid = RAID_ID, code = "SA0001", env = "staging", name = "Molten Core",
+      startsAt = 1792000000, durationMin = 240, generated = 1791990000,
+      addon = { version = "0.1.0", url = "https://example.invalid/addon" },
+      bosses = { { id = "lb_lucifron", name = "Lucifron", trash = false,
+        items = { HR_ITEM, SR_ITEM, OPEN_ITEM } } },
+      reserves = { [HR_ITEM] = { holder(ANA, "HR") }, [SR_ITEM] = { holder(BO, "SR"), holder(ZOE, "SR") } },
+      awards = {}, officers = { RAE },
+    }
+  end
+
+  -- Moves the game's clock and the Unix clock together, a second at a time.
+  local function tick(seconds)
+    for _ = 1, seconds or 1 do
+      wow.state.time = wow.state.time + 1
+      wow.advance(1)
+    end
+  end
+  -- The loot session's bodies sent, oldest first.
+  local function bodies()
+    local list = {}
+    for _, m in ipairs(wow.addonMessages) do
+      if m.prefix == "BFSESS1" then list[#list + 1] = m.text end
+    end
+    return list
+  end
+  local function logged(text)
+    for _, entry in ipairs(ns.log) do
+      if entry.text:find(text, 1, true) then return true end
+    end
+    return false
+  end
+  local function click(fn, ...)
+    local args, out = { ... }, nil
+    wow.click(function() out = { fn(unpack(args)) } end)
+    return unpack(out)
+  end
+
+  -- Rae, an officer with the raid loaded, is the loot master of a raid group.
+  local function asLootMaster()
+    ns = wow.start()
+    Session, Store = ns.Session, ns.SessionStore
+    wow.state.player = RAE
+    ns.Raids.Load(assert(ns.Snapshot.Validate(tree(), "0.1.0")), "pasted")
+    assert.is_true(ns.Selection.ChooseRaid(RAID_ID, true))
+    wow.state.group, wow.state.groupIsRaid = GROUP, true
+    wow.state.lootMethod = { "master", 0, 1 }
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+  end
+
+  -- The items, taken from one corpse in one Take all and found in the bags together: their drop ids.
+  local slots = 0
+  local function hold(items, corpse)
+    local ids = {}
+    for i, item in ipairs(items) do
+      ids[i] = assert(ns.Drops.Record({ item = item, link = link(item), corpse = corpse or "c1", index = 1,
+        boss = "lb_lucifron" }))
+      assert(ns.Drops.Take(ids[i]))
+    end
+    for _, item in ipairs(items) do
+      slots = slots + 1
+      wow.state.bags[0][slots] = { id = item, link = link(item), guid = "g" .. slots }
+    end
+    wow.fire("BAG_UPDATE", 0)
+    tick()
+    for _, id in ipairs(ids) do assert.equal("held", ns.Drops.Get(id).state) end
+    return unpack(ids)
+  end
+
+  -- The session's sid, from the first B sent.
+  local function sidOf(list) return (list or bodies())[1]:match("^B;(%w+);") end
+
+  before_each(function() slots = 0 end)
+
+  describe("on the loot master's copy", function()
+    before_each(asLootMaster)
+
+    it("sends each held copy's listing, numbered in its corpse's session, and keeps it itself", function()
+      hold({ HR_ITEM, SR_ITEM, OPEN_ITEM })
+      tick(5)
+      local list, sid = bodies(), sidOf()
+      local at = tonumber(list[1]:match("^B;%w+;1/3;%d+;SA0001;(%d+);"))
+      local revs = {}
+      for i, body in ipairs(list) do revs[i] = tonumber(body:match("^B;%w+;%d/3;(%d+);")) end
+      assert.same({
+        ("B;%s;1/3;%d;SA0001;%d;Lucifron;16805;HR;Ana Vale"):format(sid, revs[1], at),
+        ("B;%s;2/3;%d;SA0001;%d;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"):format(sid, revs[2], at),
+        ("B;%s;3/3;%d;SA0001;%d;Lucifron;16801;OPEN;"):format(sid, revs[3], at),
+      }, list)
+      assert.equal("RAID", wow.addonMessages[#wow.addonMessages].channel)
+      assert.equal(revs[2], Store.Get(RAE, sid).items[2].listing.rev)
+      assert.equal(at, Store.Get(RAE, sid).at)
+      -- A second corpse is a second session; nothing unchanged is sent again.
+      hold({ HR_ITEM }, "c2")
+      tick(5)
+      assert.equal(4, #bodies())
+      assert.truthy(bodies()[4]:find("^B;%w+;1/1;"))
+      assert.are_not.equal(sid, sidOf({ bodies()[4] }))
+    end)
+
+    it("sends each roll call and re-roll, and a call ended with no award as a result of none", function()
+      local _, sr = hold({ HR_ITEM, SR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      wow.addonMessages = {}
+      assert.truthy(click(ns.Rolls.StartCopy, sr))
+      tick(3)
+      local called = bodies()[1]
+      assert.truthy(called:find("^L;" .. sid .. ";2;%d+;SR;1;Bo Marsh,Zoé Brûlé$"))
+      wow.fire("CHAT_MSG_SYSTEM", BO .. " rolls 50 (1-100)")
+      wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 50 (1-100)")
+      assert.truthy(click(ns.Rolls.Reroll, sr))
+      tick(3)
+      assert.truthy(bodies()[2]:find("^L;" .. sid .. ";2;%d+;SR;2;Bo Marsh,Zoé Brûlé$"))
+      ns.Rolls.End(sr)
+      tick(3)
+      assert.truthy(bodies()[3]:find("^R;" .. sid .. ";2;%d+;N;;;;$"))
+      assert.equal(3, #bodies())
+      -- An open roll called instead of the reserves' answer.
+      assert.truthy(click(ns.Rolls.StartCopy, sr, true))
+      tick(3)
+      assert.truthy(bodies()[4]:find("^L;" .. sid .. ";2;%d+;OPEN;1;$"))
+    end)
+
+    it("sends each award, reassignment and undo as one result each", function()
+      local hr = hold({ HR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      wow.addonMessages = {}
+      local op = assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+      tick(5)
+      local function rev(i) return bodies()[i]:match("^R;%w+;1;(%d+);") end
+      assert.same({ ("R;%s;1;%s;A;HR;;Ana Vale;%s"):format(sid, rev(1), op.id) }, bodies())
+      local replace = assert(click(ns.Owed.GiveElse, hr, { char = BO, user = "bomarsh", method = "OPEN_ROLL",
+        roll = 77 }))
+      tick(5)
+      assert.equal(2, #bodies())
+      assert.equal(("R;%s;1;%s;A;OPEN_ROLL;77;Bo Marsh;%s"):format(sid, rev(2), replace.award.id),
+        bodies()[2])
+      assert(click(ns.Owed.Undo, hr))
+      tick(5)
+      assert.same({ ("R;%s;1;%s;N;;;;"):format(sid, rev(3)) }, { bodies()[3] })
+      assert.is_true(tonumber(rev(1)) < tonumber(rev(2)) and tonumber(rev(2)) < tonumber(rev(3)))
+      -- The copy waits for an award again, in the same session.
+      assert.equal(1, #Store.Get(RAE, sid).items)
+    end)
+
+    it("marks a Pass in its roll-off, ignores one from someone not in it, and still counts a later roll",
+      function()
+        local _, sr = hold({ HR_ITEM, SR_ITEM })
+        tick(5)
+        local sid = sidOf()
+        click(ns.Rolls.StartCopy, sr)
+        tick(3)
+        local rev = bodies()[3]:match("^L;%w+;2;(%d+);")
+        local x = ("X;%s;2;%s;%d"):format(sid, rev, wow.state.time)
+        local before = #ns.Records.Ops(RAID_ID)
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", x, "WHISPER", ZOE)
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", x, "WHISPER", CY)
+        local result = ns.Rolls.Result(sr)
+        assert.same({ ZOE }, result.passed)
+        assert.same({ { name = BO }, { name = ZOE, passed = true } }, result.entries)
+        assert.is_true(logged("refused Cy Orchard's X message: they aren't named in the call."))
+        wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 90 (1-100)")
+        assert.equal(ZOE, ns.Rolls.Result(sr).winner)
+        assert.equal(before, #ns.Records.Ops(RAID_ID)) -- a Pass is never an award operation
+        -- A Pass for an earlier call doesn't reach the re-roll.
+        wow.fire("CHAT_MSG_SYSTEM", BO .. " rolls 90 (1-100)")
+        click(ns.Rolls.Reroll, sr)
+        local late = ("X;%s;2;%s;%d"):format(sid, rev, wow.state.time + 1)
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", late, "WHISPER", BO)
+        assert.same({}, ns.Rolls.Result(sr).passed)
+      end)
+
+    it("applies its own player's Pass on its copy and sends nothing", function()
+      local open = hold({ OPEN_ITEM })
+      tick(5)
+      local sid = sidOf()
+      click(ns.Rolls.StartCopy, open)
+      tick(3)
+      local sent = #wow.addonMessages
+      assert.same({ true }, { Session.Pass(sid, 1) })
+      assert.same({ true, "already" }, { Session.Pass(sid, 1) })
+      tick(3)
+      assert.equal(sent, #wow.addonMessages)
+      assert.same({ RAE }, ns.Rolls.Result(open).passed)
+      assert.is_true(Session.View()[1].copies[1].passed)
+    end)
+
+    it("sends nothing in practice mode, and drops what waited when it was turned on", function()
+      wow.bossFight(true)
+      hold({ HR_ITEM })
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(5)
+      hold({ SR_ITEM }, "c2")
+      tick(5)
+      assert.same({}, bodies())
+      assert.is_true(logged("dropped a waiting B message: it is no longer to be sent."))
+    end)
+
+    it("drops a listing the game refused once practice mode or another loot master stops it", function()
+      for _, stop in ipairs({
+        function() wow.slash("/bf practice") end,
+        function()
+          wow.state.lootMethod = { "master", 1, 2 }
+          wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        end,
+      }) do
+        asLootMaster()
+        wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+        hold({ HR_ITEM })
+        tick(3)
+        stop()
+        wow.state.sendResult = nil
+        tick(10)
+        assert.same({}, bodies())
+        assert.is_true(logged("dropped a waiting B message: it is no longer to be sent."))
+      end
+    end)
+
+    it("sends an undo the queue refused once it can, looking again by itself", function()
+      local hr = hold({ HR_ITEM })
+      tick(5)
+      assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+      tick(5)
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      assert(click(ns.Owed.Undo, hr))
+      tick(5)
+      assert.equal(2, #bodies())
+      ns.Hub.QueueSession = queue
+      tick(10) -- it looks again by itself
+      assert.equal(3, #bodies())
+      assert.truthy(bodies()[3]:find("^R;%w+;1;%d+;N;;;;$"))
+      assert.equal("N", Store.Get(RAE, sidOf()).items[1].stage.outcome)
+    end)
+
+    it("sends nothing while another is the loot master, or in members' mode", function()
+      wow.state.lootMethod = { "master", 1, 2 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      hold({ HR_ITEM })
+      tick(5)
+      assert.same({}, bodies())
+      assert(ns.Raids.Remove(RAID_ID, true))
+      assert.equal("member", ns.Roles.Mode())
+      wow.state.lootMethod = { "master", 0, 1 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      hold({ SR_ITEM }, "c2")
+      tick(5)
+      assert.same({}, bodies())
+    end)
+
+    it("ends its sessions when another becomes the loot master, and opens new ones for copies still waiting",
+      function()
+        local hr, sr = hold({ HR_ITEM, SR_ITEM })
+        tick(5)
+        local sid = sidOf()
+        assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+        click(ns.Rolls.StartCopy, sr)
+        wow.state.lootMethod = { "master", 1, 2 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        tick(5)
+        assert.equal(2, #bodies()) -- neither the award nor the call goes
+        assert.is_true(Store.Ended(RAE, sid))
+        assert.is_nil(Store.OpenCall(RAE, sid, 2))
+        assert.is_true(logged("ended session " .. sid .. "."))
+        wow.state.lootMethod = { "master", 0, 1 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        tick(5)
+        local list = bodies()
+        -- The roll-off still reads rolls in chat, so its call goes to the new session too.
+        assert.equal(4, #list)
+        assert.truthy(list[3]:find("^B;%w+;1/1;%d+;SA0001;%d+;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé$"))
+        local new = sidOf({ list[3] })
+        assert.are_not.equal(sid, new)
+        assert.truthy(list[4]:find("^L;" .. new .. ";1;%d+;SR;1;"))
+      end)
+  end)
+
+  describe("on a member's copy", function()
+    local SID = "s7k2m4"
+    local B2 = "B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"
+    local L2 = "L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Zoé Brûlé"
+
+    local function receive(body, sender, channel)
+      wow.fire("CHAT_MSG_ADDON", "BFSESS1", body, channel or "RAID", sender or RAE)
+    end
+
+    before_each(function()
+      ns = wow.start()
+      Session, Store = ns.Session, ns.SessionStore
+      wow.state.player = ZOE
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.state.lootMethod = { "master", 1, 1 }
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+    end)
+
+    it("keeps the loot master's session and shows it, with Pass offered on an open call it is in", function()
+      receive(B2)
+      local view = Session.View()
+      assert.same({ RAE, SID, 1792001100, false }, { view[1].owner, view[1].sid, view[1].at, view[1].ended })
+      assert.same({ 2, "SR", false }, { view[1].copies[1].copy, view[1].copies[1].listing.answer,
+        view[1].copies[1].canPass })
+      receive(L2)
+      assert.is_true(Session.View()[1].copies[1].canPass)
+      receive("R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z")
+      local copy = Session.View()[1].copies[1]
+      assert.same({ "R", "Bo Marsh", false }, { copy.stage.kind, copy.stage.winner, copy.canPass })
+    end)
+
+    it("whispers a Pass to the loot master for the open call, once", function()
+      receive(B2)
+      receive(L2)
+      assert.same({ true }, { Session.Pass(SID, 2) })
+      assert.same({ true, "already" }, { Session.Pass(SID, 2) })
+      tick(3)
+      local x = wow.addonMessages[#wow.addonMessages]
+      assert.same({ "WHISPER", RAE }, { x.channel, x.target })
+      assert.truthy(x.text:find("^X;s7k2m4;2;1792001130;%d+$"))
+      assert.is_true(Session.View()[1].copies[1].passed)
+    end)
+
+    it("refuses a Pass with no open call or on a call that doesn't name the player", function()
+      assert.same({ nil, "no call" }, { Session.Pass(SID, 2) })
+      receive(B2)
+      receive("L;s7k2m4;2;1792001130;HR;1;Bo Marsh,Ana Vale")
+      assert.same({ nil, "not in it" }, { Session.Pass(SID, 2) })
+      wow.state.lootMethod = { "group", 0, 0 }
+      assert.same({ nil, "no loot master" }, { Session.Pass(SID, 2) })
+      tick(3)
+      assert.same({}, bodies())
+    end)
+
+    it("ends the previous loot master's sessions when the game names another, keeping them shown", function()
+      receive(B2)
+      receive(L2)
+      wow.state.lootMethod = { "master", 2, 3 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      local view = Session.View()[1]
+      assert.same({ true, "SR" }, { view.ended, view.copies[1].listing.answer })
+      assert.same({ false }, { view.copies[1].canPass })
+      assert.same({ nil, "no call" }, { Session.Pass(SID, 2) })
+      -- Even as loot master again, their old session takes nothing more.
+      wow.state.lootMethod = { "master", 1, 1 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      receive("R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z")
+      assert.equal("L", Session.View()[1].copies[1].stage.kind)
+      assert.is_true(logged("refused Rae Quill's R message: session s7k2m4 has ended."))
+    end)
+
+    it("forgets every session on leaving the group", function()
+      receive(B2)
+      wow.disband()
+      assert.same({}, Session.View())
+    end)
+  end)
+end)

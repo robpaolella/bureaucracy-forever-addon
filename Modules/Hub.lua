@@ -371,6 +371,11 @@ local function sendHead()
   end
   -- A loot session message is built as it first leaves, with its stamps; until they are allowed
   -- (spec 10.7) it waits at the head. Once built it keeps its bodies, and so its stamps, to retry.
+  -- One that may no longer go (its session ended, practice mode) is dropped, even mid-retry.
+  if message.still and not message.still() then
+    table.remove(queue, 1)
+    return 0
+  end
   if message.build and not message.bodies then
     message.bodies, message.piece = message.build(), 1
     if not message.bodies then return PACE end
@@ -419,8 +424,9 @@ local function enqueue(messages, uncapped)
 end
 
 -- Queues a loot session message (Session.Send builds it): { prefix, kind, build() (its bodies, or
--- nil while its stamps must wait), size (its chunks), key (which waiting message it replaces in a
--- boss fight, or nil), target (a whisper to a group member) or channel "GUILD" }. In a boss fight
+-- nil while its stamps must wait), still() (asked before each try: false drops it unsent; may be
+-- nil), size (its chunks), key (which waiting message it replaces in a boss fight, or nil), target
+-- (a whisper to a group member) or channel "GUILD" }. In a boss fight
 -- it first drops every waiting message with its key that hasn't begun to leave (spec 10.6), so
 -- that one is never sent. Returns false and why not: "not in a group", "not in a guild", the
 -- whisper target "isn't in the group" or "the sending queue is full".

@@ -68,10 +68,16 @@ function Session.NextStamp(seq)
 end
 
 -- The stamps a message carries, by field: a sequence key gives a new stamp, a number is a stamp
--- kept (a re-send keeps the stamp it was first sent with). Nil, and nothing given, while any new one
--- would be more than 1 second ahead of the clock: the message waits at the head of the queue.
-local function stampsFor(stamps)
-  local values, now = {}, time()
+-- kept (a re-send keeps the stamp it was first sent with), and a function gives either as the
+-- message leaves (a session's at: new for its first B, kept for the rest). Nil, and nothing given,
+-- while any new one would be more than 1 second ahead of the clock: the message waits at the head
+-- of the queue.
+local function stampsFor(given)
+  local stamps, values, now = {}, {}, time()
+  for name, spec in pairs(given) do
+    if type(spec) == "function" then spec = spec() end
+    stamps[name] = spec
+  end
   for name, spec in pairs(stamps) do
     if type(spec) == "number" then
       values[name] = spec
@@ -104,11 +110,13 @@ end
 
 -- Sends a registered kind: the only way a loot session message leaves (#242, #243, #225).
 -- options.to is a group member's name (a whisper), "GUILD" (a kind registered for it) or nil (the
--- group); options.stamps maps each stamped field to a sequence key or a kept stamp. The fields
--- are encoded as the message leaves the queue, with its stamps; a body longer than 247 bytes goes
--- as K chunks, for the kinds that may be chunked. Held through a boss fight, where a newer message
--- with the same key replaces a waiting one. Returns true once queued; otherwise logs and returns
--- false and why.
+-- group); options.stamps maps each stamped field to a sequence key, a kept stamp or a function
+-- giving either. The fields are encoded as the message leaves the queue, with its stamps; a body
+-- longer than 247 bytes goes as K chunks, for the kinds that may be chunked. Held through a boss
+-- fight, where a newer message with the same key replaces a waiting one. options.still(), when
+-- given, is asked before each try to send it, retries and chunks included: false drops the rest
+-- unsent. options.sent(values) is told its stamps once it is built to go. Returns true once
+-- queued; otherwise logs and returns false and why.
 function Session.Send(kind, fields, options)
   options = options or {}
   local def = kinds[kind]
@@ -124,7 +132,10 @@ function Session.Send(kind, fields, options)
   if not why then
     -- Sized now with the clock as each new stamp: a stamp is always ten digits.
     local provisional = {}
-    for name, spec in pairs(stamps) do provisional[name] = type(spec) == "number" and spec or time() end
+    for name, spec in pairs(stamps) do
+      if type(spec) == "function" then spec = spec() end
+      provisional[name] = type(spec) == "number" and spec or time()
+    end
     local body = def.encode(fields, provisional)
     -- What its own kind's decode would refuse, such as a name with a ",", is never sent.
     if not def.decode(body) then
@@ -143,9 +154,16 @@ function Session.Send(kind, fields, options)
     queued, why = ns.Hub.QueueSession({ prefix = Session.PREFIX, kind = kind, size = size,
       key = def.key and def.key(fields, to),
       target = to ~= "GUILD" and to or nil, channel = to == "GUILD" and "GUILD" or nil,
+      still = options.still and function()
+        if options.still() then return true end
+        log("dropped a waiting " .. kind .. " message: it is no longer to be sent.")
+        return false
+      end,
       build = function()
         local values = stampsFor(stamps)
-        return values and messagesOf(def.encode(fields, values))
+        if not values then return nil end
+        if options.sent then options.sent(values) end
+        return messagesOf(def.encode(fields, values))
       end })
     if queued then return true end
   end
@@ -551,14 +569,19 @@ local rules = {
   end,
 }
 
--- What an accepted one does: B, L, R and X go to the session store; C, E and P are handed to
--- Session.onCatchUp(sender), Session.onSummary(fields, sender) and Session.onPresence(fields,
--- sender, channel) when set (#242, #243).
+-- Marks an accepted Pass in the loot master's roll-off (the loot master's sessions, below).
+local passedOn
+
+-- What an accepted one does: B, L, R and X go to the session store (a new X also to the roll-off);
+-- C, E and P are handed to Session.onCatchUp(sender), Session.onSummary(fields, sender) and
+-- Session.onPresence(fields, sender, channel) when set (#316, #243).
 local applies = {
   B = function(f, sender) ns.SessionStore.Apply(sender, f) end,
   L = function(f, sender) ns.SessionStore.Apply(sender, f) end,
   R = function(f, sender) ns.SessionStore.Apply(sender, f) end,
-  X = function(f, sender) ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) end,
+  X = function(f, sender)
+    if ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) then passedOn(f, sender) end
+  end,
   C = function(_, sender)
     asked[sender] = GetTime()
     if Session.onCatchUp then Session.onCatchUp(sender) end
@@ -583,3 +606,318 @@ for kind, codec in pairs(codecs) do
   Session.Register(kind, { encode = codec.encode, decode = codec.decode, allow = rules[kind],
     apply = applies[kind], key = keys[kind], guild = kind == "P" })
 end
+
+-- The loot session (#242; spec 10.7, 10.10) ---------------------------------------------------------
+-- The loot master's copy runs its own sessions from the drop records (Drops) and the roll-offs
+-- (Rolls). A session is the held copies of one corpse, numbered in the order they were recorded. It
+-- sends each copy's listing (B) once the copy is held and waits for an award, and again when its
+-- boss, its answer or its session's count of copies changes; each roll call and re-roll (L) as it is
+-- called; each award, undo and reassignment (R) as the owed ledger makes it, and a result of none
+-- when a call ends with no award. It runs only while the player is the game-named loot master, in
+-- officer mode, in a guild run and out of practice mode: a waiting message that no longer may go is
+-- dropped unsent. What it sends is applied to its own store as it leaves, with its stamps, so a Pass
+-- is checked against the call as sent. Every copy offers Pass (Session.Pass), shows the sessions it
+-- holds (Session.View), and ends the previous loot master's sessions when the game names another.
+-- In memory only: saving, rebuilding after /reload and the catch-up are #316's, so after a /reload
+-- the copies still waiting for an award open new sessions.
+local MAX_COPIES = 40
+local MAX_LIVE = 100
+local UPPER = { hr = "HR", sr = "SR", open = "OPEN" }
+local ANSWER = { hr = "HR", hrroll = "HR", sr = "SR", srroll = "SR", open = "OPEN" }
+
+-- The loot master's own sessions: sessions[sid] = { sid, corpse, count (its copies), at, order };
+-- corpse[corpse] = the sid of that corpse's live session; copies[dropId] = { sid, copy, answer =
+-- { answer, names }, listing (what its last B said), stage (what its last L or R said), calls (the
+-- roll-off's call number for each L's rev), retired (its session ended) }.
+local own = { sessions = {}, corpse = {}, copies = {} }
+local opened = 0
+-- The player's own Passes, by owner;sid;copy;call.
+local passes = {}
+
+local function me() return bare(ns.PlayerName() or "") end
+
+local function running()
+  return ns.IsPlayer(ns.Roles.LootMaster()) and ns.Roles.IsOfficerMode() and not ns.Practice()
+    and not ns.Selection.IsQuiet()
+end
+
+local function live(sessionId)
+  return own.sessions[sessionId] ~= nil and not ns.SessionStore.Ended(me(), sessionId)
+end
+
+-- Ends one of the loot master's own sessions: nothing more is sent for it. Its copies awarded stay
+-- with it; one still waiting for an award joins a new session if the player is loot master again.
+local function endOwn(sessionId)
+  local session = own.sessions[sessionId]
+  if not session then return end
+  ns.SessionStore.End(me(), sessionId)
+  own.sessions[sessionId] = nil
+  if own.corpse[session.corpse] == sessionId then own.corpse[session.corpse] = nil end
+  for id, entry in pairs(own.copies) do
+    if entry.sid == sessionId then entry.retired = true end
+    if entry.sid == sessionId and not (ns.Drops.Get(id) or {}).key then own.copies[id] = nil end
+  end
+  log("ended session " .. sessionId .. ".")
+end
+
+-- A new session for a corpse. At the 101st live one the oldest whose copies are all awarded is
+-- retired first, else the oldest (10.7).
+local function openSession(corpse)
+  local oldest, done
+  local count = 0
+  for sessionId, session in pairs(own.sessions) do
+    count = count + 1
+    local awarded = true
+    for _, entry in pairs(own.copies) do
+      if entry.sid == sessionId and not (entry.stage or ""):find("^A;") then awarded = false end
+    end
+    if not oldest or session.order < oldest.order then oldest = session end
+    if awarded and (not done or session.order < done.order) then done = session end
+  end
+  if count >= MAX_LIVE then endOwn((done or oldest).sid) end
+  local sessionId
+  repeat sessionId = ns.Sync.NewMsgId()
+  until not own.sessions[sessionId] and not ns.SessionStore.Get(me(), sessionId)
+  opened = opened + 1
+  own.sessions[sessionId] = { sid = sessionId, corpse = corpse, count = 0, order = opened }
+  own.corpse[corpse] = sessionId
+  return own.sessions[sessionId]
+end
+
+-- A look again after RETRY seconds, once, while sends are refused (a full queue).
+local RETRY = 5
+local schedule
+local retrying = false
+local function retryLater()
+  if retrying then return end
+  retrying = true
+  C_Timer.After(RETRY, function()
+    retrying = false
+    schedule()
+  end)
+end
+
+-- Sends one of the loot master's own messages about a copy, under the copy's rev sequence. what is
+-- what it says (the entry's listing or stage); a message dropped unsent or refused clears it, so the
+-- next look sends it again, and a refused one asks for that look in RETRY seconds. sent(values) is
+-- told its stamps as it leaves.
+local function sendOwn(kind, entry, field, what, fields, stamps, sent)
+  local sessionId = entry.sid
+  fields.kind, fields.sid, fields.copy = kind, sessionId, entry.copy
+  stamps.rev = "copy:" .. sessionId .. ":" .. entry.copy
+  entry[field] = what
+  local function forget()
+    if entry[field] == what then entry[field] = nil end
+  end
+  local ok, why = Session.Send(kind, fields, { stamps = stamps,
+    still = function()
+      local still = running() and live(sessionId)
+      if not still then forget() end
+      return still
+    end,
+    sent = function(values)
+      local applied = {}
+      for key, value in pairs(fields) do applied[key] = value end
+      for key, value in pairs(values) do applied[key] = value end
+      ns.SessionStore.Apply(me(), applied)
+      if sent then sent(values) end
+    end })
+  if not ok and why ~= "it is malformed" and not why:find("too long") then
+    forget()
+    retryLater()
+  end
+end
+
+local function bossName(drop)
+  local snapshot = drop.raid and ns.Raids.Get(drop.raid)
+  for _, boss in ipairs(snapshot and snapshot.bosses or {}) do
+    if boss.id == drop.boss then return boss.name end
+  end
+end
+
+-- The copy's listing (B): the answer is the loot list's while the copy waits for an award, else the
+-- one last sent.
+local function listing(drop, entry, row)
+  if row then entry.answer = { ANSWER[row.kind], row.kind == "open" and {} or row.names } end
+  local session = own.sessions[entry.sid]
+  local info = drop.raid and ns.Raids.Info(drop.raid)
+  local fields = { copies = session.count, raid = info and info.code, boss = bossName(drop),
+    item = drop.item, answer = entry.answer[1], names = entry.answer[2] }
+  local what = table.concat({ fields.copies, tostring(fields.raid), tostring(fields.boss), fields.item,
+    fields.answer, table.concat(fields.names, ",") }, ";")
+  if entry.listing == what then return end
+  sendOwn("B", entry, "listing", what, fields, { at = function() return session.at or "sessions" end },
+    function(values) session.at = session.at or values.at end)
+end
+
+-- The copy's stage: its award (R A), its roll-off's open call (L), or, after either, none (R N).
+local function stage(drop, entry)
+  local award = drop.key and ns.Records.Get(drop.key)
+  local off = ns.Rolls.Result(drop.id)
+  local what, kind, fields
+  if award and not award.voided then
+    what, kind = "A;" .. drop.key, "R"
+    fields = { outcome = "A", method = award.method, roll = award.roll, winner = award.char, key = drop.key }
+  elseif off and not off.over then
+    local called = {}
+    if off.total then
+      for i, each in ipairs(off.entries) do called[i] = each.name end
+    end
+    what, kind = "L;" .. off.call, "L"
+    fields = { mode = UPPER[off.kind], round = off.round, names = called }
+  elseif entry.called and entry.stage ~= "N" then
+    what, kind, fields = "N", "R", { outcome = "N" }
+  end
+  if not what or what == entry.stage then return end
+  -- Once a call or a result has been queued, members may hold it: a later none must reach them, so
+  -- it is tried again (a refused one included) until it goes.
+  if kind == "L" or fields.outcome == "A" then entry.called = true end
+  local call = off and off.call
+  sendOwn(kind, entry, "stage", what, fields, {}, kind == "L" and function(values)
+    entry.calls[values.rev] = call
+  end or nil)
+end
+
+-- Brings the loot master's sessions up to date with the drops and roll-offs.
+local function refresh()
+  if not running() then return end
+  local rows = {}
+  for _, row in ipairs(ns.Loot.Rows()) do
+    if row.drop then rows[row.drop] = row end
+  end
+  local drops = ns.Drops.List()
+  for _, drop in ipairs(drops) do
+    local entry = own.copies[drop.id]
+    local waits = rows[drop.id] ~= nil and (drop.state == "held" or drop.state == "unresolved")
+      and not drop.key and not drop.practice
+    if entry and entry.retired and waits then entry = nil end
+    if not entry and waits then
+      local corpse = tostring(drop.corpse)
+      local session = own.sessions[own.corpse[corpse] or ""]
+      if not session or session.count >= MAX_COPIES then session = openSession(corpse) end
+      session.count = session.count + 1
+      own.copies[drop.id] = { sid = session.sid, copy = session.count, calls = {} }
+      -- A new copy's sequence never gave a stamp, so it starts at the clock.
+      Session.SetLastStamp("copy:" .. session.sid .. ":" .. session.count, time() - 1)
+    end
+  end
+  for _, drop in ipairs(drops) do
+    local entry = own.copies[drop.id]
+    if entry and not entry.retired then
+      listing(drop, entry, rows[drop.id])
+      stage(drop, entry)
+    end
+  end
+end
+
+-- One look after the moves of a click are done: a reassignment is one R, not an undo and an award.
+local pending = false
+schedule = function()
+  if pending then return end
+  pending = true
+  C_Timer.After(0, function()
+    pending = false
+    refresh()
+  end)
+end
+
+passedOn = function(f, sender)
+  for id, entry in pairs(own.copies) do
+    if entry.sid == f.sid and entry.copy == f.copy and not entry.retired then
+      local off = ns.Rolls.Result(id)
+      if off and not off.over and entry.calls[f.call] == off.call then
+        local ok, why = ns.Rolls.Pass(id, sender)
+        if not ok then log("didn't mark " .. sender .. " passed: " .. why .. ".") end
+      end
+    end
+  end
+end
+
+local function mayPass(call, who)
+  if call.mode == "OPEN" or call.mode == "LC" then return true end
+  for _, each in ipairs(call.names) do
+    if each == who then return true end
+  end
+  return false
+end
+
+-- The player passes on a copy's open call in the game-named loot master's session: whispered to the
+-- loot master as an X, or on the loot master's own copy applied there and never sent. Returns true
+-- (with "already" for a second Pass on the call), or nil and why: "no loot master", "no call" (the
+-- copy has no open call), "not in it" (the call doesn't name the player) or Session.Send's.
+function Session.Pass(sessionId, copy)
+  local master = ns.Roles.LootMaster()
+  if not master then return nil, "no loot master" end
+  local call = ns.SessionStore.OpenCall(master, sessionId, copy)
+  if not call then return nil, "no call" end
+  local player = me()
+  if not mayPass(call, player) then return nil, "not in it" end
+  local key = table.concat({ master, sessionId, copy, call.rev }, ";")
+  if passes[key] then return true, "already" end
+  if ns.IsPlayer(master) then
+    local f = { kind = "X", sid = sessionId, copy = copy, call = call.rev, at = time() }
+    if ns.SessionStore.Answer(master, f, player) then passedOn(f, player) end
+  else
+    local ok, why = Session.Send("X", { sid = sessionId, copy = copy, call = call.rev },
+      { to = master, stamps = { at = "answer:" .. key } })
+    if not ok then return nil, why end
+  end
+  passes[key] = true
+  return true
+end
+
+-- The sessions this copy holds, for the screens (members' view, the loot list, council voting),
+-- newest first: { owner, sid, at, ended, copies } each, its copies by number, each listed one as
+-- { copy, listing (its B's fields), stage (its newest L or R's fields, or nil), call (its open call's
+-- L fields, or nil), canPass (the player may Pass that call), passed (the player passed it) }.
+function Session.View()
+  local list, player = {}, me()
+  for _, session in ipairs(ns.SessionStore.List()) do
+    local copies = {}
+    for copy, held in pairs(session.items) do
+      if held.listing then
+        local call = ns.SessionStore.OpenCall(session.owner, session.sid, copy)
+        local passed = call and passes[table.concat({ session.owner, session.sid, copy, call.rev }, ";")]
+        copies[#copies + 1] = { copy = copy, listing = held.listing, stage = held.stage, call = call,
+          canPass = call ~= nil and session.owner == ns.Roles.LootMaster() and mayPass(call, player),
+          passed = passed == true }
+      end
+    end
+    table.sort(copies, function(a, b) return a.copy < b.copy end)
+    list[#list + 1] = { owner = session.owner, sid = session.sid, at = session.at,
+      ended = session.ended == true, copies = copies }
+  end
+  return list
+end
+
+-- The loot master changes (10.10): every copy ends the previous one's sessions (their open calls
+-- close, their listings and results stay, the answers held for them go), the previous loot master's
+-- own included, and the new one doesn't take them over. Leaving the group forgets every session.
+local master
+local function lootMasterChanged()
+  if not IsInGroup() then
+    ns.SessionStore.Clear()
+    own, passes = { sessions = {}, corpse = {}, copies = {} }, {}
+  end
+  local now = ns.Roles.LootMaster()
+  if master and now ~= master then
+    if master == me() then
+      for sessionId in pairs(own.sessions) do endOwn(sessionId) end
+    end
+    if #ns.SessionStore.EndOwner(master) > 0 then
+      log("ended " .. master .. "'s sessions: they are no longer the loot master.")
+    end
+  end
+  master = now
+  schedule()
+end
+
+ns.On("PARTY_LOOT_METHOD_CHANGED", lootMasterChanged)
+ns.On("GROUP_ROSTER_UPDATE", lootMasterChanged)
+ns.On("PLAYER_ENTERING_WORLD", lootMasterChanged)
+ns.Drops.OnChange(schedule)
+ns.Raids.OnLoad(schedule)
+-- Rolls loads after this file.
+ns.On("ADDON_LOADED", function(addon)
+  if addon == ns.name then ns.Rolls.OnChange(schedule) end
+end)
