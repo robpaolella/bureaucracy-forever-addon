@@ -322,6 +322,17 @@ describe("the Group section", function()
       assert.are.equal("Tanks 2 · 0 in group", drawn()[1].title .. " " .. drawn()[1].count)
     end)
 
+    it("recounts the player's own list when they alone join or leave a group", function()
+      load("raidaaaaa", { roster = { member(ME, "healer") }, standby = {} })
+      open()
+      assert.are.equal("1 · 0 in group", drawn()[1].count)
+      wow.state.group = { ME, "Stranger Unlisted" }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      assert.are.equal("1 · 1 in group", drawn()[1].count)
+      wow.disband()
+      assert.are.equal("1 · 0 in group", drawn()[1].count)
+    end)
+
     it("marks who is in the group as a raid, and drops them when they leave", function()
       wow.state.group, wow.state.groupIsRaid = { ME, CORWIN, MAELIS, DORAN }, true
       open()

@@ -380,7 +380,9 @@ local function signature(state)
   if not state.raid then return "choose:" .. state.choose[2] end
   if state.missing then return "missing:" .. state.missing .. ":" .. state.raid.id .. state.raid.name end
   local note = state.other and (state.groupRaid.id .. state.groupRaid.name .. state.raid.name) or ""
-  return table.concat({ "lists", state.raid.id, note, rowSig(state.roster), rowSig(state.standby) }, "|")
+  -- The player's own row counts as in the group only while grouped.
+  return table.concat({ "lists", state.raid.id, note, tostring(IsInGroup()), rowSig(state.roster),
+    rowSig(state.standby) }, "|")
 end
 
 -- Draws the part under the toolbar into a new frame: the choose, missing or lists state.
