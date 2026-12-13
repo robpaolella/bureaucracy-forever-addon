@@ -967,7 +967,8 @@ end
 
 ask = function()
   local lootMaster = ns.Roles.LootMaster()
-  if not IsInGroup() or not lootMaster or ns.IsPlayer(lootMaster) then return end
+  -- Practice mode sends no loot session message.
+  if not IsInGroup() or not lootMaster or ns.IsPlayer(lootMaster) or ns.Practice() then return end
   local wait = askedAt and askedAt + ASK_EVERY - GetTime() or 0
   if wait > 0 then return askLater(wait) end
   -- Each try counts as the last C, so two never leave less than 30 seconds apart, even after the
@@ -975,6 +976,7 @@ ask = function()
   -- before it went first) is dropped and asks again once its time comes.
   local tried = false
   local ok, why = Session.Send("C", {}, { to = lootMaster, still = function()
+    if ns.Practice() then return false end
     if not tried and askedAt and GetTime() - askedAt < ASK_EVERY then
       askLater(askedAt + ASK_EVERY - GetTime())
       return false

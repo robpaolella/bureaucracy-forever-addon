@@ -1712,6 +1712,21 @@ describe("The loot session (#242)", function()
       assert.equal(2, asks())
     end)
 
+    it("asks nothing in practice mode, dropping a request that waited when it was turned on", function()
+      wow.bossFight(true)
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(5)
+      Session.onIncomplete(RAE, "abc123")
+      tick(60)
+      assert.equal(0, asks())
+      wow.slash("/bf practice")
+      Session.onIncomplete(RAE, "abc124")
+      tick(2)
+      assert.equal(1, asks())
+    end)
+
     it("asks once the sending queue has room when it was full", function()
       local queue = ns.Hub.QueueSession
       ns.Hub.QueueSession = function() return false, "the sending queue is full" end
