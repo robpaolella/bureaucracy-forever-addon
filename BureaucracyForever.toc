@@ -44,6 +44,7 @@ Modules\Trade.lua
 Modules\Invites.lua
 Modules\Loot.lua
 Modules\Settings.lua
+Modules\Group.lua
 Modules\Window.lua
 Modules\RollPopup.lua
 Inbox.lua
