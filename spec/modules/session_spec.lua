@@ -1684,6 +1684,17 @@ describe("The loot session (#242)", function()
       assert.equal(2, asks())
     end)
 
+    it("asks once the sending queue has room when it was full", function()
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(12)
+      assert.equal(0, asks())
+      ns.Hub.QueueSession = queue
+      tick(6)
+      assert.equal(1, asks())
+    end)
+
     it("never sends two C less than 30 seconds apart, even when the game refused the first", function()
       local times = {}
       wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle

@@ -971,7 +971,7 @@ ask = function()
   -- queue held one or the game refused it: one whose first try comes too soon (another queued
   -- before it went first) is dropped and asks again once its time comes.
   local tried = false
-  Session.Send("C", {}, { to = lootMaster, still = function()
+  local ok, why = Session.Send("C", {}, { to = lootMaster, still = function()
     if not tried and askedAt and GetTime() - askedAt < ASK_EVERY then
       askLater(askedAt + ASK_EVERY - GetTime())
       return false
@@ -979,6 +979,8 @@ ask = function()
     tried, askedAt = true, GetTime()
     return true
   end })
+  -- A full queue drains: it asks again then. Out of the group, joining again asks.
+  if not ok and why == "the sending queue is full" then askLater(RETRY) end
 end
 
 -- The second look (10.12): 10 seconds after a session or copy was found lacking or an E differed,
