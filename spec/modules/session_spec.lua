@@ -41,12 +41,15 @@ local function register(ns)
     key = function(f) return "listing:" .. f.copy end,
   })
   -- A call and a result share their key, as 10.6 has it: the newest of either per item copy.
+  -- "L;copy;rev" or, with names, "L;copy;rev;names".
   for _, kind in ipairs({ "L", "R" }) do
     Session.Register(kind, {
-      encode = function(f, stamps) return kind .. ";" .. f.copy .. ";" .. stamps.rev end,
+      encode = function(f, stamps)
+        return kind .. ";" .. f.copy .. ";" .. stamps.rev .. (f.text and (";" .. f.text) or "")
+      end,
       decode = function(body)
-        local copy, rev = body:match("^" .. kind .. ";(%d+);(%d+)$")
-        return copy and { copy = tonumber(copy), rev = tonumber(rev) }
+        local copy, rev, text = body:match("^" .. kind .. ";(%d+);(%d+);?(.*)$")
+        return copy and { copy = tonumber(copy), rev = tonumber(rev), text = text ~= "" and text or nil }
       end,
       allow = allow, apply = apply(kind),
       key = function(f) return "stage:" .. f.copy end,
@@ -79,7 +82,7 @@ local function register(ns)
     allow = allow, apply = apply("P"), guild = true,
     key = function(_, to) return "P:" .. (to or "group") end,
   })
-  -- A summary with no key: never replaced.
+  -- The sessions summary: only the newest is kept.
   Session.Register("E", {
     encode = function(f, stamps) return "E;" .. stamps.at .. ";" .. f.text end,
     decode = function(body)
@@ -87,7 +90,26 @@ local function register(ns)
       return at and { at = tonumber(at), text = text }
     end,
     allow = allow, apply = apply("E"),
+    key = function() return "E" end,
   })
+  -- The council's kinds, as "<kind>;id;n", each with 10.6's key: a relay per person per copy, a
+  -- tally per copy, one council, Want it sharing Pass's key per call, a vote per call; and Y, a
+  -- made-up kind with no key, never replaced.
+  local keys = {
+    A = function(f) return "relay:" .. f.id end, T = function(f) return "tally:" .. f.id end,
+    U = function() return "U" end, W = function(f) return "answer:" .. f.id end,
+    V = function(f) return "vote:" .. f.id end,
+  }
+  for _, kind in ipairs({ "A", "T", "U", "W", "V", "Y" }) do
+    Session.Register(kind, {
+      encode = function(f) return kind .. ";" .. f.id .. ";" .. f.n end,
+      decode = function(body)
+        local id, n = body:match("^" .. kind .. ";([^;]+);(%d+)$")
+        return id and { id = id, n = tonumber(n) }
+      end,
+      allow = allow, apply = apply(kind), key = keys[kind],
+    })
+  end
 end
 
 describe("Session", function()
@@ -271,6 +293,20 @@ describe("Session", function()
       tick(10)
       assert.are.equal(1, #got)
     end)
+
+    for _, kind in ipairs({ "L", "E" }) do
+      it("carry a long " .. kind .. " too, rebuilt from the last chunk to the first", function()
+        local fields = kind == "L" and { copy = 2, text = long } or { text = long }
+        local stamps = kind == "L" and { rev = 1792000500 } or { at = 1792000500 }
+        Session.Send(kind, fields, { stamps = stamps })
+        for _ = 1, 5 do tick(1) end
+        local messages = sent()
+        assert.are.equal(3, #messages)
+        zoeLoots()
+        for n = 3, 1, -1 do receive(messages[n].text) end
+        assert.are.same({ kind, long, ZOE }, { got[1][1], got[1][2].text, got[1][3] })
+      end)
+    end
 
     it("are not used for a body that fits 247 bytes", function()
       local text = string.rep("a", 247 - #"B;1;1792000002;")
@@ -482,8 +518,43 @@ describe("Session", function()
       wow.bossFight(false)
       for _ = 1, 30 do tick(1) end
       assert.are.same({ "B;2;" .. stamp .. ";two", "R;1;" .. (stamp + 1), "B;1;" .. stamp .. ";new", "X;6;1",
-        "X;5;2", "C", "P;0", "P;0", "E;" .. stamp .. ";a", "E;" .. stamp .. ";b" }, texts())
+        "X;5;2", "C", "P;0", "P;0", "E;" .. stamp .. ";b" }, texts())
       assert.are.equal("GUILD", sent()[8].channel)
+    end)
+
+    it("keeps only the newest of the council's kinds per their keys in a boss fight", function()
+      local function send(kind, id, n) Session.Send(kind, { id = id, n = n }) end
+      wow.bossFight(true)
+      send("A", "c1:Bo", 1)
+      send("A", "c1:Cy", 1)
+      send("A", "c1:Bo", 2)
+      send("T", "c1", 1)
+      send("T", "c1", 2)
+      send("T", "c2", 1)
+      send("U", "u", 1)
+      send("U", "u", 2)
+      Session.Send("W", { id = "5", n = 1 }, { to = ZOE })
+      Session.Send("X", { call = 5 }, { to = ZOE, stamps = { at = 3 } })
+      Session.Send("V", { id = "5", n = 1 }, { to = ZOE })
+      Session.Send("V", { id = "5", n = 2 }, { to = ZOE })
+      send("Y", "y", 1)
+      send("Y", "y", 2)
+      wow.bossFight(false)
+      for _ = 1, 30 do tick(1) end
+      assert.are.same({ "A;c1:Cy;1", "A;c1:Bo;2", "T;c1;2", "T;c2;1", "U;u;2", "X;5;3", "V;5;2", "Y;y;1",
+        "Y;y;2" }, texts())
+    end)
+
+    it("keeps what a newer message would replace when the newer one doesn't fit", function()
+      wow.bossFight(true)
+      for copy = 1, 100 do Session.Send("B", { copy = copy, text = "x" }, { stamps = { rev = 5 } }) end
+      assert.is_false(Session.Send("B", { copy = 1, text = string.rep("y", 400) }, { stamps = { rev = 6 } }))
+      assert.is_true(Session.Send("B", { copy = 1, text = "z" }, { stamps = { rev = 6 } }))
+      wow.bossFight(false)
+      for _ = 1, 110 do tick(1) end
+      local list = texts()
+      assert.are.equal(100, #list)
+      assert.are.same({ "B;2;5;x", "B;1;6;z" }, { list[1], list[100] })
     end)
 
     it("keeps a chunked message's chunks together and replaces none out of a fight", function()

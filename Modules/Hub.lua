@@ -432,10 +432,16 @@ function Hub.QueueSession(message)
   elseif message.target and not inGroup(message.target) then
     return false, message.target .. " isn't in the group"
   end
-  if fighting and message.key then
-    filterQueue(function(other) return other.bodies or other.key ~= message.key end)
+  -- What it replaces counts as gone, but is dropped only once the new one fits.
+  local function kept(other)
+    return not (fighting and message.key) or other.bodies or other.key ~= message.key
   end
-  if load() + message.size > QUEUE_SIZE then return false, "the sending queue is full" end
+  local replaced = 0
+  for _, other in ipairs(queue) do
+    if not kept(other) then replaced = replaced + (other.size or 1) end
+  end
+  if load() - replaced + message.size > QUEUE_SIZE then return false, "the sending queue is full" end
+  filterQueue(kept)
   queue[#queue + 1] = message
   if not waiting then pump() end
   return true
