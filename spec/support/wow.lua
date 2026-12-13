@@ -331,9 +331,11 @@ local function installGlobals(metadata)
   _G.SendChatMessage = protected("SendChatMessage", sendChat)
   _G.C_ChatInfo = {
     SendChatMessage = protected("SendChatMessage", sendChat),
-    -- wow.state.sendResult, when set, is what the game returns instead, and nothing is sent.
+    -- wow.state.sendResult, when set, is what the game returns instead, and nothing is sent;
+    -- wow.state.guildSendResult does so for the GUILD channel alone.
     SendAddonMessage = function(prefix, text, channel, target)
       if wow.state.sendResult then return wow.state.sendResult end
+      if channel == "GUILD" and wow.state.guildSendResult then return wow.state.guildSendResult end
       -- Presence (#243) is sent by every copy at login, which the other specs don't look at: the
       -- add-on's own, with its version (0.0.0-dev here), is kept in wow.presenceMessages unless
       -- wow.state.presenceShown is set.

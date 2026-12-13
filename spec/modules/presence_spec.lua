@@ -412,6 +412,22 @@ describe("Presence (#243)", function()
       end)
     end
 
+    it("keeps sending to the group while the GUILD channel refuses everything", function()
+      wow.state.inGuild = true
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.state.guildSendResult = Enum.SendAddonMessageResult.GeneralError
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(11)
+      wow.state.group = { DEE, RAE }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(30)
+      assert.same({ { "P;1;" .. ns.version, "PARTY" } }, sent())
+      -- The guild message is still waiting and goes once the channel works.
+      wow.state.guildSendResult = nil
+      tick(10)
+      assert.same({ { "P;1;" .. ns.version, "PARTY" }, { "P;1;" .. ns.version, "GUILD" } }, sent())
+    end)
+
     it("tells the screens when this player joins or leaves a group", function()
       wow.state.group, wow.state.groupIsRaid = nil, false
       wow.fire("PLAYER_ENTERING_WORLD", true, false)

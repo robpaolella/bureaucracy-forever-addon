@@ -352,7 +352,20 @@ end
 
 -- Sends the message at the head of the queue, and says how long to wait before the next.
 local function sendHead()
+  -- A GUILD message the game refused waits its turn: another message goes first, so a guild channel
+  -- that has stopped working never holds up the group's (10.11).
+  local now = GetTime()
+  if queue[1].retryAt and queue[1].retryAt > now then
+    for i = 2, #queue do
+      if not (queue[i].retryAt and queue[i].retryAt > now) then
+        table.insert(queue, 1, table.remove(queue, i))
+        break
+      end
+    end
+    if queue[1].retryAt and queue[1].retryAt > now then return queue[1].retryAt - now end
+  end
   local message = queue[1]
+  message.retryAt = nil
   local channel = message.channel or groupChannel()
   if not channel then
     dropQueue()
@@ -396,6 +409,10 @@ local function sendHead()
   if not message.failed then
     message.failed = true
     ns.Log("Sync: the game didn't send a message (" .. tostring(result) .. "); trying it again.")
+  end
+  if message.channel == "GUILD" and #queue > 1 then
+    message.retryAt = GetTime() + FAILED_WAIT
+    return PACE
   end
   return FAILED_WAIT
 end
