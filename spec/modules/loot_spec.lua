@@ -636,7 +636,7 @@ describe("the loot list", function()
             assert.equal(ns.Loot.ONLY_LM, button.reason)
           end
         end
-        assert.is_false(ns.Loot.drawn.takePanel and ns.Loot.drawn.takePanel:IsShown() or false)
+        assert.is_false(ns.Loot.takePanel ~= nil and ns.Loot.takePanel:IsShown())
       end)
 
       it("drops a copy awarded, brings it back on an undo, and drops an ended session's copies", function()
