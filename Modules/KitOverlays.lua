@@ -2,7 +2,9 @@
 -- DESIGN.md Components and its kit-overlays state): the picker and its menu, the tooltip, the
 -- minimap button's look, the notice and the small pop-up outside the window, each built from Kit's
 -- values and helpers alone, and the kit-overlays page of /bf toolkit drawing each in its states.
--- The minimap button (Minimap) is drawn with these; Notice.Raise is unchanged.
+-- The minimap button (Minimap) is drawn with these. The notice also takes a wider size, a body, a
+-- small line, a red note, an address to copy and actions disabled with their reason (#231), and the
+-- radio option rows are here; Notice and OutsideHandout draw with them.
 -- Assumptions, not yet seen in WoW Forever (#227 checks): Esc closes a frame named in UIMenus
 -- before any in UISpecialFrames, as the game's own menus close (UISpecialFrames where there is no
 -- UIMenus); a frame covering the screen under an open menu takes the click outside it; with no
@@ -404,17 +406,64 @@ end
 
 -- Notice ----------------------------------------------------------------------------------------
 
--- A notice: 420 wide, in the middle of parent (the screen unless given); a 20 Newsreader title,
--- its text, and view.actions ({ words, primary, onClick }) on the right, the main one primary;
--- × at the top right. An action or × hides it (× runs view.onClose).
+-- The wider notice (design B, decisions.md, New kinds of element 5): the start question, the council
+-- picker and the hand-out question.
+Kit.NOTICE_WIDE = 640
+
+-- A notice action's state: enabled (reason nil) in its own look, or disabled with its reason, which
+-- it always has and shows in the shared tooltip on hover (DESIGN.md, Buttons).
+function Kit.NoticeActionState(button, reason)
+  if reason ~= nil and (type(reason) ~= "string" or not reason:find("%S")) then
+    error("Kit.NoticeActionState: a disabled action needs a reason", 2)
+  end
+  button.reason = reason
+  local look = BUTTON[reason and "disabled" or button.kind]
+  local fill = button.box.fill or button.box
+  Kit.Tint(fill, look.fill)
+  if button.box.line then Kit.Tint(button.box.line, reason and look.fill or look.line) end
+  button.text:SetTextColor(Kit.Color(look.text))
+  if reason then button:Disable() else button:Enable() end
+end
+
+local function newAction(frame, action)
+  local kind = action.primary and "primary" or "secondary"
+  local button = newButton(frame, action.words, kind, function()
+    if not action.keep then frame:Hide() end
+    if action.onClick then action.onClick(frame) end
+  end)
+  button.kind = kind
+  local look = BUTTON[kind]
+  local fill = button.box.fill or button.box
+  button:SetScript("OnEnter", function(self)
+    if self.reason then
+      Kit.ShowTooltip(self, { action.words, self.reason })
+    else
+      Kit.Tint(fill, look.hover)
+    end
+  end)
+  button:SetScript("OnLeave", function(self)
+    if self.reason then Kit.HideTooltip() else Kit.Tint(fill, look.fill) end
+  end)
+  if action.disabled then Kit.NoticeActionState(button, action.disabled) end
+  return button
+end
+
+-- A notice: 420 wide (view.width, Kit.NOTICE_WIDE for the wider one), in the middle of parent (the
+-- screen unless given); top to bottom a 20 Newsreader title, its text (the lead), view.body (a
+-- function(notice, width) returning a frame it made, placed 12 under the text with its own height),
+-- view.small (a 12 fg-3 line), view.note (a red note bar), view.copy ({ label, text, hint }: an address
+-- to copy, selected) and view.actions ({ words, primary, onClick, disabled = reason, keep }) on the
+-- right, Later or OK first and the main one primary last; × at the top right. An action hides it
+-- unless it keeps it; × runs view.onClose.
 function Kit.Notice(view, parent)
+  local width = view.width or Kit.size.notice
   local notice = CreateFrame("Frame", nil, parent or UIParent)
-  notice:SetWidth(Kit.size.notice)
+  notice:SetWidth(width)
   notice:SetPoint("CENTER", parent or UIParent, "CENTER", 0, 0)
   notice:SetFrameStrata("DIALOG")
   notice:EnableMouse(true)
   notice.box = Kit.BorderedBox(notice, Kit.radius.card, FLOAT_LINE, FLOAT_FILL)
-  local inner = Kit.size.notice - 2 * NOTICE_PAD
+  local inner = width - 2 * NOTICE_PAD
   notice.close = newClose(notice, Kit.size.close, function()
     notice:Hide()
     if view.onClose then view.onClose() end
@@ -427,16 +476,83 @@ function Kit.Notice(view, parent)
   notice.text = Kit.Text(notice, "body")
   notice.text:SetWidth(inner)
   Kit.SetText(notice.text, view.text)
-  notice.actions = newActions(notice, view)
+  if view.body then notice.body = view.body(notice, inner) end
+  if view.small then
+    notice.small = Kit.Text(notice, "help")
+    notice.small:SetWidth(inner)
+    Kit.SetText(notice.small, view.small)
+  end
+  if view.note then notice.note = Kit.NoteBar(notice, "stop", inner, view.note) end
+  if view.copy then
+    notice.copy = ns.KitControls.Field(notice, inner, { label = view.copy.label, copy = view.copy.text,
+      copyHint = view.copy.hint })
+  end
+  notice.actions = {}
+  for i, action in ipairs(view.actions or {}) do notice.actions[i] = newAction(notice, action) end
   Kit.AfterFonts(function()
     if not Kit.Width(notice.text) or not Kit.Width(notice.title) then return false end
     local y = NOTICE_PAD + notice.title:GetStringHeight() + 8
     notice.text:SetPoint("TOPLEFT", notice, "TOPLEFT", NOTICE_PAD, -y)
-    y = y + notice.text:GetStringHeight() + 16
+    y = y + notice.text:GetStringHeight()
+    local function stack(piece, gap, tall)
+      piece:ClearAllPoints()
+      piece:SetPoint("TOPLEFT", notice, "TOPLEFT", NOTICE_PAD, -(y + gap))
+      y = y + gap + tall
+    end
+    if notice.body then stack(notice.body, 12, notice.body:GetHeight()) end
+    if notice.small then stack(notice.small, 12, notice.small:GetStringHeight()) end
+    if notice.note then stack(notice.note, 12, notice.note:GetHeight()) end
+    if notice.copy then
+      -- Its label sits 4 above it, its hint 4 under.
+      stack(notice.copy, 12 + notice.copy.label:GetStringHeight() + 4, notice.copy:GetHeight())
+      y = y + 4 + notice.copy.note:GetStringHeight()
+    end
+    y = y + 16
     placeActions(notice, notice.actions, NOTICE_PAD, -y)
     notice:SetHeight(y + Kit.size.button.height + NOTICE_PAD)
   end)
   return notice
+end
+
+-- The radio option rows (design B, decisions.md, New kinds of element 5): a row 40 high, its radio
+-- and words at the left and a quiet line at the right; selected, a teal line and wash and the radio's
+-- teal dot. One of a list is chosen; onClick(row) runs on a click.
+Kit.option = {
+  normal = { fill = "ink-850", line = "line-strong", ring = "line-strong" },
+  selected = { fill = "teal-wash", line = "teal", ring = "teal" },
+}
+Kit.OPTION_HEIGHT, Kit.OPTION_GAP = 40, 6
+
+function Kit.OptionState(row, selected)
+  local look = Kit.option[selected and "selected" or "normal"]
+  Kit.Tint(row.box.fill, look.fill)
+  Kit.Tint(row.box.line, look.line)
+  row.ring:SetVertexColor(Kit.Color(look.ring))
+  row.dot:SetShown(selected and true or false)
+  row.selected = selected and true or false
+end
+
+function Kit.OptionRow(parent, width, words, sub, selected, onClick)
+  local row = CreateFrame("Button", nil, parent)
+  row:SetSize(width, Kit.OPTION_HEIGHT)
+  row.box = Kit.BorderedBox(row, Kit.radius.control, "line-strong", "ink-850")
+  row.ring = Kit.Image(row, "Circle.tga", 14, 14, "line-strong", "BORDER")
+  row.ring:SetPoint("LEFT", row, "LEFT", 10, 0)
+  row.hole = Kit.Image(row, "Circle.tga", 12, 12, "ink-700", "ARTWORK")
+  row.hole:SetPoint("CENTER", row.ring, "CENTER", 0, 0)
+  row.dot = Kit.Image(row, "Circle.tga", 6, 6, "teal", "OVERLAY")
+  row.dot:SetPoint("CENTER", row.ring, "CENTER", 0, 0)
+  row.text = Kit.Text(row, "strong")
+  row.text:SetPoint("LEFT", row, "LEFT", 34, 0)
+  Kit.SetText(row.text, words)
+  if sub then
+    row.sub = Kit.Text(row, "help")
+    row.sub:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    Kit.SetText(row.sub, sub)
+  end
+  row:SetScript("OnClick", function(self) if onClick then onClick(self) end end)
+  Kit.OptionState(row, selected)
+  return row
 end
 
 -- Small pop-up ----------------------------------------------------------------------------------

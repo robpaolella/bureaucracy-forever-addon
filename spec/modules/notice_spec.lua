@@ -1,3 +1,4 @@
+-- luacheck: max line length 130
 local wow = require("spec.support.wow")
 
 local URL = "https://github.com/robpaolella/bureaucracy-forever-addon/releases/latest"
@@ -8,6 +9,31 @@ local function tree(id, addon)
     startsAt = 1792000000, durationMin = 240, generated = 1791990000,
     addon = addon, bosses = {}, awards = {}, reserves = {},
   }
+end
+
+local function deepCopy(value)
+  if type(value) ~= "table" then return value end
+  local out = {}
+  for k, v in pairs(value) do out[k] = deepCopy(v) end
+  return out
+end
+
+-- What the notice on screen shows: { title, text, note, copy, label, hint, actions (words) }, or nil.
+local function drawn(N)
+  local n = N.notice
+  if not (N.frame:IsShown() and n and n:IsShown()) then return nil end
+  local actions = {}
+  for i, b in ipairs(n.actions) do actions[i] = b.text:GetText() end
+  return { title = n.title:GetText(), text = n.text:GetText(), note = n.note and n.note.text:GetText(),
+    copy = n.copy and n.copy:GetText(), label = n.copy and n.copy.label:GetText(),
+    hint = n.copy and n.copy.note:GetText(), actions = actions }
+end
+
+local function press(N, words)
+  for _, b in ipairs(N.notice.actions) do
+    if b.text:GetText() == words then return wow.click(function() b.scripts.OnClick(b) end) end
+  end
+  error("no action " .. words)
 end
 
 describe("the update notice", function()
@@ -24,56 +50,44 @@ describe("the update notice", function()
     ns.Raids.Load(snapshot, origin or "pasted")
   end
 
-  local function texts()
-    local out = { N.frame.lead.text, N.frame.hint.text, N.frame.link.text }
-    for _, b in ipairs(N.frame.buttons) do
-      if b:IsShown() then out[#out + 1] = b.label.text end
-    end
-    return table.concat(out, "\n")
-  end
-
-  it("shows the version, the copyable link and Close when the snapshot names a newer version", function()
+  it("is design A's update-notice: its title, words, the address to copy and OK", function()
     load("1.3.0")
-    assert.is_true(N.frame:IsShown())
-    assert.matches("|cffffffffBureaucracy Forever|r", N.frame.lead.text, 1, true)
-    assert.matches("A newer .* is out: |cff40ff401.3.0|r %(you have 0.0.0%-dev%)%.", N.frame.lead.text)
-    assert.equals("Copy the link (Ctrl+C), download it, replace the add-on folder, then /reload. "
-      .. "The desktop helper updates it for you.", N.frame.hint.text)
-    assert.equals(URL, N.frame.link.text)
-    assert.is_true(N.frame.link:IsShown())
-    assert.is_true(N.frame.link.focused)
-    assert.is_true(N.frame.link.highlighted)
-    assert.is_true(N.frame.icon:IsShown())
-    assert.is_true(N.frame.buttons[1]:IsShown())
-    assert.equals("Close", N.frame.buttons[1].label.text)
-    assert.is_false(N.frame.buttons[2]:IsShown())
+    assert.are.same({ title = "A newer version is out",
+      text = "Version 1.3.0 of the add-on is out; you have 0.0.0-dev. Download it from the page below and "
+        .. "install it after the raid.",
+      copy = URL, label = "DOWNLOAD PAGE", hint = "Press Ctrl+C to copy the address.", actions = { "OK" } },
+      drawn(N))
+    assert.are.equal("copy", N.notice.copy.state)
+    assert.is_true(N.notice.copy.highlighted)
+    assert.are.equal("primary", N.notice.actions[1].kind)
+    assert.are.equal(420, N.notice:GetWidth())
   end)
 
-  it("puts the link back when it is typed in", function()
+  it("puts the address back when it is typed in", function()
     load("1.3.0")
-    N.frame.link:SetText("changed")
-    N.frame.link.scripts.OnTextChanged(N.frame.link, true)
-    assert.equals(URL, N.frame.link.text)
+    local copy = N.notice.copy
+    copy:SetText("changed")
+    copy.scripts.OnTextChanged(copy, true)
+    assert.equals(URL, copy:GetText())
   end)
 
   it("shows nothing for the same version, an older one or an unreadable one", function()
     for _, version in ipairs({ "0.0.0", "0.0.0-dev", "garbage", "" }) do
       load(version)
     end
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
   end)
 
   it("shows nothing when the snapshot is loaded from the inbox with no newer version", function()
     ns.Raids.ReplaceInbox({ assert(ns.Snapshot.Validate(tree("raid00001", { version = "0.0.0", url = URL }),
       ns.version)) })
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
   end)
 
   it("shows for a snapshot from the inbox", function()
     ns.Raids.ReplaceInbox({ assert(ns.Snapshot.Validate(tree("raid00001", { version = "2.0.0", url = URL }),
       ns.version)) })
-    assert.is_true(N.frame:IsShown())
-    assert.matches("2.0.0", texts())
+    assert.matches("Version 2.0.0 of", drawn(N).text, 1, true)
   end)
 
   it("shows for a pasted snapshot", function()
@@ -81,25 +95,31 @@ describe("the update notice", function()
       .. "env = \"staging\", name = \"Onyxia\", startsAt = 1792000000, durationMin = 120, "
       .. "generated = 1791990000, addon = { version = \"1.0.0\", url = \"" .. URL .. "\" }, "
       .. "bosses = {}, reserves = {}, awards = {} }")
-    assert.is_true(N.frame:IsShown())
-    assert.matches("1.0.0", N.frame.lead.text)
+    assert.matches("Version 1.0.0 of", drawn(N).text, 1, true)
   end)
 
-  it("closes with Close and stays closed for the same version", function()
+  it("closes with OK and stays closed for the same version", function()
     load("1.3.0")
-    wow.click(function() N.frame.buttons[1].scripts.OnClick(N.frame.buttons[1]) end)
+    press(N, "OK")
+    assert.is_nil(drawn(N))
     assert.is_false(N.frame:IsShown())
     load("1.3.0", "raid00002")
     load("1.2.0", "raid00003")
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
+  end)
+
+  it("closes with the close mark", function()
+    load("1.3.0")
+    N.notice.close.scripts.OnClick(N.notice.close)
+    assert.is_nil(drawn(N))
+    assert.is_nil(N.Shown())
   end)
 
   it("shows again for a still newer version", function()
     load("1.3.0")
-    N.frame.buttons[1].scripts.OnClick(N.frame.buttons[1])
+    press(N, "OK")
     load("1.4.0", "raid00002")
-    assert.is_true(N.frame:IsShown())
-    assert.matches("1.4.0", N.frame.lead.text)
+    assert.matches("1.4.0", drawn(N).text, 1, true)
   end)
 
   it("shows again at the next login", function()
@@ -107,30 +127,40 @@ describe("the update notice", function()
     ns = wow.start()
     N = ns.Notice
     load("1.3.0")
-    assert.is_true(N.frame:IsShown())
+    assert.is_not_nil(drawn(N))
   end)
 
-  it("closes with Escape", function()
+  it("closes with Escape: its frame is listed and hiding it closes the notice", function()
     load("1.3.0")
     local found = false
     for _, name in ipairs(UISpecialFrames) do
       if name == "BureaucracyForeverNotice" then found = true end
     end
     assert.is_true(found)
+    N.frame:Hide()
+    assert.is_nil(N.Shown())
+    assert.is_false(N.notice:IsShown())
+  end)
+
+  it("says Install it after the raid when the snapshot gives no address", function()
+    N.CheckUpdate({ version = "9.0.0" })
+    local d = drawn(N)
+    assert.are.equal("Version 9.0.0 of the add-on is out; you have 0.0.0-dev. Install it after the raid.", d.text)
+    assert.is_nil(d.copy)
   end)
 
   describe("in a boss fight", function()
     it("waits until the fight ends, then shows once", function()
       wow.bossFight(true)
       load("1.3.0")
-      assert.is_false(N.frame:IsShown())
+      assert.is_nil(drawn(N))
       assert.is_not_nil(N.Pending())
       wow.bossFight(false)
-      assert.is_true(N.frame:IsShown())
+      assert.is_not_nil(drawn(N))
       assert.is_nil(N.Pending())
-      N.frame.buttons[1].scripts.OnClick(N.frame.buttons[1])
+      press(N, "OK")
       wow.fire("ENCOUNTER_END", 1, "Boss", 0, 5, 1)
-      assert.is_false(N.frame:IsShown())
+      assert.is_nil(drawn(N))
     end)
 
     it("shows only the newest version raised during the fight", function()
@@ -138,29 +168,59 @@ describe("the update notice", function()
       load("1.3.0")
       load("1.4.0", "raid00002")
       wow.bossFight(false)
-      assert.matches("1.4.0", N.frame.lead.text)
+      assert.matches("1.4.0", drawn(N).text, 1, true)
+      press(N, "OK")
+      assert.is_nil(drawn(N))
     end)
 
     it("shows nothing at the end of a fight when none is waiting", function()
       wow.bossFight(true)
       wow.bossFight(false)
-      assert.is_false(N.frame:IsShown())
+      assert.is_nil(drawn(N))
     end)
   end)
 
-  describe("the shared window", function()
-    it("draws a notice with its own buttons and runs the clicked one's action after closing", function()
+  describe("the shared notice", function()
+    it("draws a notice with its own actions and runs the clicked one's action after closing", function()
       local ran
-      N.Raise("handover", { lead = "You're now the loot master.", hint = "More.",
-        buttons = { { label = "Open awards", onClick = function() ran = N.frame:IsShown() end },
-          { label = "OK" } } })
-      assert.is_false(N.frame.icon:IsShown())
-      assert.is_false(N.frame.link:IsShown())
-      assert.equals("Open awards", N.frame.buttons[1].label.text)
-      assert.equals("OK", N.frame.buttons[2].label.text)
-      N.frame.buttons[1].scripts.OnClick(N.frame.buttons[1])
+      N.Raise("handover", { title = "Title", text = "More.",
+        actions = { { words = "OK" }, { words = "Go", primary = true, onClick = function()
+          ran = N.notice:IsShown()
+        end } } })
+      assert.are.same({ "OK", "Go" }, drawn(N).actions)
+      press(N, "Go")
       assert.is_false(ran)
-      assert.is_false(N.frame:IsShown())
+      assert.is_nil(drawn(N))
+    end)
+
+    it("draws a red note under the text and a wider notice when asked", function()
+      N.Raise("reload", { title = "Reserves have locked", text = "Reload to load the final list.",
+        note = "Not reloaded: you're in combat. Reload once it ends.", width = ns.Kit.NOTICE_WIDE,
+        actions = { { words = "Later" }, { words = "Reload", primary = true } } })
+      assert.are.equal("Not reloaded: you're in combat. Reload once it ends.", drawn(N).note)
+      assert.are.equal("stop", N.notice.note.tone)
+      assert.are.equal(640, N.notice:GetWidth())
+    end)
+
+    it("shows a second notice once the first is closed, not over it", function()
+      N.Raise("a", { title = "A", text = "a" })
+      N.Raise("b", { title = "B", text = "b" })
+      assert.are.equal("A", drawn(N).title)
+      assert.are.same({ showing = "a", held = "b" }, N.State())
+      press(N, "OK")
+      assert.are.equal("B", drawn(N).title)
+      press(N, "OK")
+      assert.is_nil(drawn(N))
+    end)
+
+    it("replaces the notice on screen with a later one of the same key", function()
+      N.Raise("a", { title = "A", text = "first" })
+      local first = N.notice
+      N.Raise("a", { title = "A", text = "second" })
+      assert.is_false(first:IsShown())
+      assert.are.equal("second", drawn(N).text)
+      press(N, "OK")
+      assert.is_nil(drawn(N))
     end)
   end)
 end)
@@ -177,7 +237,7 @@ describe("the loot master handover notice", function()
   before_each(function()
     ns = wow.start()
     N = ns.Notice
-    wow.state.group = { ME, "Konvett-Realm", "Other" }
+    wow.state.group = { ME, "Corwin Ashdown", "Other" }
     wow.state.groupIsRaid = true
     wow.state.lootMethod = { "master", nil, 2 }
     wow.fire("PLAYER_ENTERING_WORLD", false, false)
@@ -185,7 +245,7 @@ describe("the loot master handover notice", function()
 
   local function addAwards(n)
     local snapshot = assert(ns.Snapshot.Validate({
-      formatVersion = 1, raid = "raid00001", code = "SRAID1", env = "staging", name = "Molten Core",
+      formatVersion = 1, raid = "raid00001", code = "SRAID1", env = "staging", name = "Hyjal Summit",
       startsAt = 1792000000, durationMin = 240, generated = 1791990000,
       addon = { version = "0.0.0", url = URL }, bosses = {},
       awards = {}, reserves = {},
@@ -196,72 +256,99 @@ describe("the loot master handover notice", function()
     for i = 1, n do ns.db.awards.raid00001[i] = { char = "X" } end
   end
 
-  it("names the previous loot master and the awards held, with Open awards and OK", function()
-    addAwards(12)
-    masterIs(0)
-    assert.is_true(N.frame:IsShown())
-    assert.equals("|cffffffffYou're now the loot master.|r", N.frame.lead.text)
-    assert.equals("Konvett's 12 awards are loaded as history. Your add-on now hands out and records "
-      .. "awards, and other officers' add-ons follow you.", N.frame.hint.text)
-    assert.is_false(N.frame.icon:IsShown())
-    assert.equals("Open awards", N.frame.buttons[1].label.text)
-    assert.equals("OK", N.frame.buttons[2].label.text)
-  end)
+  it("is design B's notice-handover: the previous loot master, the awards for the raid, OK and Open Loot",
+    function()
+      addAwards(9)
+      masterIs(0)
+      assert.are.same({ title = "You're now the loot master",
+        text = "Corwin Ashdown's 9 awards for Hyjal Summit are loaded as history. Your add-on now hands out "
+          .. "and records awards, and other officers' add-ons follow you. Items Corwin still holds stay on "
+          .. "their To trade list.", actions = { "OK", "Open Loot" } }, drawn(N))
+      assert.are.same({ "secondary", "primary" }, { N.notice.actions[1].kind, N.notice.actions[2].kind })
+    end)
 
   it("reads 0 with no raid selected, and 1 award in the singular", function()
     masterIs(0)
-    assert.matches("Konvett's 0 awards", N.frame.hint.text)
-    N.frame.buttons[2].scripts.OnClick(N.frame.buttons[2])
+    assert.matches("^Corwin Ashdown's 0 awards are loaded as history%.", drawn(N).text)
+    press(N, "OK")
     wow.state.lootMethod = { "master", nil, 2 }
     wow.fire("PARTY_LOOT_METHOD_CHANGED")
     addAwards(1)
     masterIs(0)
-    assert.matches("Konvett's 1 award is", N.frame.hint.text)
+    assert.matches("^Corwin Ashdown's 1 award for Hyjal Summit is loaded", drawn(N).text)
   end)
 
   it("shows nothing for a change to someone else", function()
     wow.state.lootMethod = { "master", nil, 3 }
     wow.fire("PARTY_LOOT_METHOD_CHANGED")
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
   end)
 
   it("shows nothing when no loot master was seen before", function()
     wow.state.lootMethod = { "group", 0, 0 }
     ns = wow.start()
-    wow.state.group = { ME, "Konvett" }
+    wow.state.group = { ME, "Corwin Ashdown" }
     wow.fire("PLAYER_ENTERING_WORLD", false, false)
     masterIs(0)
-    assert.is_false(ns.Notice.frame:IsShown())
+    assert.is_nil(drawn(ns.Notice))
   end)
 
-  it("Open awards opens the window on the Awards tab and closes the notice; OK closes it", function()
+  it("Open Loot opens the closed window at Loot and closes the notice; OK closes it", function()
     masterIs(0)
-    wow.click(function() N.frame.buttons[1].scripts.OnClick(N.frame.buttons[1]) end)
-    assert.is_false(N.frame:IsShown())
-    assert.is_true(ns.UI.window:IsShown())
-    assert.equals("Awards", ns.UI.selected)
+    assert.is_false(ns.Window.frame ~= nil and ns.Window.frame:IsShown())
+    press(N, "Open Loot")
+    assert.is_nil(drawn(N))
+    assert.is_true(ns.Window.frame:IsShown())
+    assert.equals("loot", ns.Window.Section())
     masterIs(2)
     masterIs(0)
-    N.frame.buttons[2].scripts.OnClick(N.frame.buttons[2])
-    assert.is_false(N.frame:IsShown())
+    press(N, "OK")
+    assert.is_nil(drawn(N))
+  end)
+
+  it("Open Loot selects Loot in a window already open on another section", function()
+    ns.Window.Open("settings")
+    masterIs(0)
+    press(N, "Open Loot")
+    assert.is_true(ns.Window.frame:IsShown())
+    assert.equals("loot", ns.Window.Section())
+  end)
+
+  it("works with the old window gone", function()
+    local ui = ns.UI
+    finally(function() ns.UI = ui end)
+    addAwards(2)
+    -- The game makes the player loot master (other modules hear it too), then the notice is read.
+    wow.state.lootMethod = { "master", 0, 0 }
+    ns.UI = nil
+    N.Handover("Corwin Ashdown")
+    assert.matches("^Corwin Ashdown's 2 awards", drawn(N).text)
+    -- Open Loot calls only the new window (whose sections still read the old one until #249).
+    local opened = {}
+    local open = ns.Window.Open
+    finally(function() ns.Window.Open = open end)
+    ns.Window.Open = function(key) opened[#opened + 1] = key end
+    press(N, "Open Loot")
+    assert.are.same({ "loot" }, opened)
+    assert.is_nil(drawn(N))
   end)
 
   it("still shows after a /reload, since the first look at the world seeds the memory", function()
     ns = wow.start()
     N = ns.Notice
-    wow.state.group = { ME, "Konvett" }
+    wow.state.group = { ME, "Corwin Ashdown" }
     wow.state.groupIsRaid = true
     wow.state.lootMethod = { "master", nil, 2 }
     wow.fire("PLAYER_ENTERING_WORLD", false, true)
     masterIs(0)
-    assert.is_true(N.frame:IsShown())
+    assert.is_not_nil(drawn(N))
   end)
 
   it("keeps the last loot master when master loot goes off and on", function()
     wow.state.lootMethod = { "group", 0, 0 }
     wow.fire("PARTY_LOOT_METHOD_CHANGED")
     masterIs(0)
-    assert.matches("Konvett's", N.frame.hint.text)
+    assert.matches("^Corwin Ashdown's", drawn(N).text)
   end)
 
   it("forgets the previous loot master on leaving the group", function()
@@ -271,7 +358,7 @@ describe("the loot master handover notice", function()
     wow.state.lootMethod = { "group", 0, 0 }
     wow.fire("GROUP_ROSTER_UPDATE")
     masterIs(0)
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
   end)
 
   it("waits for the end of a boss fight, and the pop-up stays", function()
@@ -279,13 +366,99 @@ describe("the loot master handover notice", function()
     wow.openLoot({ { link = "|cffa335ee|Hitem:1:::::::::::::|h[Choker]|h|r", name = "Choker", quality = 4,
       quantity = 1, candidates = { ME } } })
     masterIs(0)
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
     assert.is_table(ns.Popup.Build())
     assert.equals("handover", N.Pending().key)
     wow.bossFight(false)
-    assert.is_true(N.frame:IsShown())
+    assert.is_not_nil(drawn(N))
     assert.equals("handover", N.Shown().key)
     assert.is_table(ns.Popup.Build())
+  end)
+end)
+
+describe("the notice that the selected raid has left the list", function()
+  local function inbox(raids)
+    local list = {}
+    for i, id in ipairs(raids) do
+      local snapshot = tree(id, { version = "0.0.0", url = URL })
+      snapshot.name = "Hyjal Summit"
+      snapshot.instance = 534
+      list[i] = { snapshot = snapshot }
+    end
+    return { formatVersion = 1, written = 1791999940, raids = list }
+  end
+
+  -- A session with raid00001 from the helper chosen and awards made in it, then a login whose inbox
+  -- no longer lists it.
+  local function leaves(awards, hooks)
+    local ns = wow.start({ inbox = inbox({ "raid00001", "raid00002" }) })
+    assert(ns.Selection.ChooseRaid("raid00001"))
+    ns.db.awards = { raid00001 = {} }
+    for i = 1, awards do ns.db.awards.raid00001[i] = { char = "X" } end
+    local saved = deepCopy(ns.db)
+    if hooks then hooks() end
+    return wow.start({ inbox = inbox({ "raid00002" }), saved = { BureaucracyForeverDB = saved } })
+  end
+
+  it("is design B's notice-gone at login, with Later and Choose a raid", function()
+    local ns = leaves(9)
+    local name = ns.Sync.GoneName(ns.Selection.Gone())
+    assert.are.same({ title = name .. " has left the list",
+      text = "The raid this group was set to is no longer on the helper's list (it may have been cancelled "
+        .. "or moved on the site). Its 9 awards stay saved and are still sent to the site.",
+      actions = { "Later", "Choose a raid" } }, drawn(ns.Notice))
+    assert.equals("gone", ns.Notice.Shown().key)
+  end)
+
+  it("words one award and none", function()
+    local ns = leaves(1)
+    assert.matches("Its 1 award stays saved and is still sent to the site%.$", drawn(ns.Notice).text)
+    ns = leaves(0)
+    assert.matches("It had no awards%.$", drawn(ns.Notice).text)
+  end)
+
+  it("Choose a raid opens the raid question for a raid still loaded; Later only closes it", function()
+    local ns = leaves(2)
+    local asked = 0
+    ns.StartQuestion.AskGone = function() asked = asked + 1 end
+    press(ns.Notice, "Choose a raid")
+    assert.equals(1, asked)
+    assert.is_nil(drawn(ns.Notice))
+    ns.Notice.Gone(ns.Selection.Gone())
+    press(ns.Notice, "Later")
+    assert.equals(1, asked)
+    assert.is_nil(drawn(ns.Notice))
+  end)
+
+  it("works with the old window gone", function()
+    local ns = leaves(3)
+    local ui = ns.UI
+    finally(function() ns.UI = ui end)
+    ns.UI = nil
+    local asked = 0
+    ns.StartQuestion.AskGone = function() asked = asked + 1 end
+    ns.Notice.frame:Hide()
+    ns.Notice.Gone(ns.Selection.Gone())
+    press(ns.Notice, "Choose a raid")
+    assert.equals(1, asked)
+  end)
+
+  it("shows nothing at a login after the one it left in", function()
+    local ns = leaves(1)
+    local saved = deepCopy(ns.db)
+    ns = wow.start({ inbox = inbox({ "raid00002" }), saved = { BureaucracyForeverDB = saved } })
+    assert.is_nil(drawn(ns.Notice))
+  end)
+
+  it("waits through a boss fight", function()
+    local ns = leaves(1)
+    ns.Notice.frame:Hide()
+    wow.bossFight(true)
+    ns.Notice.Gone(ns.Selection.Gone())
+    assert.is_nil(drawn(ns.Notice))
+    assert.equals("gone", ns.Notice.Pending().key)
+    wow.bossFight(false)
+    assert.equals("gone", ns.Notice.Shown().key)
   end)
 end)
 
@@ -296,18 +469,17 @@ describe("the update notice at login", function()
     return { formatVersion = 1, written = 1791999940, raids = { { snapshot = snapshot } } }
   end
 
-  it("shows when the inbox's raid names a newer version, though the inbox loads before the window", function()
+  it("shows when the inbox's raid names a newer version, though the inbox loads before the add-on", function()
     local ns = wow.start({ inbox = inboxWith("9.0.0") })
     local N = ns.Notice
     assert.equals("update", N.Shown().key)
-    assert.is_true(N.frame:IsShown())
-    assert.matches("is out: |cff40ff409.0.0|r", N.frame.lead.text, 1, true)
-    assert.equals(URL, N.frame.link.text)
+    assert.matches("Version 9.0.0 of", drawn(N).text, 1, true)
+    assert.equals(URL, drawn(N).copy)
     assert.is_nil(N.Pending())
   end)
 
-  it("stays held through a fight that begins before the window is built, then shows once", function()
-    -- The fight starts as the inbox is read, which is before the notice window's own handler runs.
+  it("stays held through a fight that begins before the add-on has loaded, then shows once", function()
+    -- The fight starts as the inbox is read, which is before the notice's own handler runs.
     local real = inboxWith("9.0.0")
     local fought = false
     local file = setmetatable({}, { __index = function(_, key)
@@ -321,11 +493,11 @@ describe("the update notice at login", function()
     local N = ns.Notice
     assert.is_true(fought)
     assert.is_nil(N.Shown())
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
     assert.equals("update", N.Pending().key)
     wow.bossFight(false)
     assert.equals("update", N.Shown().key)
-    assert.is_true(N.frame:IsShown())
+    assert.is_not_nil(drawn(N))
     assert.is_nil(N.Pending())
   end)
 
@@ -336,7 +508,7 @@ describe("the update notice at login", function()
     local snapshot = assert(ns.Snapshot.Validate(
       tree("raid00002", { version = "9.0.0", url = URL }), ns.version))
     ns.Raids.Load(snapshot, "pasted")
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(drawn(N))
     assert.is_nil(N.Pending())
   end)
 end)
@@ -349,96 +521,77 @@ describe("the notice's decisions as data (no frames read)", function()
     N = ns.Notice
   end)
 
-  it("adds a Close button to a view with no buttons, leaving the raised view alone", function()
-    local raised = { lead = "Hello" }
+  it("adds an OK to a view with no actions, leaving the raised view alone", function()
+    local raised = { title = "Hello", text = "x" }
     local view = N.Drawable(raised)
-    assert.are.same({ { label = "Close" } }, view.buttons)
-    assert.are.equal("Hello", view.lead)
-    assert.is_nil(raised.buttons)
+    assert.are.same({ { words = "OK" } }, view.actions)
+    assert.are.equal("Hello", view.title)
+    assert.is_nil(raised.actions)
   end)
 
-  it("keeps the buttons a view has", function()
-    local buttons = { { label = "OK" } }
-    assert.are.equal(buttons, N.Drawable({ lead = "x", buttons = buttons }).buttons)
+  it("keeps the actions a view has", function()
+    local actions = { { words = "OK" } }
+    assert.are.equal(actions, N.Drawable({ title = "x", actions = actions }).actions)
   end)
 
   it("says which notice is showing and which is held", function()
     assert.are.same({}, N.State())
-    N.Raise("a", { lead = "A" })
+    N.Raise("a", { title = "A" })
     assert.are.same({ showing = "a" }, N.State())
     wow.bossFight(true)
-    N.Raise("b", { lead = "B" })
+    N.Raise("b", { title = "B" })
     assert.are.same({ showing = "a", held = "b" }, N.State())
+    N.Shown().frame:Hide()
+    assert.are.same({ held = "b" }, N.State())
     wow.bossFight(false)
     assert.are.same({ showing = "b" }, N.State())
   end)
 
   it("replaces a held notice with a later one of the same key", function()
     wow.bossFight(true)
-    N.Raise("update", { lead = "first" })
-    N.Raise("update", { lead = "second" })
+    N.Raise("update", { title = "first" })
+    N.Raise("update", { title = "second" })
     assert.are.same({ held = "update" }, N.State())
-    assert.are.equal("second", N.Pending().view.lead)
+    assert.are.equal("second", N.Pending().view.title)
   end)
 
   it("gives the view to draw for the showing or held key, and nothing for another", function()
-    N.Raise("a", { lead = "A" })
+    N.Raise("a", { title = "A" })
     wow.bossFight(true)
-    N.Raise("b", { lead = "B", buttons = { { label = "OK" } } })
-    assert.are.same({ { label = "Close" } }, N.View("a").buttons)
-    assert.are.equal("B", N.View("b").lead)
-    assert.are.same({ { label = "OK" } }, N.View("b").buttons)
+    N.Raise("b", { title = "B", actions = { { words = "Later" } } })
+    assert.are.same({ { words = "OK" } }, N.View("a").actions)
+    assert.are.equal("B", N.View("b").title)
+    assert.are.same({ { words = "Later" } }, N.View("b").actions)
     assert.is_nil(N.View("c"))
   end)
 
-  it("builds the update notice as a view with the link and no buttons", function()
+  it("builds the update notice as a view with the address to copy and OK", function()
     N.CheckUpdate({ version = "9.0.0", url = "https://example.invalid/a" })
-    local shown = N.Shown()
-    assert.are.equal("update", shown.key)
-    assert.are.equal("https://example.invalid/a", shown.view.link)
-    assert.are.same({ { label = "Close" } }, N.View("update").buttons)
+    local view = N.View("update")
+    assert.are.same({ label = "Download page", text = "https://example.invalid/a",
+      hint = "Press Ctrl+C to copy the address." }, view.copy)
+    assert.are.equal("A newer version is out", view.title)
+    assert.are.same({ "OK" }, { view.actions[1].words })
   end)
 
   it("words a member's update notice as design C does, once per version", function()
     N.CheckMasterUpdate("Rae Quill", "9.0.0", "https://example.invalid/a")
-    local shown = N.Shown() or N.Pending()
-    assert.are.equal("update", shown.key)
-    assert.are.equal("|cffffffffA newer version is out|r", shown.view.lead)
+    local view = N.View("update")
+    assert.are.equal("A newer version is out", view.title)
     assert.are.equal("The loot master, Rae Quill, has version 9.0.0 of the add-on; you have 0.0.0-dev. "
-      .. "Download it from the page below and install it after the raid.", shown.view.hint)
-    assert.are.equal("https://example.invalid/a", shown.view.link)
-    assert.are.same({ { label = "OK" } }, N.View("update").buttons)
-    assert.are.equal("Download page", shown.view.linkLabel)
-    assert.are.equal("Press Ctrl+C to copy the address.", shown.view.linkHint)
-    assert.is_true(shown.view.close)
-    N.Raise("other", { lead = "x" })
+      .. "Download it from the page below and install it after the raid.", view.text)
+    assert.are.equal("https://example.invalid/a", view.copy.text)
+    assert.are.equal("Download page", view.copy.label)
+    N.Shown().frame:Hide()
     N.CheckMasterUpdate("Rae Quill", "9.0.0", "https://example.invalid/a")
-    assert.are.equal("other", (N.Shown() or N.Pending()).key)
+    assert.is_nil(N.Shown())
   end)
 
-  it("draws the update notice's link label, copy line and close mark, and no more for a plain one", function()
-    N.CheckMasterUpdate("Rae Quill", "9.0.0", "https://example.invalid/a")
-    wow.fire("PLAYER_ENTERING_WORLD", true, false)
-    if N.Pending() then N.Raise(N.Pending().key, N.Pending().view) end
-    assert.are.equal("update", N.Shown().key)
-    assert.are.equal("Download page", N.frame.linkLabel.text)
-    assert.is_true(N.frame.linkLabel:IsShown())
-    assert.are.equal("Press Ctrl+C to copy the address.", N.frame.linkHint.text)
-    assert.is_true(N.frame.linkHint:IsShown())
-    assert.is_true(N.frame.close:IsShown())
-    assert.are.equal("OK", N.frame.buttons[1].label.text)
-    N.Raise("plain", { lead = "x", link = "https://example.invalid/b" })
-    assert.is_false(N.frame.linkLabel:IsShown())
-    assert.is_false(N.frame.linkHint:IsShown())
-    assert.is_false(N.frame.close:IsShown())
-  end)
-
-  it("builds the handover notice with its two buttons", function()
+  it("builds the handover notice with OK and Open Loot", function()
     N.Handover("Zoé Brûlé")
-    local shown = N.Shown()
-    assert.are.equal("handover", shown.key)
-    assert.are.equal("Open awards", shown.view.buttons[1].label)
-    assert.are.equal("OK", shown.view.buttons[2].label)
-    assert.matches("Zoé Brûlé's 0 awards are loaded as history", shown.view.hint, 1, true)
+    local view = N.View("handover")
+    assert.are.same({ "OK", "Open Loot" }, { view.actions[1].words, view.actions[2].words })
+    assert.matches("Zoé Brûlé's 0 awards are loaded as history", view.text, 1, true)
+    assert.matches("Items Zoé still holds", view.text, 1, true)
   end)
 end)
