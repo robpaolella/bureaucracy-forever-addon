@@ -728,14 +728,19 @@ end
 
 -- How many awards a player has won in the raid so far tonight (disenchant/bank and voided ones don't
 -- count), or in a Test drop's no-raid list. An award in both the snapshot and the raid's own records
--- (same key) counts once, as the records have it: a void there cancels it.
+-- (same key) counts once, and a void in either cancels it, as the reserve marks do.
 local function wonTonight(raidId, name)
   local snapshot = raidId and ns.Raids.Get(raidId)
   local byKey, loose = {}, {}
   for _, awards in ipairs({ snapshot and snapshot.awards or {},
     raidId and ns.Raids.Awards(raidId) or ns.Raids.NoRaidAwards() }) do
     for _, a in ipairs(awards) do
-      if a.key then byKey[a.key] = a else loose[#loose + 1] = a end
+      if a.key then
+        local before = byKey[a.key]
+        byKey[a.key] = before and before.voided and { char = a.char, method = a.method, voided = true } or a
+      else
+        loose[#loose + 1] = a
+      end
     end
   end
   local n = 0
@@ -2946,6 +2951,31 @@ local function newReserve(parent)
   row.won = Kit.Text(row, "body")
   row.won:SetJustifyH("RIGHT")
   row.chips, row.none, row.more = { hr = {}, sr = {} }, {}, {}
+  -- Hovering a row whose name, hard reserves or soft reserves are cut shows them whole.
+  row:EnableMouse(true)
+  row:SetScript("OnEnter", function(self)
+    local model, cut = self.model, self.name.cut
+    for _, key in ipairs({ "hr", "sr" }) do
+      cut = cut or (self.more[key] and self.more[key]:IsShown())
+      for _, chip in ipairs(self.chips[key]) do cut = cut or (chip.entry ~= nil and chip.text.cut) end
+    end
+    if not cut then return end
+    local lines = { model.name }
+    for _, key in ipairs({ "hr", "sr" }) do
+      for _, entry in ipairs(model[key]) do
+        lines[#lines + 1] = CHIP_KIND[key][2] .. " " .. entry.words .. (entry.trial and Loot.TRIAL or "")
+          .. (entry.won and Loot.WON or "")
+      end
+    end
+    Kit.ShowTooltip(self.name, lines)
+    Kit.sharedTooltip:ClearAllPoints()
+    Kit.sharedTooltip:SetPoint("TOPLEFT", self.name, "BOTTOMLEFT", 0, -Kit.space.group)
+    self.tip = true
+  end)
+  row:SetScript("OnLeave", function(self)
+    if self.tip then Kit.HideTooltip() end
+    self.tip = nil
+  end)
   for _, key in ipairs({ "hr", "sr" }) do
     row.none[key] = Kit.Text(row, "help")
     row.none[key]:SetTextColor(Kit.Color("fg-3"))

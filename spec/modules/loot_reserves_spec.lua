@@ -157,6 +157,37 @@ describe("the Reserves sub-tab", function()
         assert.equal(1, ns.Loot.ReservesView().rows[3].won)
       end)
 
+    it("counts no win when the snapshot's copy of an award is voided, whatever the records hold", function()
+      load({ awards = { { key = "a1", item = 2, user = "maelisthornbury", char = MAELIS, method = "HR",
+        at = 1791999000, boss = "b_anetheron", voided = true } } })
+      ns.db.awards = { raid00001 = { { key = "a1", item = 2, user = "maelisthornbury", char = MAELIS,
+        method = "HR", at = 1791999000, boss = "b_anetheron", voided = false } } }
+      open()
+      assert.equal(0, ns.Loot.ReservesView().rows[3].won)
+    end)
+
+    it("shows a cut row whole when hovered, and nothing for a row that fits", function()
+      local many = { bosses = { { id = "b", name = "B", trash = false, items = { 1, 2, 3, 4, 5, 6 } } },
+        reserves = {} }
+      for item = 1, 6 do many.reserves[item] = { holder(CORWIN, "SR") } end
+      many.reserves[7] = { holder(MAELIS, "HR") }
+      load(many)
+      open()
+      local by = {}
+      for _, row in ipairs(rows()) do by[row.model.char] = row end
+      by[MAELIS].scripts.OnEnter(by[MAELIS])
+      assert.is_nil(ns.Kit.sharedTooltip)
+      by[CORWIN].scripts.OnEnter(by[CORWIN])
+      local lines = {}
+      for _, text in ipairs(ns.Kit.sharedTooltip.lines) do
+        if text:IsShown() then lines[#lines + 1] = text.text end
+      end
+      assert.same({ CORWIN, "SR Item 1", "SR Item 2", "SR Item 3", "SR Item 4", "SR Item 5", "SR Item 6" },
+        lines)
+      by[CORWIN].scripts.OnLeave(by[CORWIN])
+      assert.is_false(ns.Kit.sharedTooltip:IsShown())
+    end)
+
     it("marks a trial reserve", function()
       load({ reserves = { [1] = { holder(CORWIN, "SR", true) } } })
       open()
