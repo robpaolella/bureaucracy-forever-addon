@@ -88,7 +88,11 @@ describe("the Reserves sub-tab", function()
   end)
 
   describe("with reserves", function()
-    before_each(function() load() end)
+    before_each(function()
+      -- The group is the four who reserve; the ones who don't are tested apart.
+      wow.state.group = { CORWIN, MAELIS, BRANNOC, SEFA }
+      load()
+    end)
 
     it("reads the raid's reserves from the site and when the add-on read them", function()
       open()
@@ -188,10 +192,33 @@ describe("the Reserves sub-tab", function()
       assert.is_false(ns.Kit.sharedTooltip:IsShown())
     end)
 
+    it("lists a group member with no reserves, selectable, with None twice and their wins", function()
+      load({ awards = { { key = "a9", item = 9, user = "ivomarchbank", char = "Ivo Marchbank",
+        method = "OPEN_ROLL", at = 1791999000, boss = "b_anetheron", voided = false } } })
+      wow.state.group = { ME, CORWIN, MAELIS, BRANNOC, SEFA, "Ivo Marchbank" }
+      open()
+      local view = ns.Loot.ReservesView()
+      assert.same({ ME, BRANNOC, CORWIN, "Ivo Marchbank", MAELIS, SEFA }, view.names)
+      local ivo
+      for _, row in ipairs(rows()) do
+        if row.model.char == "Ivo Marchbank" then ivo = row end
+      end
+      assert.is_not_nil(ivo)
+      assert.same({}, chips(ivo, "hr"))
+      assert.same({}, chips(ivo, "sr"))
+      assert.is_true(ivo.none.hr:IsShown() and ivo.none.sr:IsShown())
+      assert.equal("1", ivo.won:GetText())
+      ns.Loot.SetReserveFilter("Ivo Marchbank")
+      wow.advance(1)
+      assert.equal(1, #rows())
+    end)
+
     it("marks a trial reserve", function()
       load({ reserves = { [1] = { holder(CORWIN, "SR", true) } } })
       open()
-      assert.same({ "SR Item 1 (trial)" }, chips(rows()[1], "sr"))
+      for _, row in ipairs(rows()) do
+        if row.model.char == CORWIN then assert.same({ "SR Item 1 (trial)" }, chips(row, "sr")) end
+      end
     end)
 
     it("cuts to one player with the filter, and back to all", function()
@@ -222,13 +249,14 @@ describe("the Reserves sub-tab", function()
       assert.equal(1, #rows())
     end)
 
-    it("drops a filter whose player no longer has reserves", function()
+    it("drops a filter whose player has left the group and has no reserves now", function()
       open()
       ns.Loot.SetReserveFilter(SEFA)
+      wow.state.group = { CORWIN, MAELIS, BRANNOC }
       load({ reserves = { [1] = { holder(CORWIN, "SR") } } })
       wow.advance(1)
       assert.is_nil(ns.Loot.ReservesView().filter)
-      assert.equal(1, #rows())
+      assert.equal(3, #rows())
     end)
 
     it("cuts a long soft reserve list with … at the column's edge", function()
@@ -237,7 +265,10 @@ describe("the Reserves sub-tab", function()
       for item = 1, 6 do many.reserves[item] = { holder(CORWIN, "SR") } end
       load(many)
       open()
-      local row = rows()[1]
+      local row
+      for _, r in ipairs(rows()) do
+        if r.model.char == CORWIN then row = r end
+      end
       local shown = #chips(row, "sr")
       assert.is_true(shown < 6)
       assert.is_true(row.more.sr:IsShown() or row.chips.sr[shown].text.cut)

@@ -2219,10 +2219,10 @@ local function holderKey(h) return h.user .. "/" .. h.char .. "/" .. h.kind end
 
 -- What the Reserves sub-tab shows: { empty = "no-raid" } with no selected raid loaded; { empty =
 -- "no-reserves", raid } for a raid nobody reserved in; else { raid, at (when the add-on read them),
--- filter (the character shown, nil for all), names (every character, sorted), rows }, one row for each player
--- (cut to the filter): { name, char, colour (their class colour code), hr and sr (each a list of { item,
--- words, won, trial }), won (awards won tonight) }. An item the player has already received by the
--- rules (Rules.Resolve) is won.
+-- filter (the character shown, nil for all), names (every character, sorted), rows }, one row for each
+-- player (every reserve holder and everyone in the group, cut to the filter): { name, char, colour (their
+-- class colour code), hr and sr (each a list of { item, words, won, trial }), won (awards won tonight) }.
+-- An item the player has already received by the rules (Rules.Resolve) is won.
 function Loot.ReservesView()
   local raidId = ns.Selection.Status().activeRaid
   local snapshot = raidId and ns.Raids.Get(raidId)
@@ -2253,6 +2253,14 @@ function Loot.ReservesView()
       local into = h.kind == "HR" and row.hr or row.sr
       into[#into + 1] = { item = item, words = plain(named.name), won = received[holderKey(h)] or false,
         trial = h.trial and true or false }
+    end
+  end
+  -- Everyone in the group is a row, with None for what they haven't reserved.
+  for _, char in ipairs(ns.Popup.Roster()) do
+    if type(char) == "string" and not byChar[char] then
+      byChar[char] = { name = plain(char), char = char, colour = ns.Window.ClassColour(char), hr = {},
+        sr = {}, won = Loot.WonTonight(raidId, char) }
+      chars[#chars + 1] = char
     end
   end
   table.sort(chars)
