@@ -383,16 +383,34 @@ describe("Presence (#243)", function()
       tick(30)
       wow.state.sendResult = nil
       local at
-      for second = 1, 400 do
+      for second = 1, 30 do
         tick(1)
-        if #sent() == 1 and not at then at = second end
-        if #sent() == 2 then
-          -- The second left at least 60 seconds after the first, which the game took only now.
-          assert.is_true(second - at >= 60)
-          return
+        if #sent() == 1 and not at then
+          at = second
+          -- A new ask heard now is answered 60 seconds after this message left.
+          receive("P;1;1.0.0", ANA, "GUILD")
         end
       end
-      error("the second never left; sent " .. #sent())
+      assert.is_truthy(at)
+      -- The ask heard at 70 was covered by the message that went, so nothing else goes before.
+      assert.equal(1, #sent())
+      tick(60 - (30 - at))
+      assert.equal(2, #sent())
+    end)
+
+    it("tells the screens when this player joins or leaves a group", function()
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      local told = 0
+      P.OnChange(function() told = told + 1 end)
+      wow.state.group = { DEE, RAE }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      assert.equal(1, told)
+      assert.same({ DEE }, names(P.Group()))
+      wow.fire("GROUP_ROSTER_UPDATE")
+      assert.equal(1, told)
+      wow.disband()
+      assert.equal(2, told)
     end)
 
     for _, channel in ipairs({ "group", "GUILD" }) do

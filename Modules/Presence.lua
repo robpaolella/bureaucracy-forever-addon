@@ -50,8 +50,9 @@ end
 local function send(channel, reply)
   if Presence.muted then return true end
   if channel.queued then
-    -- One already built to go can't take a reply: this one waits until it has left.
-    if channel.queued.built then return false end
+    -- One already built to go can't take a reply, but it covers a request no stronger than its own;
+    -- a stronger one (an ask) waits until it has left.
+    if channel.queued.built then return reply <= channel.queued.reply end
     channel.queued.reply = math.max(channel.queued.reply, reply)
     return true
   end
@@ -285,6 +286,8 @@ ns.On("GROUP_ROSTER_UPDATE", function()
   local now = IsInGroup()
   if now and not grouped then queue(group, 1, SETTLE) end
   if not now then group.queued = nil end
+  -- This player's own row comes and goes with the group.
+  if now ~= grouped then changed() end
   grouped = now
   pruneGroup()
   checkMaster()
