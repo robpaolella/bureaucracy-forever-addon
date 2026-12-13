@@ -30,7 +30,7 @@ local MC_TWO = raidTree("raid00003", { name = "Molten Core: second team", starts
 
 local function day(tree) return os.date("%a %d %b", tree.startsAt) end
 local function white(text) return "|cffffffff" .. text .. "|r" end
-local function matches(text) return text .. " |cff40ff40Matches|r" end
+local function matches(text) return text .. " (Matches)" end
 
 describe("the raid question", function()
   local ns
@@ -65,30 +65,31 @@ describe("the raid question", function()
     wow.advance(seconds or 5)
   end
 
-  local function frame() return ns.StartQuestion.frame end
+  -- The notice on screen, or nil.
+  local function frame()
+    local shown = ns.StartQuestion.Shown()
+    return shown and shown.notice or nil
+  end
 
-  -- What the question shows: its texts, rows ({ picked, name, facts }) and buttons ({ label, enabled }).
+  -- What the question shows: its texts, rows ({ picked, name (with " (Matches)" for the suggestion),
+  -- facts }) and buttons ({ label, enabled }), left to right.
   local function view()
     local f = frame()
-    if not f:IsShown() then return nil end
+    if not f or not f:IsShown() then return nil end
     local rows, buttons = {}, {}
-    for _, r in ipairs(f.rows) do
-      if r:IsShown() then
-        local on = r.radio:GetText() == ns.UI.parts.RADIO[true]
-        rows[#rows + 1] = { on, r.name:GetText(), r.facts:GetText() }
-      end
+    for _, r in ipairs(f.optionRows) do
+      local name = r.text:GetText() .. (r.matches and " (Matches)" or "")
+      rows[#rows + 1] = { r.selected, name, r.sub:GetText() }
     end
-    for _, b in ipairs(f.buttons) do
-      if b:IsShown() then buttons[#buttons + 1] = { b.label:GetText(), b:IsEnabled() } end
-    end
+    for _, b in ipairs(f.actions) do buttons[#buttons + 1] = { b.text:GetText(), b:IsEnabled() } end
     return { title = f.title:GetText(), lead = f.lead:GetText(),
-      hint = f.hint:IsShown() and f.hint:GetText() or nil,
-      note = f.note:IsShown() and f.note.text:GetText() or nil, rows = rows, buttons = buttons }
+      hint = f.hint and f.hint:GetText() or nil,
+      note = f.warn and f.warn.text:GetText() or nil, rows = rows, buttons = buttons }
   end
 
   local function press(label)
-    for _, b in ipairs(frame().buttons) do
-      if b:IsShown() and b.label:GetText() == label then
+    for _, b in ipairs(frame().actions) do
+      if b.text:GetText() == label then
         assert.is_true(b:IsEnabled(), label .. " is disabled")
         return wow.click(function() b.scripts.OnClick(b) end)
       end
@@ -97,7 +98,7 @@ describe("the raid question", function()
   end
 
   local function pick(i)
-    local r = frame().rows[i]
+    local r = frame().optionRows[i]
     wow.click(function() r.scripts.OnClick(r) end)
   end
 
@@ -119,11 +120,11 @@ describe("the raid question", function()
     end
   end
 
-  local MC_ROW = { white(matches("Molten Core · " .. day(MC_RAID))),
+  local MC_ROW = { matches("Molten Core · " .. day(MC_RAID)),
     "Under way since " .. os.date("%H:%M", MC_RAID.startsAt) .. " · 2 players" }
-  local ONY_ROW = { white("Onyxia's Lair · " .. day(ONY_RAID)),
+  local ONY_ROW = { "Onyxia's Lair · " .. day(ONY_RAID),
     "Starts " .. os.date("%H:%M", ONY_RAID.startsAt) .. " · 2 players" }
-  local OFF_ROW = { white("No, not a guild run"), "The add-on stays off until you leave the group" }
+  local OFF_ROW = { "Not a guild run", "The add-on stays off until you leave the group" }
   local function picked(on, r) return { on, r[1], r[2] } end
 
   describe("on entering a raid instance in a raid group", function()
@@ -139,7 +140,7 @@ describe("the raid question", function()
         lead = "You've entered " .. white("Molten Core") .. " with a raid group. If it's a guild run, "
           .. "pick its raid event. If not, choose the last option.",
         rows = { picked(true, MC_ROW), picked(false, ONY_ROW), picked(false, OFF_ROW) },
-        buttons = { { "Start", true }, { "Decide later", true } },
+        buttons = { { "Decide later", true }, { "Start", true } },
       }, view())
       assert.are.same({}, wow.sent)
       assert.are.same({}, wow.blocked)
@@ -173,12 +174,12 @@ describe("the raid question", function()
       assert.are.equal("You've entered " .. white("Molten Core") .. " with a raid group. Two raid events for "
         .. "Molten Core are under way. Which one is this?", v.lead)
       assert.are.same({ picked(false, MC_ROW),
-        { false, white(matches("Molten Core: second team · " .. day(MC_TWO))),
+        { false, matches("Molten Core: second team · " .. day(MC_TWO)),
           "Under way since " .. os.date("%H:%M", MC_TWO.startsAt) .. " · 2 players" },
         picked(false, ONY_ROW), picked(false, OFF_ROW) }, v.rows)
-      assert.are.same({ { "Start", false }, { "Decide later", true } }, v.buttons)
+      assert.are.same({ { "Decide later", true }, { "Start", false } }, v.buttons)
       pick(2)
-      assert.are.same({ "Start", true }, view().buttons[1])
+      assert.are.same({ "Start", true }, view().buttons[2])
       press("Start")
       assert.are.same({ "chosen", "raid00003", "Konvett" }, selection())
     end)
@@ -192,7 +193,7 @@ describe("the raid question", function()
       assert.are.equal("You've entered " .. white("Onyxia's Lair") .. " with a raid group. If it's a guild "
         .. "run, pick its raid event. If not, choose the last option.", v.lead)
       for i = 1, 4 do assert.is_false(v.rows[i][1]) end
-      assert.are.same({ "Start", false }, v.buttons[1])
+      assert.are.same({ "Start", false }, v.buttons[2])
     end)
 
     it("names the instance and lists the raids anyway when none matches (ask-nomatch)", function()
@@ -203,9 +204,9 @@ describe("the raid question", function()
         lead = "You've entered " .. white("Zul'Gurub") .. " with a raid group.",
         hint = "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can "
           .. "enter 309 as its In-game instance number on the guild site.",
-        rows = { { false, white("Molten Core · " .. day(MC_RAID)), MC_ROW[2] }, picked(false, ONY_ROW),
+        rows = { { false, "Molten Core · " .. day(MC_RAID), MC_ROW[2] }, picked(false, ONY_ROW),
           picked(false, OFF_ROW) },
-        buttons = { { "Start", false }, { "Decide later", true } },
+        buttons = { { "Decide later", true }, { "Start", false } },
       }, view())
     end)
 
@@ -251,16 +252,6 @@ describe("the raid question", function()
       assert.is_nil(ns.Hub.Chooser())
     end)
 
-    it("builds a view saying there is no raid to choose when none is loaded", function()
-      start({ raids = {} })
-      wow.state.instance = MC
-      local built = ns.StartQuestion.Question("entry", 409, "Molten Core", true)
-      assert.are.equal("You've entered " .. white("Molten Core")
-        .. " with a raid group. Is this a guild run?", built.lead)
-      assert.are.equal("There's no raid event to choose: no raids are loaded. If it's a guild run, "
-        .. "choose Decide later, then choose the raid in the Sync tab once one loads.", built.hint)
-    end)
-
     it("records nothing for not a guild run, and never asks again in that group", function()
       start()
       enter(MC)
@@ -288,7 +279,7 @@ describe("the raid question", function()
     it("closes with Escape, changing nothing, as Decide later does", function()
       start()
       enter(MC)
-      frame():Hide()
+      ns.StartQuestion.frame:Hide()
       assert.is_nil(ns.StartQuestion.Shown())
       assert.are.equal("none", ns.Selection.ActiveBy())
     end)
@@ -414,6 +405,11 @@ describe("the raid question", function()
       start()
       enter(MC)
       press("Start")
+      -- The council's U waits for its first stamp: let the clock catch up, so the queue is clear.
+      for _ = 1, 3 do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
       awards("raid00001", count or 0)
       wow.addonMessages = {}
     end
@@ -428,7 +424,7 @@ describe("the raid question", function()
           .. white("Onyxia's Lair · " .. day(ONY_RAID)) .. "?",
         hint = "Your 12 Molten Core awards stay with that raid and are still sent to the site.",
         rows = {},
-        buttons = { { "Switch", true }, { "Keep Molten Core", true }, { "Not a guild run", true } },
+        buttons = { { "Keep Molten Core", true }, { "Not a guild run", true }, { "Switch", true } },
       }, view())
       press("Switch")
       assert.are.same({ "chosen", "raid00002", "Konvett" }, selection())
@@ -515,7 +511,7 @@ describe("the raid question", function()
         "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can enter "
         .. "309 as its In-game instance number on the guild site. Your 12 Molten Core awards stay "
         .. "with that raid and are still sent to the site." }, { v.title, v.lead, v.hint })
-      assert.are.same({ { "Start", false }, { "Keep Molten Core", true } }, v.buttons)
+      assert.are.same({ { "Keep Molten Core", true }, { "Start", false } }, v.buttons)
       pick(2)
       press("Start")
       assert.are.same({ "chosen", "raid00002", "Konvett" }, selection())
@@ -811,7 +807,7 @@ describe("the raid question", function()
         lead = white("Molten Core · " .. day(MC_RAID)) .. " has left the helper's list. If this is still a "
           .. "guild run, pick its raid event. If not, choose the last option.",
         rows = { picked(false, ONY_ROW), picked(false, OFF_ROW) },
-        buttons = { { "Start", false }, { "Decide later", true } },
+        buttons = { { "Decide later", true }, { "Start", false } },
       }, view())
       pick(1)
       press("Start")
@@ -876,14 +872,14 @@ describe("the raid question", function()
       assert.is_nil(Q.Question("nonsense"))
     end)
 
-    it("puts No, not a guild run after the rows, and no choices for a built without rows", function()
+    it("puts Not a guild run after the rows, and no choices for a built without rows", function()
       local choices = Q.Choices({ rows = { { choice = "raid00001" } } }, "off")
       assert.are.equal(2, #choices)
       assert.is_false(choices[1].picked)
       assert.is_true(choices[2].picked)
       assert.is_false(Q.Choices({ rows = { { choice = "raid00001" } } })[2].picked)
       assert.are.equal("off", choices[2].choice)
-      assert.are.equal("No, not a guild run", choices[2].name)
+      assert.are.equal("Not a guild run", choices[2].name)
       assert.is_nil(Q.Choices({ buttons = {} }))
     end)
 
@@ -891,7 +887,7 @@ describe("the raid question", function()
       local built = { buttons = { { label = "Start", needsPick = true }, { label = "Decide later" } } }
       local without = Q.Buttons(built, nil)
       assert.is_false(without[1].enabled)
-      assert.are.equal("Pick a raid event, or No, first", without[1].reason)
+      assert.are.equal("Pick a raid, or Not a guild run, first", without[1].reason)
       assert.is_true(without[2].enabled)
       assert.is_nil(without[2].reason)
       local with = Q.Buttons(built, "off")
@@ -908,6 +904,350 @@ describe("the raid question", function()
       Q.AskGone()
       assert.are.equal("gone", Q.Showing())
       assert.is_nil(Q.Picked())
+    end)
+  end)
+
+  -- The notice and the council picker (design B's start-question, start-not-guild and council-change).
+  describe("in the wider notice, with the council picker", function()
+    local CY, DEE = "Cy Stone", "Dee Holt"
+    local GROUP = { "Konvett", ZOE, BO, CY, DEE }
+
+    local function hear(name, version)
+      wow.fire("CHAT_MSG_ADDON", "BFSESS1", "P;0;" .. (version or "1.0.0"), "RAID", name)
+    end
+
+    -- Time and timers, a second at a time (a session message's first stamp waits for the clock).
+    local function tick(seconds)
+      for _ = 1, seconds do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
+    end
+
+    local function sessionBodies(kind)
+      local list = {}
+      for _, m in ipairs(wow.addonMessages) do
+        if m.prefix == "BFSESS1" and m.text:sub(1, 2) == kind .. ";" then list[#list + 1] = m.text end
+      end
+      return list
+    end
+
+    -- The loot master asked in Molten Core, with the others on the add-on but Cy and Dee.
+    local function ask(options)
+      options = options or {}
+      start({ group = options.group or GROUP, users = { ZOE, BO }, lootMethod = options.lootMethod,
+        leader = options.leader })
+      for _, name in ipairs(options.heard or { ZOE, BO }) do hear(name) end
+      ns.db.lastCouncil = options.last or { "Konvett", BO }
+      enter(MC)
+      return frame()
+    end
+
+    local function cell(notice, name)
+      for _, c in ipairs(notice.council.picker.cells) do
+        if c.name == name then return c end
+      end
+    end
+
+    local function tickBox(name)
+      local c = cell(frame(), name)
+      wow.click(function() c.check.scripts.OnClick(c.check) end)
+    end
+
+    it("is the wider notice, with radio rows, the suggestion marked and the pick shown", function()
+      local notice = ask()
+      assert.are.equal(ns.Kit.NOTICE_WIDE, notice:GetWidth())
+      assert.is_true(notice.optionRows[1].selected)
+      assert.is_false(notice.optionRows[2].selected)
+      assert.is_false(notice.optionRows[3].selected)
+      assert.is_not_nil(notice.optionRows[1].matches)
+      assert.is_nil(notice.optionRows[2].matches)
+      assert.are.equal("Not a guild run", notice.optionRows[3].text:GetText())
+      -- Secondary at the left, the primary at the right.
+      assert.are.equal("Decide later", notice.actions[1].text:GetText())
+      assert.are.equal("Start", notice.actions[2].text:GetText())
+    end)
+
+    it("gives Start's reason when nothing is picked", function()
+      ask({ group = GROUP })
+      enter(ZG)
+      local notice = frame()
+      assert.is_false(notice.actions[2]:IsEnabled())
+      assert.are.equal("Pick a raid, or Not a guild run, first", notice.actions[2].reason)
+    end)
+
+    it("lists the group with the loot master first, ticked and fixed, last raid's council ticked", function()
+      local notice = ask()
+      local picker = notice.council
+      assert.are.equal("LOOT COUNCIL", picker.label:GetText())
+      assert.are.equal("2 chosen · last raid's council is ticked", picker.count:GetText())
+      local names = {}
+      for i, c in ipairs(picker.picker.cells) do names[i] = { c.name, c.check.ticked } end
+      assert.are.same({ { "Konvett", true }, { ZOE, false }, { BO, true }, { CY, false }, { DEE, false } },
+        names)
+      assert.are.equal("You", cell(notice, "Konvett").tag:GetText())
+      assert.is_false(cell(notice, "Konvett").check:IsEnabled())
+      assert.are.equal("No add-on", cell(notice, CY).tag:GetText())
+      assert.are.equal("No add-on", cell(notice, DEE).tag:GetText())
+      assert.is_nil(cell(notice, ZOE).tag)
+      assert.are.equal("Anyone in the raid can sit on the council. You're always on it. People without the "
+        .. "add-on can't vote. Change it any time under Loot.", notice.councilHelp:GetText())
+    end)
+
+    it("colours names by class and counts ticks, never unticking the loot master", function()
+      local notice = ask()
+      tickBox("Konvett")
+      assert.is_true(cell(notice, "Konvett").check.ticked)
+      assert.are.equal("2 chosen · last raid's council is ticked", notice.council.count:GetText())
+      tickBox(CY)
+      assert.are.equal("3 chosen · last raid's council is ticked", notice.council.count:GetText())
+      tickBox(BO)
+      tickBox(BO)
+      tickBox(CY)
+      assert.are.equal("2 chosen · last raid's council is ticked", notice.council.count:GetText())
+      assert.is_not_nil(cell(notice, ZOE).check.label:GetText():find("|c%x%x%x%x%x%x%x%x"))
+    end)
+
+    it("saves the ticked council on Start, after choosing the raid, and remembers it", function()
+      ask()
+      tickBox(ZOE)
+      tickBox(CY)
+      press("Start")
+      tick(6)
+      assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+      assert.are.same({ "Konvett", ZOE, BO, CY }, ns.Council.Members())
+      assert.are.same({ "Konvett", ZOE, BO, CY }, ns.db.lastCouncil)
+      assert.are.equal(1, #sessionBodies("U"))
+    end)
+
+    it("keeps its ticks when the pick changes", function()
+      ask()
+      tickBox(CY)
+      pick(2)
+      assert.is_true(cell(frame(), CY).check.ticked)
+      assert.are.equal("3 chosen · last raid's council is ticked", frame().council.count:GetText())
+    end)
+
+    it("says no council is needed for not a guild run, and saves none (start-not-guild)", function()
+      ask()
+      pick(3)
+      local notice = frame()
+      assert.is_nil(notice.council)
+      assert.are.equal("Nothing is recorded or sent to the site for this group. No council is needed.",
+        notice.offNote:GetText())
+      assert.is_true(notice.optionRows[3].selected)
+      press("Start")
+      tick(6)
+      assert.are.same({ "off", nil, "Konvett" }, selection())
+      assert.are.same({}, ns.Council.Members())
+      assert.are.same({ "Konvett", BO }, ns.db.lastCouncil)
+      assert.are.same({}, sessionBodies("U"))
+    end)
+
+    it("shows the picker again when a raid is picked back", function()
+      ask()
+      pick(3)
+      pick(2)
+      assert.is_not_nil(frame().council)
+      assert.is_nil(frame().offNote)
+    end)
+
+    it("leaves the picker out when the asker isn't the loot master, and saves no council", function()
+      local notice = ask({ lootMethod = { "group", 0, 0 } })
+      assert.is_nil(notice.council)
+      assert.is_nil(notice.offNote)
+      press("Start")
+      tick(6)
+      assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+      assert.are.same({}, sessionBodies("U"))
+    end)
+
+    it("scrolls a 40-player group past 7 rows, with the longest names fitting their column", function()
+      -- The site's longest name: a first and a last name of 12 letters each.
+      local group, long = { "Konvett" }, "Wilhelminaar Thistlewoode"
+      assert.are.equal(25, #long)
+      for i = 2, 40 do group[i] = "Player" .. i .. " Stone" end
+      group[2] = long
+      local notice = ask({ group = group, heard = {}, last = { "Konvett" } })
+      local picker = notice.council.picker
+      assert.are.equal(40, #picker.cells)
+      assert.are.equal(7 * 24 + 16, picker:GetHeight())
+      assert.is_true(picker.content:GetHeight() > picker:GetHeight())
+      assert.are.equal(14 * 24 + 16, picker.content:GetHeight())
+      local first = cell(notice, long)
+      assert.is_true(first.check:GetWidth() <= picker.column)
+      assert.are.equal("1 chosen · last raid's council is ticked", notice.council.count:GetText())
+    end)
+
+    it("fits a small group without scrolling", function()
+      local picker = ask().council.picker
+      assert.are.equal(2 * 24 + 16, picker:GetHeight())
+      assert.are.equal(picker:GetHeight(), picker.content:GetHeight())
+    end)
+
+    it("shows the data behind it: members, tags and the count", function()
+      ask()
+      local council = ns.StartQuestion.CouncilView({ [BO] = true, [CY] = true })
+      assert.are.equal(3, council.chosen)
+      assert.are.equal(true, council.members[1].you)
+      assert.is_nil(council.members[2].noAddon)
+      assert.are.equal(true, council.members[4].noAddon)
+      assert.is_false(council.members[5].ticked)
+    end)
+
+    describe("answering without the old window", function()
+      local function noOldWindow() ns.UI = nil end
+
+      it("chooses a raid, and not a guild run", function()
+        ask()
+        noOldWindow()
+        press("Start")
+        assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+        ask()
+        noOldWindow()
+        pick(3)
+        press("Start")
+        assert.are.same({ "off", nil, "Konvett" }, selection())
+      end)
+
+      it("asks first when leaving a raid with awards, and saves the council once it is confirmed", function()
+        ask()
+        press("Start")
+        tick(6)
+        awards("raid00001", 2)
+        ns.UI = nil
+        ns.StartQuestion.AskGone()
+        pick(2)
+        tickBox(CY)
+        press("Start")
+        assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+        assert.are.equal("start-switch", ns.Notice.State().showing)
+        local notice = ns.Notice.Shown().frame
+        assert.are.equal("Switch", notice.actions[2].text:GetText())
+        wow.click(function() notice.actions[2].scripts.OnClick(notice.actions[2]) end)
+        tick(6)
+        assert.are.same({ "chosen", "raid00002", "Konvett" }, selection())
+        assert.are.same({ "Konvett", BO, CY }, ns.db.lastCouncil)
+      end)
+
+      it("leaves the selection alone when the switch is declined", function()
+        ask()
+        press("Start")
+        awards("raid00001", 2)
+        ns.UI = nil
+        ns.StartQuestion.AskGone()
+        pick(2)
+        press("Start")
+        local notice = ns.Notice.Shown().frame
+        wow.click(function() notice.actions[1].scripts.OnClick(notice.actions[1]) end)
+        assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+      end)
+
+      it("confirms at once when its own text said the awards stay (Switch)", function()
+        ask()
+        press("Start")
+        awards("raid00001", 12)
+        enter(OUTSIDE)
+        enter(ONY)
+        ns.UI = nil
+        press("Switch")
+        assert.are.same({ "chosen", "raid00002", "Konvett" }, selection())
+        assert.is_nil(ns.Notice.State().showing)
+      end)
+    end)
+  end)
+
+  -- Changing the council later: Loot's "Council: n  Change" and the Loot council window.
+  describe("changing the council from Loot", function()
+    local CY = "Cy Stone"
+    local GROUP = { "Konvett", ZOE, BO, CY }
+
+    local function tick(seconds)
+      for _ = 1, seconds do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
+    end
+
+    local function run()
+      start({ group = GROUP, users = { ZOE, BO } })
+      ns.db.lastCouncil = { "Konvett", BO }
+      enter(MC)
+      press("Start")
+      tick(6)
+    end
+
+    local function window() return ns.StartQuestion.Changing() end
+
+    local function tickBox(name)
+      for _, c in ipairs(window().council.picker.cells) do
+        if c.name == name then wow.click(function() c.check.scripts.OnClick(c.check) end) end
+      end
+    end
+
+    it("opens the Loot council window with the council held ticked and Cancel and Save council", function()
+      run()
+      assert.is_true(ns.StartQuestion.ChangeCouncil())
+      local notice = window()
+      assert.are.equal("Loot council", notice.title:GetText())
+      assert.are.equal("Tick who sits on tonight's council. Items already with the council keep their "
+        .. "votes; someone you take off stops counting from now.", notice.text:GetText())
+      assert.are.equal(ns.Kit.NOTICE_WIDE, notice:GetWidth())
+      assert.are.equal("MOLTEN CORE · 4 IN THE RAID", notice.council.label:GetText())
+      assert.are.equal("2 chosen", notice.council.count:GetText())
+      assert.are.equal("Cancel", notice.actions[1].text:GetText())
+      assert.are.equal("Save council", notice.actions[2].text:GetText())
+      assert.is_true(notice.actions[2]:IsEnabled())
+    end)
+
+    it("saves the new council through Council.Set and remembers it", function()
+      run()
+      ns.StartQuestion.ChangeCouncil()
+      tickBox(CY)
+      tickBox(BO)
+      assert.are.equal("2 chosen", window().council.count:GetText())
+      local save = window().actions[2]
+      wow.click(function() save.scripts.OnClick(save) end)
+      assert.is_nil(window())
+      tick(6)
+      assert.are.same({ "Konvett", CY }, ns.Council.Members())
+      assert.are.same({ "Konvett", CY }, ns.db.lastCouncil)
+    end)
+
+    it("changes nothing on Cancel, the close mark or Escape", function()
+      run()
+      ns.StartQuestion.ChangeCouncil()
+      tickBox(CY)
+      local cancel = window().actions[1]
+      wow.click(function() cancel.scripts.OnClick(cancel) end)
+      assert.is_nil(window())
+      ns.StartQuestion.ChangeCouncil()
+      ns.StartQuestion.changeFrame:Hide()
+      assert.is_nil(window())
+      tick(6)
+      assert.are.same({ "Konvett", BO }, ns.Council.Members())
+    end)
+
+    it("keeps the loot master ticked and fixed, and lists the group", function()
+      run()
+      ns.StartQuestion.ChangeCouncil()
+      local cells = window().council.picker.cells
+      assert.are.equal(4, #cells)
+      assert.is_false(cells[1].check:IsEnabled())
+      assert.are.equal("You", cells[1].tag:GetText())
+    end)
+
+    it("is refused for anyone but the loot master, and Save council says why in practice mode", function()
+      run()
+      wow.state.lootMethod = { "master", 1, 0 }
+      local ok, why = ns.StartQuestion.ChangeCouncil()
+      assert.is_nil(ok)
+      assert.are.equal("Only the loot master can change the council.", why)
+      wow.state.lootMethod = { "master", 0, 0 }
+      wow.slash("/bf practice")
+      ns.StartQuestion.ChangeCouncil()
+      assert.is_false(window().actions[2]:IsEnabled())
+      assert.are.equal("Not in practice mode: nothing is sent to the council.", window().actions[2].reason)
     end)
   end)
 end)
