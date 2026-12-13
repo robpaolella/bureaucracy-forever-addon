@@ -246,6 +246,20 @@ describe("the Group section", function()
       assert.is_nil(note)
     end)
 
+    it("clicks the right raid when a removed one is replaced by one that reads the same", function()
+      wow.click(function() G.Drawn().picker.scripts.OnClick(G.Drawn().picker) end)
+      assert.is_true(ns.Raids.Remove("raidccccc", true))
+      load("raidddddd", { startsAt = NOW + 26 * HOUR, name = "Hyjal Summit", roster = {},
+        standby = { member(ME, "dps") } })
+      wow.click(function() G.Drawn().picker.scripts.OnClick(G.Drawn().picker) end)
+      local row
+      for _, each in ipairs(G.menu.rows) do
+        if each.item.words == "Hyjal Summit" then row = each end
+      end
+      wow.click(function() row.scripts.OnClick(row) end)
+      assert.are.equal("raidddddd", G.Shown())
+    end)
+
     it("falls back to the pre-pick when the picked raid is removed", function()
       G.Pick("raidbbbbb")
       assert.is_true(ns.Raids.Remove("raidbbbbb", true))

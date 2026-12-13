@@ -266,7 +266,8 @@ local function openMenu(anchor, items, onPick)
   local sig = {}
   for _, item in ipairs(items) do
     sig[#sig + 1] = item == Kit.SEPARATOR and "-"
-      or table.concat({ item.words, item.sub or "", tostring(item.selected), tostring(item.disabled) }, "=")
+      or table.concat({ item.words, item.sub or "", tostring(item.selected), tostring(item.disabled),
+        tostring(item.choice) }, "=")
   end
   sig = table.concat(sig, ";")
   if not menuHeld or menuHeld.sig ~= sig then
