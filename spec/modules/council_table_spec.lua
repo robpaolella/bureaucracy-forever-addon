@@ -356,18 +356,18 @@ describe("the council table", function()
     vote(CORWIN, WIL)
     tick(6)
     local full = ns.CouncilTable.View(sid, 1, { actions = true })
-    local member = ns.CouncilTable.View(sid, 1)
-    assert.is_false(member.actions)
+    local memberView = ns.CouncilTable.View(sid, 1)
+    assert.is_false(memberView.actions)
     for i, person in ipairs(full.people) do
-      local other = member.people[i]
+      local other = memberView.people[i]
       assert.same({ person.name, person.worn, person.won, person.reserve, person.votes },
         { other.name, other.worn, other.won, other.reserve, other.votes })
     end
-    assert.is_nil(member.hint:find("You award", 1, true))
+    assert.is_nil(memberView.hint:find("You award", 1, true))
     local frame = CreateFrame("Frame", nil, UIParent)
     frame:SetSize(780, 300)
     local part = ns.CouncilTable.New(frame)
-    ns.CouncilTable.Fill(part, member)
+    ns.CouncilTable.Fill(part, memberView)
     -- A pill is a frame: laying it out never calls a text's methods on it.
     for _, line in ipairs(part.lines) do
       for _, pill in ipairs({ line.hr, line.sr }) do
@@ -379,7 +379,7 @@ describe("the council table", function()
     assert.is_false(part.back:IsShown())
     assert.equal(3, #lines(part))
     assert.is_true(lines(part)[1].yours:IsShown())
-    -- The member's own vote is the row marked, and a click picks nothing.
+    -- The memberView's own vote is the row marked, and a click picks nothing.
     assert.is_true(lines(part)[1].fill:IsShown())
     press(lines(part)[2])
     assert.is_nil(ns.CouncilTable.View(sid, 1, { actions = true }).people[2].top)
