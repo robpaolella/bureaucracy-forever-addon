@@ -463,15 +463,20 @@ local function newRow(parent)
   return row
 end
 
--- Picks the bag copy (its id) for an unresolved drop. When that leaves one other unresolved drop of
--- the item and one bag copy no drop claims, the pairing is certain, so that copy is picked for it.
+-- Picks the bag copy (its id) for an unresolved drop. When that leaves one other drop of its take
+-- (the same item and corpse, never matched to a copy, awarded to no one) and one bag copy no drop
+-- claims, the pairing is certain, so that copy is picked for it. A drop that had a copy, or an award,
+-- is never paired by itself.
 function Loot.Pick(id, guid)
   local drop = ns.Drops.Get(id)
   if not drop or not ns.Drops.Pick(id, guid) then return false end
   open[id] = nil
+  if drop.copy or drop.key then return true end
   local others = {}
   for _, d in ipairs(ns.Drops.List("unresolved")) do
-    if d.item == drop.item then others[#others + 1] = d end
+    if d.item == drop.item and d.corpse == drop.corpse and not d.copy and not d.key then
+      others[#others + 1] = d
+    end
   end
   local left = {}
   for _, c in ipairs(unclaimed(drop.item)) do

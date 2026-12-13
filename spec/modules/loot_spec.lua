@@ -421,6 +421,26 @@ describe("the loot list", function()
         { ns.Drops.Get(ids[1]).state, ns.Drops.Get(ids[2]).state, ns.Drops.Get(ids[3]).state })
       assert.is_false(ns.Loot.Pick(ids[2], "g2")) -- that copy is taken
     end)
+
+    it("never pairs a copy with an older drop that had its own copy or an award", function()
+      load()
+      local old = hold(6)
+      assert(ns.Drops.Award(old, "k1", CORWIN))
+      wow.setBag(0, 1, nil) -- the old drop's copy leaves the bags
+      wow.advance(1)
+      assert.equal("unresolved", ns.Drops.Get(old).state)
+      wow.state.bagsUnread = true
+      local new = assert(ns.Drops.Record({ item = 6, link = link(6), corpse = "c2", index = 1 }))
+      assert(ns.Drops.Take(new))
+      wow.state.bagsUnread = false
+      wow.state.bags[0][2] = { id = 6, link = link(6), guid = "mine" }
+      wow.state.bags[0][3] = { id = 6, link = link(6), guid = "new" }
+      wow.fire("BAG_UPDATE", 0)
+      wow.advance(1)
+      assert.equal("unresolved", ns.Drops.Get(new).state)
+      assert.is_true(ns.Loot.Pick(new, "new"))
+      assert.same({ "unresolved", "g1" }, { ns.Drops.Get(old).state, ns.Drops.Get(old).copy })
+    end)
   end)
 
   describe("a copy whose group at the kill isn't fully known", function()
