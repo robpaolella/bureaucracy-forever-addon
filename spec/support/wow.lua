@@ -334,8 +334,12 @@ local function installGlobals(metadata)
     -- wow.state.sendResult, when set, is what the game returns instead, and nothing is sent.
     SendAddonMessage = function(prefix, text, channel, target)
       if wow.state.sendResult then return wow.state.sendResult end
-      wow.addonMessages[#wow.addonMessages + 1] =
-        { prefix = prefix, text = text, channel = channel, target = target }
+      -- Presence (#243) is sent by every copy at login, which the other specs don't look at: the
+      -- add-on's own, with its version (0.0.0-dev here), is kept in wow.presenceMessages unless
+      -- wow.state.presenceShown is set.
+      local own = prefix == "BFSESS1" and text:find("^P;[01];0%.0%.0%-dev$") and not wow.state.presenceShown
+      local list = own and wow.presenceMessages or wow.addonMessages
+      list[#list + 1] = { prefix = prefix, text = text, channel = channel, target = target }
       return _G.Enum.SendAddonMessageResult.Success
     end,
     RegisterAddonMessagePrefix = function(prefix)
@@ -411,6 +415,15 @@ local function installGlobals(metadata)
   _G.IsInRaid = function() return not wow.party and wow.state.groupIsRaid or false end
   -- wow.state.inGuild: the player is in a guild.
   _G.IsInGuild = function() return wow.state.inGuild or false end
+  -- The guild roster, as wow.state.guild = { { name = "First Last", online = true } }; asking for it is
+  -- counted in wow.guildRosterRequests, and a test fires GUILD_ROSTER_UPDATE for the answer.
+  _G.GetNumGuildMembers = function() return #(wow.state.guild or {}) end
+  _G.GetGuildRosterInfo = function(i)
+    local member = (wow.state.guild or {})[i]
+    if not member then return nil end
+    return member.name, "Member", 3, 60, "Warrior", "", "", "", member.online or false
+  end
+  _G.C_GuildInfo = { GuildRoster = function() wow.guildRosterRequests = wow.guildRosterRequests + 1 end }
   -- wow.state.formed: a group formed by an invite sent while not in one (#211), the player alone in it.
   _G.IsInGroup = function()
     return wow.state.groupIsRaid or #(wow.state.group or {}) > 1 or wow.state.formed or false
@@ -608,6 +621,7 @@ function wow.start(options)
   frames, timers, now, hardwareEvent = {}, {}, 0, false
   wow.printed, wow.sent, wow.addonMessages, wow.gives, wow.blocked = {}, {}, {}, {}, {}
   wow.prefixes, wow.fontsLoaded, wow.invites, wow.converts = {}, {}, {}, 0
+  wow.guildRosterRequests, wow.presenceMessages = 0, {}
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},
     items = {}, screen = options.screen or { width = 1920, height = 1080 }, cursor = { 0, 0 },

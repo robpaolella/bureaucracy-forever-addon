@@ -72,11 +72,12 @@ local function register(ns)
     allow = allow, apply = apply("C"),
     key = function() return "C" end,
   })
-  -- Presence: "P;reply", to the group or on GUILD, the newest per channel.
+  -- Presence: "P;reply", or with the version the add-on's own presence carries (#243), to the group
+  -- or on GUILD, the newest per channel.
   Session.Register("P", {
-    encode = function(f) return "P;" .. f.reply end,
+    encode = function(f) return "P;" .. f.reply .. (f.version and (";" .. f.version) or "") end,
     decode = function(body)
-      local reply = body:match("^P;([01])$")
+      local reply = body:match("^P;([01])$") or body:match("^P;([01]);")
       return reply and { reply = reply }
     end,
     allow = allow, apply = apply("P"), guild = true,
@@ -154,9 +155,11 @@ describe("Session", function()
     Session = ns.Session
     wow.state.player = "Rae Quill"
     wow.state.group, wow.state.groupIsRaid = { "Rae Quill", ZOE, BO }, true
-    wow.fire("PLAYER_ENTERING_WORLD", true, false)
     got, rule = {}, function() return true end
+    -- The add-on's own presence (#243) sends nothing among a test's messages.
+    ns.Presence.muted = true
     register(ns)
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
     ns.log = {}
   end)
 

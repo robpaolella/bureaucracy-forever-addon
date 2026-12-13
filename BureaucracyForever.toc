@@ -27,6 +27,7 @@ Modules\Hub.lua
 Modules\Session.lua
 Modules\SessionStore.lua
 Modules\Requests.lua
+Modules\Presence.lua
 Modules\Inbox.lua
 Modules\Practice.lua
 Modules\Popup.lua
