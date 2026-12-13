@@ -7,7 +7,8 @@
 -- a C with the operations its sender lacks, applying such replies with the forwarder kept (#114).
 -- Takes and sends nothing in members' mode, and in officer mode acts on a message only from a sender
 -- the raid it belongs to lists as an officer (spec 10.2a, Roles; #220), checked before a chunk is
--- kept or an answer sent.
+-- kept or an answer sent. Its one queue also carries the loot session's BFSESS1 messages (Session,
+-- spec 10.6; #224): to the group, as a whisper to any group member, or on the GUILD channel.
 local _, ns = ...
 
 local Hub = {}
@@ -47,6 +48,7 @@ local function inGroup(name)
   end
   return false
 end
+Hub.InGroup = inGroup
 
 function Hub.Receive(prefix, body, sender)
   local version = tonumber(tostring(prefix):match("^BFLOOT(%d)$"))
@@ -304,7 +306,8 @@ local QUEUE_SIZE = 100  -- messages waiting to be sent
 local SENT_KEPT = 100   -- recent operations kept to resend: at least a full queue's worth
 
 -- Each queued message: { body, target (a whisper; nil for the group), raid (the raid id a whisper
--- belongs to; nil for P and S), failed }.
+-- belongs to; nil for P and S), failed }. A loot session message (Hub.QueueSession) has its prefix
+-- and no body: { prefix, build, size, key, target, channel ("GUILD" or nil), bodies, piece, failed }.
 local queue, waiting, fighting, nextAt = {}, false, false, 0
 local sent, sentOrder = {}, {}
 
@@ -319,32 +322,69 @@ local function succeeded(result)
   return result == true or result == ((results and results.Success) or 0)
 end
 
--- Out of the group: nothing more is sent, and catch-up covers what was waiting.
+-- How many messages wait: a loot session message counts each chunk it has still to send.
+local function load()
+  local count = 0
+  for _, message in ipairs(queue) do
+    count = count + (message.bodies and (#message.bodies - message.piece + 1) or message.size or 1)
+  end
+  return count
+end
+
+-- The queue less the messages keep(message) refuses, and how many those were.
+local function filterQueue(keep)
+  local kept = {}
+  for _, message in ipairs(queue) do
+    if keep(message) then kept[#kept + 1] = message end
+  end
+  local dropped = #queue - #kept
+  queue = kept
+  return dropped
+end
+
+-- Out of the group: nothing more is sent to it or as a whisper, and catch-up covers what was
+-- waiting; a message on the GUILD channel needs no group, so it stays.
 local function dropQueue()
-  if #queue == 0 then return end
-  ns.Log("Sync: not in a group, so " .. #queue .. " messages weren't sent; catch-up covers them.")
-  queue = {}
+  local dropped = filterQueue(function(message) return message.channel == "GUILD" end)
+  if dropped == 0 then return end
+  ns.Log("Sync: not in a group, so " .. dropped .. " messages weren't sent; catch-up covers them.")
 end
 
 -- Sends the message at the head of the queue, and says how long to wait before the next.
 local function sendHead()
-  local channel = groupChannel()
+  local message = queue[1]
+  local channel = message.channel or groupChannel()
   if not channel then
     dropQueue()
     return 0
   end
-  local message = queue[1]
-  -- A whisper goes only to an officer still: the raid's list may have changed while it waited.
-  if message.target and not ns.Roles.IsOfficer(message.target, message.raid) then
+  -- A BFLOOT1 whisper goes only to an officer still: the raid's list may have changed while it
+  -- waited. A loot session whisper goes to anyone still in the group.
+  local allowed = not message.target
+    or (message.prefix and inGroup(message.target))
+    or (not message.prefix and ns.Roles.IsOfficer(message.target, message.raid))
+  if not allowed then
     table.remove(queue, 1)
-    ns.Log("Sync: didn't send " .. message.body:sub(1, 1) .. " to " .. message.target
+    ns.Log("Sync: didn't send " .. (message.body or message.kind):sub(1, 1) .. " to " .. message.target
       .. ", who may no longer receive it.")
     return 0
   end
-  local result = C_ChatInfo.SendAddonMessage(Sync.PREFIX, message.body,
+  -- A loot session message is built as it first leaves, with its stamps; until they are allowed
+  -- (spec 10.7) it waits at the head. Once built it keeps its bodies, and so its stamps, to retry.
+  if message.build and not message.bodies then
+    message.bodies, message.piece = message.build(), 1
+    if not message.bodies then return PACE end
+  end
+  local body = message.bodies and message.bodies[message.piece] or message.body
+  local result = C_ChatInfo.SendAddonMessage(message.prefix or Sync.PREFIX, body,
     message.target and "WHISPER" or channel, message.target)
   if succeeded(result) then
-    table.remove(queue, 1)
+    message.failed = nil
+    if message.bodies and message.piece < #message.bodies then
+      message.piece = message.piece + 1
+    else
+      table.remove(queue, 1)
+    end
     return PACE
   end
   if not message.failed then
@@ -372,8 +412,37 @@ end
 -- a group" or "the sending queue is full"; uncapped ones are never refused for a full queue.
 local function enqueue(messages, uncapped)
   if not groupChannel() then return false, "not in a group" end
-  if not uncapped and #queue + #messages > QUEUE_SIZE then return false, "the sending queue is full" end
+  if not uncapped and load() + #messages > QUEUE_SIZE then return false, "the sending queue is full" end
   for _, message in ipairs(messages) do queue[#queue + 1] = message end
+  if not waiting then pump() end
+  return true
+end
+
+-- Queues a loot session message (Session.Send builds it): { prefix, kind, build() (its bodies, or
+-- nil while its stamps must wait), size (its chunks), key (which waiting message it replaces in a
+-- boss fight, or nil), target (a whisper to a group member) or channel "GUILD" }. In a boss fight
+-- it first drops every waiting message with its key that hasn't begun to leave (spec 10.6), so
+-- that one is never sent. Returns false and why not: "not in a group", "not in a guild", the
+-- whisper target "isn't in the group" or "the sending queue is full".
+function Hub.QueueSession(message)
+  if message.channel == "GUILD" then
+    if not IsInGuild() then return false, "not in a guild" end
+  elseif not groupChannel() then
+    return false, "not in a group"
+  elseif message.target and not inGroup(message.target) then
+    return false, message.target .. " isn't in the group"
+  end
+  -- What it replaces counts as gone, but is dropped only once the new one fits.
+  local function kept(other)
+    return not (fighting and message.key) or other.bodies or other.key ~= message.key
+  end
+  local replaced = 0
+  for _, other in ipairs(queue) do
+    if not kept(other) then replaced = replaced + (other.size or 1) end
+  end
+  if load() - replaced + message.size > QUEUE_SIZE then return false, "the sending queue is full" end
+  filterQueue(kept)
+  queue[#queue + 1] = message
   if not waiting then pump() end
   return true
 end
@@ -524,7 +593,7 @@ function Hub.onCatchUp(sender, reqid, raidId, lacking)
   local wanted = {}
   for _, id in ipairs(lacking) do wanted[id] = true end
   local code = ns.Raids.Get(raidId).code
-  local room = QUEUE_SIZE - #queue - 1
+  local room = QUEUE_SIZE - load() - 1
   local messages, replies = {}, {}
   for _, op in ipairs(ns.Records.Ops(raidId)) do
     if wanted[op.id] then
@@ -716,12 +785,14 @@ ns.Raids.OnLoad(function(raidId)
   sendHeld(nil, { raidId })
 end)
 
--- Removing the last snapshot switches to members' mode: what was waiting to go or to be completed
--- is dropped, and the roster with it, so loading one again announces the add-on afresh.
+-- Removing the last snapshot switches to members' mode: the officers' sync messages waiting to go or
+-- to be completed are dropped, and the roster with it, so loading one again announces the add-on
+-- afresh. Loot session messages stay: every copy sends those.
 ns.Raids.OnRemove(function()
   if ns.Roles.IsOfficerMode() then return end
   ns.Log("Sync: no raid is loaded now, so the add-on sends and takes no officers' sync messages.")
-  queue, partials, started, roster, announced = {}, {}, {}, {}, false
+  filterQueue(function(message) return message.prefix ~= nil end)
+  partials, started, roster, announced = {}, {}, {}, false
 end)
 
 ns.On("ENCOUNTER_START", function() fighting = true end)
