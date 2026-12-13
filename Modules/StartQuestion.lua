@@ -191,7 +191,7 @@ local function newPicker(parent, width, ticks, onChange)
       cell.tag:SetPoint("LEFT", check.label, "RIGHT", 8, 0)
       Kit.SetText(cell.tag, member.you and "You" or "No add-on")
     end
-    -- The name is cut with … to leave its tag room inside the column.
+    -- The name is cut with an ellipsis to leave its tag room inside the column.
     Kit.AfterFonts(function()
       local tag = cell.tag and Kit.Width(cell.tag)
       if cell.tag and not tag then return false end
