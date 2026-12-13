@@ -389,6 +389,7 @@ local function sendHead()
       message.piece = message.piece + 1
     else
       table.remove(queue, 1)
+      if message.left then message.left() end
     end
     return PACE
   end
@@ -426,7 +427,8 @@ end
 -- Queues a loot session message (Session.Send builds it): { prefix, kind, build() (its bodies, or
 -- nil while its stamps must wait), still() (asked before each try: false drops it unsent; may be
 -- nil), size (its chunks), key (which waiting message it replaces in a boss fight, or nil), target
--- (a whisper to a group member) or channel "GUILD" }. In a boss fight
+-- (a whisper to a group member) or channel "GUILD", left() (told once the game has taken its last
+-- piece) }. In a boss fight
 -- it first drops every waiting message with its key that hasn't begun to leave (spec 10.6), so
 -- that one is never sent. Returns false and why not: "not in a group", "not in a guild", the
 -- whisper target "isn't in the group" or "the sending queue is full".

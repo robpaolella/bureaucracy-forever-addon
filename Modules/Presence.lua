@@ -5,12 +5,13 @@
 -- 30 seconds, at most one every 60 seconds (kept across a /reload, so repeated ones never send
 -- more). One answer covers every ask heard before it goes. Sending on GUILD is `send` below with the
 -- guild channel, the one place a failed Forever check removes. Each copy keeps, for this session
--- only, who in the group and who in the guild has the add-on and their version, from the sender the game
--- reports (never a name inside a message). A group name leaves with the group; a guild name leaves when the guild
--- roster shows the person offline or out of the guild. Only online add-on users are seen: online
--- without the add-on looks the same as offline. A member's copy raises the update notice when the
--- game-named loot master's version, heard on the group channel, is newer than its own. The loot
--- list, the council picker and the Group section read the lists; presence never creates an award.
+-- only, who in the group and who in the guild has the add-on and their version, from the sender the
+-- game reports (never a name inside a message). A group name leaves with the group; a guild name
+-- leaves when the guild roster shows the person offline or out of the guild. Only online add-on users
+-- are seen: online without the add-on looks the same as offline. A member's copy raises the update
+-- notice when the game-named loot master's version, heard on the group channel, is newer than its
+-- own. The loot list, the council picker and the Group section read the lists; presence never
+-- creates an award.
 local _, ns = ...
 
 local Presence = {}
@@ -40,14 +41,17 @@ local function changed()
   for _, fn in ipairs(hooks) do fn() end
 end
 
--- Queues P on a channel; the time it leaves, not the time it was queued, starts the 10 or 60 seconds
--- (a boss fight or a refusal may hold it), and one never waits behind another: a later reply of 1
--- joins the one waiting. This is the only place presence is sent, on GUILD included (the one place a
--- failed Forever check removes). Returns false when the queue refused it. A test sets Presence.muted
--- to count a queue's messages without it.
+-- Queues P on a channel. The time it leaves (the game taking it), not the time it was queued, starts
+-- the 10 or 60 seconds: a boss fight or a refusal may hold it. One never waits behind another: a later
+-- reply of 1 joins the one waiting, or tries again once the one built to go has left. This is the
+-- only place presence is sent, GUILD included (the one place a failed Forever check removes).
+-- Returns false when the queue refused it. A test sets Presence.muted to count a queue's messages
+-- without it.
 local function send(channel, reply)
   if Presence.muted then return true end
   if channel.queued then
+    -- One already built to go can't take a reply: this one waits until it has left.
+    if channel.queued.built then return false end
     channel.queued.reply = math.max(channel.queued.reply, reply)
     return true
   end
@@ -60,8 +64,10 @@ local function send(channel, reply)
       channel.queued = nil
       return false
     end,
-    sent = function()
-      channel.queued, channel.lastAt = nil, GetTime()
+    sent = function() fields.built = true end,
+    left = function()
+      if channel.queued == fields then channel.queued = nil end
+      channel.lastAt = GetTime()
       if channel == guild and ns.db then ns.db.presenceGuildAt = time() end
     end })
   if not ok and channel.queued == fields then channel.queued = nil end

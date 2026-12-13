@@ -372,6 +372,29 @@ describe("Presence (#243)", function()
       assert.equal(2, #sent())
     end)
 
+    it("counts the limit from when the game took the message, after refusals, on GUILD", function()
+      wow.state.inGuild = true
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.state.sendResult = Enum.SendAddonMessageResult.AddonMessageThrottle
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      -- The login ask is built at 10 seconds and refused; an ask heard at 70 must not queue behind it.
+      tick(70)
+      receive("P;1;1.0.0", CY, "GUILD")
+      tick(30)
+      wow.state.sendResult = nil
+      local at
+      for second = 1, 400 do
+        tick(1)
+        if #sent() == 1 and not at then at = second end
+        if #sent() == 2 then
+          -- The second left at least 60 seconds after the first, which the game took only now.
+          assert.is_true(second - at >= 60)
+          return
+        end
+      end
+      error("the second never left; sent " .. #sent())
+    end)
+
     for _, channel in ipairs({ "group", "GUILD" }) do
       it("tries again when the sending queue was full, on " .. channel, function()
         wow.state.inGuild = channel == "GUILD"
