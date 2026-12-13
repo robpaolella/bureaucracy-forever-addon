@@ -1258,6 +1258,44 @@ describe("The loot session (#242)", function()
       assert.is_true(logged("dropped a waiting B message: it is no longer to be sent."))
     end)
 
+    it("drops a listing the game refused once practice mode or another loot master stops it", function()
+      for _, stop in ipairs({
+        function() wow.slash("/bf practice") end,
+        function()
+          wow.state.lootMethod = { "master", 1, 2 }
+          wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        end,
+      }) do
+        asLootMaster()
+        wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+        hold({ HR_ITEM })
+        tick(3)
+        stop()
+        wow.state.sendResult = nil
+        tick(10)
+        assert.same({}, bodies())
+        assert.is_true(logged("dropped a waiting B message: it is no longer to be sent."))
+      end
+    end)
+
+    it("sends an undo the queue refused once it can", function()
+      local hr = hold({ HR_ITEM })
+      tick(5)
+      assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+      tick(5)
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      assert(click(ns.Owed.Undo, hr))
+      tick(5)
+      assert.equal(2, #bodies())
+      ns.Hub.QueueSession = queue
+      ns.Drops.Check(false) -- the next look, after any change
+      tick(5)
+      assert.equal(3, #bodies())
+      assert.truthy(bodies()[3]:find("^R;%w+;1;%d+;N;;;;$"))
+      assert.equal("N", Store.Get(RAE, sidOf()).items[1].stage.outcome)
+    end)
+
     it("sends nothing while another is the loot master, or in members' mode", function()
       wow.state.lootMethod = { "master", 1, 2 }
       wow.fire("PARTY_LOOT_METHOD_CHANGED")

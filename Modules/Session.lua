@@ -114,8 +114,9 @@ end
 -- giving either. The fields are encoded as the message leaves the queue, with its stamps; a body
 -- longer than 247 bytes goes as K chunks, for the kinds that may be chunked. Held through a boss
 -- fight, where a newer message with the same key replaces a waiting one. options.still(), when
--- given, is asked as it leaves: false drops it unsent. options.sent(values) is told its stamps once
--- it is built to go. Returns true once queued; otherwise logs and returns false and why.
+-- given, is asked before each try to send it, retries and chunks included: false drops the rest
+-- unsent. options.sent(values) is told its stamps once it is built to go. Returns true once
+-- queued; otherwise logs and returns false and why.
 function Session.Send(kind, fields, options)
   options = options or {}
   local def = kinds[kind]
@@ -153,11 +154,12 @@ function Session.Send(kind, fields, options)
     queued, why = ns.Hub.QueueSession({ prefix = Session.PREFIX, kind = kind, size = size,
       key = def.key and def.key(fields, to),
       target = to ~= "GUILD" and to or nil, channel = to == "GUILD" and "GUILD" or nil,
+      still = options.still and function()
+        if options.still() then return true end
+        log("dropped a waiting " .. kind .. " message: it is no longer to be sent.")
+        return false
+      end,
       build = function()
-        if options.still and not options.still() then
-          log("dropped a waiting " .. kind .. " message: it is no longer to be sent.")
-          return false
-        end
         local values = stampsFor(stamps)
         if not values then return nil end
         if options.sent then options.sent(values) end
@@ -746,10 +748,13 @@ local function stage(drop, entry)
     end
     what, kind = "L;" .. off.call, "L"
     fields = { mode = UPPER[off.kind], round = off.round, names = called }
-  elseif entry.stage and entry.stage ~= "N" then
+  elseif entry.called and entry.stage ~= "N" then
     what, kind, fields = "N", "R", { outcome = "N" }
   end
   if not what or what == entry.stage then return end
+  -- Once a call or a result has been queued, members may hold it: a later none must reach them, so
+  -- it is tried again (a refused one included) until it goes.
+  if kind == "L" or fields.outcome == "A" then entry.called = true end
   local call = off and off.call
   sendOwn(kind, entry, "stage", what, fields, {}, kind == "L" and function(values)
     entry.calls[values.rev] = call
