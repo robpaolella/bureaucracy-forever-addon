@@ -5,7 +5,8 @@
 -- reserve, the votes for them with the voters' first names), a Vote button for a council member, and a
 -- hint. Built once: with the loot master's actions (actions = true) it adds Add someone by hand and
 -- Take it back under the table, and clicking a person picks them for the row's award; without, neither
--- shows.
+-- shows, and a council member's hint is design C's. CouncilTable.Over turns a council member's last
+-- view into design C's council-awarded: greyed, no Vote, the award line and a Close.
 -- CouncilTable.View is the model, from Council.Seen, Council.Votes and Council.Members; New, Fill and
 -- Lay draw it into a frame the caller places (Loot's row inset).
 local _, ns = ...
@@ -31,6 +32,13 @@ CouncilTable.WAITING_FIGHT = "goes to the council when the fight ends"
 CouncilTable.WAITING = "sending to the council"
 CouncilTable.TIE = "A tie: pick a name in the table to award."
 CouncilTable.ADD_TITLE = "Add to who wants it"
+-- Design C's, for a council member (council-vote, council-voted, council-awarded).
+CouncilTable.WANTED = "Wanted it"
+CouncilTable.FINAL = "%s makes the final call."
+CouncilTable.CHANGE = "You can change yours until %s decides."
+CouncilTable.OVER, CouncilTable.YOU_VOTED = "Voting is over.", "You voted for %s."
+CouncilTable.AWARDED = "%s awarded it to %s at %s"
+CouncilTable.CLOSE = "Close"
 
 local bare = ns.Rules.Bare
 local plain = ns.Sync.Plain
@@ -73,7 +81,8 @@ end
 -- actions: the loot master's view. { sid, copy, call, pending (the request hasn't left yet), summary
 -- (the heading's line), people = { { name, class, worn (words), won, reserve ("HR", "SR" or nil), votes,
 -- voters = { { words, mine } }, mine (the player's vote is for them), top } } (most votes first),
--- canVote (the player is on the council), hint, actions, winner (the person Award goes to: the one
+-- canVote (the player is on the council), held (set by the caller: Vote hidden, as in a boss fight), hint,
+-- actions, winner (the person Award goes to: the one
 -- picked, else the single most votes), tie }.
 function CouncilTable.View(sid, copy, options)
   options = options or {}
@@ -93,7 +102,12 @@ function CouncilTable.View(sid, copy, options)
   -- Each voter's vote, the player's own as this copy gave it (the tally may not carry it yet).
   local byVoter = {}
   for _, vote in ipairs(votes.votes) do byVoter[vote.voter] = vote.person end
-  if view.canVote then byVoter[me()] = votes.mine end
+  -- After a late join this copy hasn't given the vote itself: the tally's is the player's.
+  local myVote = votes.mine
+  if view.canVote then
+    if not votes.given then myVote = byVoter[me()] end
+    byVoter[me()] = myVote
+  end
   local byName = {}
   for _, seen in ipairs(ns.Council.Seen(sid, copy, votes.call)) do
     local worn = {}
@@ -101,7 +115,7 @@ function CouncilTable.View(sid, copy, options)
     local person = { name = seen.name, class = seen.class,
       worn = #worn > 0 and table.concat(worn, ", ") or CouncilTable.NONE,
       won = #(seen.won or {}), reserve = seen.reserve, votes = 0, voters = {},
-      mine = votes.mine == seen.name }
+      mine = myVote == seen.name }
     byName[seen.name] = person
     view.people[#view.people + 1] = person
   end
@@ -148,19 +162,56 @@ function CouncilTable.View(sid, copy, options)
   parts[3] = "votes: " .. cast .. " of " .. #council
   view.summary = table.concat(parts, " · ")
   view.cast, view.size = cast, #council
-  -- The hint: who hasn't voted, that votes are open, and for the loot master who awards.
+  -- The hint: who hasn't voted, that votes are open, and for the loot master who awards; a council
+  -- member's in design C's words, with who decides.
   local missing, you = {}, false
   for _, voter in ipairs(council) do
     if not byName[byVoter[voter] or ""] then
       if voter == me() then you = true else missing[#missing + 1] = firstOf(voter) end
     end
   end
-  if you then table.insert(missing, 1, "You") end
-  local hint = { #missing == 0 and CouncilTable.ALL_VOTED or (listOf(missing)
-    .. ((#missing == 1 and not you) and " hasn't voted." or " haven't voted.")), CouncilTable.OPEN }
-  if view.actions then hint[#hint + 1] = CouncilTable.YOU_AWARD end
+  local hint
+  if view.actions or not view.canVote then
+    if you then table.insert(missing, 1, "You") end
+    hint = { #missing == 0 and CouncilTable.ALL_VOTED or (listOf(missing)
+      .. ((#missing == 1 and not you) and " hasn't voted." or " haven't voted.")), CouncilTable.OPEN }
+    if view.actions then hint[#hint + 1] = CouncilTable.YOU_AWARD end
+  else
+    if you then missing[#missing + 1] = "you" end
+    local waiting = CouncilTable.ALL_VOTED
+    if #missing == 1 then
+      waiting = "Waiting on " .. (you and "your" or (missing[1] .. "'s")) .. " vote."
+    elseif #missing > 1 then
+      waiting = "Waiting on votes from " .. listOf(missing) .. "."
+    end
+    local master = firstOf(ns.Roles.LootMaster() or "")
+    hint = { waiting, CouncilTable.OPEN,
+      (myVote and CouncilTable.CHANGE or CouncilTable.FINAL):format(master) }
+  end
   if #view.people == 0 then hint[1] = CouncilTable.NOBODY end
   view.hint = table.concat(hint, " ")
+  return view
+end
+
+-- A council member's last view of a request (View, without actions) as it reads once the loot master
+-- awarded it (stage, the copy's R) to the winner: design C's council-awarded, everyone greyed but the
+-- winner, no Vote, the award line and "Voting is over. You voted for X." (the vote left out when the
+-- player hadn't voted), with Close. by: the loot master. A new view; the one given is unchanged.
+function CouncilTable.Over(last, stage, by)
+  local view = { sid = last.sid, copy = last.copy, call = last.call, over = true, actions = false,
+    canVote = false, people = {}, cast = last.cast, size = last.size, winner = stage.winner,
+    by = firstOf(by), at = date("%H:%M", stage.rev) }
+  local voted
+  for i, person in ipairs(last.people) do
+    local copy = {}
+    for k, v in pairs(person) do copy[k] = v end
+    copy.top = person.name == stage.winner or nil
+    view.people[i] = copy
+    if person.mine then voted = person.name end
+  end
+  view.summary = CouncilTable.AWARDED:format(view.by, stage.winner or "", view.at)
+    .. " · votes: " .. (last.cast or 0) .. " of " .. (last.size or 0)
+  view.hint = CouncilTable.OVER .. (voted and (" " .. CouncilTable.YOU_VOTED:format(voted)) or "")
   return view
 end
 
@@ -290,6 +341,12 @@ function CouncilTable.New(parent)
       if not ok then ns.Log("Council table: take back refused: " .. tostring(why)) end
       ns.Window.Refresh()
     end })
+  -- The awarded view's Close: the view's onClose puts it away.
+  part.close = KitControls.Button(parent, "quiet", CouncilTable.CLOSE, { small = true, ground = "ink-850",
+    onClick = function()
+      local view = part.view
+      if view and view.onClose then view.onClose() end
+    end })
   CouncilTable.Hide(part)
   return part
 end
@@ -297,7 +354,9 @@ end
 -- Hides every piece.
 function CouncilTable.Hide(part)
   part.view = nil
-  for _, piece in ipairs({ part.title, part.rule, part.hint, part.add, part.back }) do piece:Hide() end
+  for _, piece in ipairs({ part.title, part.rule, part.hint, part.add, part.back, part.close }) do
+    piece:Hide()
+  end
   for _, col in ipairs(part.cols) do col:Hide() end
   for _, line in ipairs(part.lines) do line:Hide() end
   if part.menu then Kit.CloseMenu(part.menu) end
@@ -306,12 +365,19 @@ end
 -- Fills the pieces from a view (CouncilTable.View); Lay places them.
 function CouncilTable.Fill(part, view)
   part.view = view
-  Kit.SetText(part.title, plain(CouncilTable.HEADING) .. "  " .. hex("fg-3") .. plain(view.summary) .. "|r")
+  local summary = hex("fg-3") .. plain(view.summary) .. "|r"
+  if view.over then
+    -- The winner in their class colour, as design C draws the award line.
+    summary = hex("fg-3") .. plain(view.by) .. " awarded it to |r" .. ns.Window.ClassColour(view.winner or "")
+      .. plain(view.winner or "") .. "|r" .. hex("fg-3") .. " at " .. view.at .. " · votes: " .. view.cast
+      .. " of " .. view.size .. "|r"
+  end
+  Kit.SetText(part.title, plain(CouncilTable.HEADING) .. "  " .. summary)
   part.title:Show()
   local listed = #view.people > 0
   for i, col in ipairs(part.cols) do
     col:SetShown(listed)
-    Kit.SetText(col, CouncilTable.COLUMNS[i])
+    Kit.SetText(col, (i == 1 and view.over) and CouncilTable.WANTED or CouncilTable.COLUMNS[i])
   end
   part.rule:SetShown(listed)
   for i, person in ipairs(view.people) do
@@ -324,6 +390,10 @@ function CouncilTable.Fill(part, view)
     line.icon:SetShown(person.class ~= nil)
     Kit.SetText(line.wears, person.worn)
     Kit.SetText(line.won, tostring(person.won))
+    -- Once voting is over, everyone but the winner is greyed.
+    local grey = view.over and not person.top
+    line.won:SetTextColor(Kit.Color(grey and "fg-3" or "fg-2"))
+    line.count:SetTextColor(Kit.Color(grey and "fg-3" or "fg"))
     line.hr:SetShown(person.reserve == "HR")
     line.sr:SetShown(person.reserve == "SR")
     line.none:SetShown(person.reserve == nil)
@@ -338,7 +408,7 @@ function CouncilTable.Fill(part, view)
     end
     for j = #person.voters + 1, #line.chips do line.chips[j]:Hide() end
     line.yours:SetShown(view.canVote and person.mine)
-    line.vote:SetShown(view.canVote and not person.mine)
+    line.vote:SetShown(view.canVote and not person.mine and not view.held)
     line:Show()
   end
   for i = #view.people + 1, #part.lines do part.lines[i]:Hide() end
@@ -346,6 +416,7 @@ function CouncilTable.Fill(part, view)
   part.hint:SetShown(view.hint ~= nil)
   part.add:SetShown(view.actions and not view.pending)
   part.back:SetShown(view.actions)
+  part.close:SetShown(view.over == true)
 end
 
 -- Lays the filled pieces out in width from the parent's top, inset by sides. Returns the height used,
@@ -448,7 +519,7 @@ function CouncilTable.Lay(part, width, sides)
   end
   -- The hint, with Add someone by hand and Take it back at the right.
   local widths = 0
-  for _, button in ipairs({ part.add, part.back }) do
+  for _, button in ipairs({ part.add, part.back, part.close }) do
     if button:IsShown() then
       local w = Kit.Width(button.label)
       if not w then return false end
@@ -458,9 +529,9 @@ function CouncilTable.Lay(part, width, sides)
   end
   part.hint:SetWidth(inner - widths)
   if not Kit.Width(part.hint) then return false end
-  local band = math.max(math.ceil(part.hint:GetStringHeight()), part.back:IsShown()
-    and Kit.size.buttonSmall.height or 0)
-  if part.hint:IsShown() or part.back:IsShown() then
+  local buttons = part.back:IsShown() or part.close:IsShown()
+  local band = math.max(math.ceil(part.hint:GetStringHeight()), buttons and Kit.size.buttonSmall.height or 0)
+  if part.hint:IsShown() or buttons then
     h = h + GAP + 2
     part.hint:ClearAllPoints()
     part.hint:SetPoint("LEFT", parent, "TOPLEFT", sides, -(h + band / 2))
@@ -468,6 +539,8 @@ function CouncilTable.Lay(part, width, sides)
     part.back:SetPoint("RIGHT", parent, "TOPRIGHT", -sides, -(h + band / 2))
     part.add:ClearAllPoints()
     part.add:SetPoint("RIGHT", part.back, "LEFT", -Kit.space.controls, 0)
+    part.close:ClearAllPoints()
+    part.close:SetPoint("RIGHT", parent, "TOPRIGHT", -sides, -(h + band / 2))
     h = h + band
   end
   return h + TOP

@@ -494,9 +494,10 @@ function Council.Group() return groupNames() end
 -- Forgets the votes of calls no longer open, and stops counting (keeping its at, so a late V changes
 -- nothing) each vote whose voter is off the council held, was last added after it, or has left the
 -- group, or whose person no longer wants it (10.10): such a vote never comes back, and its voter may
--- vote again. On every copy, forgets the player's own votes on calls no longer open, and one for
+-- vote again. On every copy, forgets the player's own votes on calls no longer open, and drops one for
 -- someone no longer listed, which the loot master's copy no longer counts: voting for them again is
--- a new vote, and a /reload never sends the old one again.
+-- a new vote, a /reload never sends the old one again, and an older tally that still carries it isn't
+-- read as the player's (it is kept as dropped, so Council.Votes says this copy gave the vote).
 prune = function()
   for key, given in pairs(mine) do
     local owner, sid, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
@@ -505,7 +506,7 @@ prune = function()
     if not open or open.rev ~= call then
       mine[key] = nil
     elseif given.person and not wants(owner, sid, copy, call, given.person) then
-      mine[key] = nil
+      mine[key] = { person = false, council = given.council, dropped = true }
     end
   end
   for key in pairs(unsent) do
@@ -647,7 +648,9 @@ end
 -- copy, on any copy, from the newest T and U held (SessionStore.Votes): { call, votes = { { voter,
 -- person } }, counts = { [person] = votes }, passed, waiting, noaddon (nil before any T), mine (the
 -- player's own vote as this copy sent or counted it, nil for none; shown whether the T agrees yet or
--- not) }. Nil with no open council request.
+-- not), given (this copy gave, withdrew or dropped a vote under the player's present place on the
+-- council: false after a late join, when only the T knows their vote) }. Nil with no open council
+-- request.
 function Council.Votes(sid, copy)
   local master = ns.Roles.LootMaster()
   local open = councilCall(master, sid, copy)
@@ -662,7 +665,8 @@ function Council.Votes(sid, copy)
   local since = sinceOn(master, me())
   return { call = open.rev, votes = votes, counts = counts, passed = tally.passed, waiting = tally.waiting,
     noaddon = tally.noaddon,
-    mine = given and given.person and since == given.council and given.person or nil }
+    mine = given and given.person and since == given.council and given.person or nil,
+    given = given ~= nil and since == given.council }
 end
 
 -- At login or /reload: the player's own vote the /reload may have caught in the queue is whispered
@@ -675,7 +679,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     local owner, sid, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
     copy, call = tonumber(copy), tonumber(call)
     local open = owner == master and not ns.IsPlayer(master) and councilCall(master, sid, copy)
-    if open and open.rev == call and sinceOn(master, me()) == given.council then
+    if open and open.rev == call and sinceOn(master, me()) == given.council and not given.dropped then
       ns.Session.Send("V", { sid = sid, copy = copy, call = call, council = given.council,
         ["for"] = given.person or nil },
         { to = master, stamps = { at = "vote:" .. key },
