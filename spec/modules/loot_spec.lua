@@ -973,7 +973,8 @@ describe("the loot list", function()
         assert.same({ "an earlier line" }, lines()) -- the click posted them
         local menu = ns.Loot.moreMenu
         assert.is_true(menu:IsShown())
-        assert.same({ "Award to someone else", "Leave it for now | stays in Drops" }, menuWords(menu))
+        assert.same({ "Award to someone else", "Start an open roll instead",
+          "Leave it for now | stays in Drops" }, menuWords(menu))
         assert.equal(1, #menu.separators)
         assert.equal(240, menu:GetWidth())
         -- From the last two rows a menu opens upward.
@@ -1277,9 +1278,11 @@ describe("the loot list", function()
         press(row.more)
         local menu = ns.Loot.moreMenu
         assert.same({ "Award to someone else | Pick which copy it is first.",
+          "Start an open roll instead | Pick which copy it is first.",
           "Leave it for now | stays in Drops" }, menuWords(menu))
         assert.equal("disabled", menu.rows[1].state)
-        assert.equal("normal", menu.rows[2].state)
+        assert.equal("disabled", menu.rows[2].state)
+        assert.equal("normal", menu.rows[3].state)
         assert.equal(350, menu:GetWidth())
         assert.same({ nil, "not ready" }, { ns.Loot.Act(row.key, "else", nil, nil, CORWIN) })
         assert.equal(0, #ops())
@@ -3322,6 +3325,533 @@ describe("the loot list", function()
       corpse({ { id = 1 } })
       assert.is_nil(ns.Loot.TakeView())
       assert.is_false(ns.Loot.State().byHand == true)
+    end)
+  end)
+
+  describe("roll-offs and practice mode (#298)", function()
+    local function ops()
+      local list = {}
+      for _, op in ipairs(ns.Records.Ops("raid00001")) do list[#list + 1] = op end
+      return list
+    end
+    local function lines()
+      local list = {}
+      for _, m in ipairs(wow.sent) do list[#list + 1] = m.text end
+      return list
+    end
+    local function press(button)
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+    local function words(row)
+      local list = {}
+      for _, key in ipairs({ "pick", "award", "roll", "db" }) do
+        if row[key]:IsShown() then list[#list + 1] = row[key].label:GetText() end
+      end
+      if row.more:IsShown() then list[#list + 1] = "More" end
+      return list
+    end
+    local function rolled(name, n)
+      wow.fire("CHAT_MSG_SYSTEM", name .. " rolls " .. n .. " (1-100)")
+      wow.advance(1)
+    end
+    -- The first drawn row's answer, as its text shows it.
+    local function said(row) return strip(row.answer.whole or row.answer:GetText()) end
+    local function called(id)
+      return date("%H:%M", ns.Rolls.Result(id).at)
+    end
+    -- Item 4 is a soft reserve roll-off between Sefa, Tessaly and Doran; item 6 nobody's.
+    local function start(item)
+      local id = hold(item)
+      open()
+      local row = drawn()[#drawn()]
+      press(row.roll)
+      return id, drawn()[#drawn()]
+    end
+
+    before_each(function() load() end)
+
+    it("shows Start roll-off on a roll-off and Start open roll on an open roll, no confirm", function()
+      for _, item in ipairs({ 3, 4, 6 }) do hold(item) end
+      open()
+      local rows = drawn()
+      assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(rows[1]))
+      assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(rows[2]))
+      assert.same({ "Start open roll", "Disenchant/bank", "More" }, words(rows[3]))
+      assert.equal("primary", rows[1].roll.kind)
+      assert.is_true(rows[1].roll:IsEnabled())
+      press(rows[2].roll)
+      assert.same({ "Roll for " .. link(4, "Item 4") .. ": " .. SEFA .. ", " .. TESSALY .. " and " .. DORAN
+        .. " (soft reserve)" }, lines())
+      assert.is_nil(ns.Loot.Note(rows[2].key))
+    end)
+
+    it("calls an open roll from Start open roll", function()
+      hold(6)
+      open()
+      press(drawn()[1].roll)
+      assert.same({ "Open roll for " .. link(6, "Item 6") .. ": everyone /roll" }, lines())
+      assert.equal("open", ns.Loot.Roll(ns.Loot.Rows()[1]).result.kind)
+    end)
+
+    it("greys Start for anyone but the loot master", function()
+      hold(4)
+      wow.state.lootMethod = { "master", 2, 2 }
+      wow.state.group[2] = ME
+      open()
+      local actions = ns.Loot.Actions(ns.Loot.Rows()[1], false)
+      assert.equal(ns.Loot.ONLY_LM, actions[1].reason)
+    end)
+
+    describe("a soft reserve roll-off reading rolls (roll-called)", function()
+      local id, row
+      before_each(function() id, row = start(4) end)
+
+      it("says how many rolled, with a Rolling pill and the winner so far to award", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        row = drawn()[1]
+        local at = called(id)
+        assert.equal("Roll-off called at " .. at .. ": 2 of 3 have rolled.", said(row))
+        assert.same({ "Award to Sefa", "More" }, words(row))
+        assert.is_true(row.rollPills.called:IsShown())
+        assert.is_false(row.rollPills.tie:IsShown() or row.rollPills.done:IsShown())
+        assert.is_false(row.bar:IsShown())
+        assert.is_true(row.inset:IsShown())
+        assert.equal("Soft reserve roll-off · called in raid chat at " .. at,
+          strip(row.inset.title:GetText()))
+        assert.equal(ns.Loot.ROLL_HINTS.called, row.inset.rollPart.hint:GetText())
+        assert.is_true(row.inset.rollPart.call:IsShown() and row.inset.rollPart.stop:IsShown())
+        -- The inset is laid out under the row's two lines: its header, three rows and the hint.
+        local inset = row.inset
+        assert.is_true(inset:GetHeight() >= 10 + 13 + 8 + 22 + 1 + 3 * 28 + 10 + 24)
+        assert.equal(54 - 1 + inset:GetHeight() + 10 - 0, row:GetHeight())
+      end)
+
+      it("lists the players by roll, those yet to roll last, with their reserve and wins tonight", function()
+        rolled(TESSALY, 42)
+        rolled(SEFA, 87)
+        local part = drawn()[1].inset.rollPart
+        local list = {}
+        for i = 1, part.shown do
+          local line = part.lines[i]
+          list[i] = { strip(line.name:GetText()), line.roll:GetText(), line.won:GetText(), line.sr:IsShown() }
+        end
+        assert.same({ { SEFA, "87", "0", true }, { TESSALY, "42", "0", true },
+          { DORAN, "Not rolled yet", "0", true } }, list)
+        assert.is_true(part.lines[1].fill:IsShown())
+        assert.is_false(part.lines[2].fill:IsShown())
+        assert.same({ "PLAYER", "RESERVE", "ROLL", "WON TONIGHT" }, { part.cols[1]:GetText(),
+          part.cols[2]:GetText(), part.cols[3]:GetText(), part.cols[4]:GetText() })
+      end)
+
+      it("keeps the rolls it read before Disenchant/bank and Loot council could show", function()
+        local actions = ns.Loot.Actions(ns.Loot.Rows()[1], true)
+        for _, a in ipairs(actions) do assert.not_equal("db", a.key) end
+        assert.equal("Nobody has rolled yet.", actions[1].reason)
+        assert.equal("Award", actions[1].words)
+      end)
+
+      it("says Everyone rolled, and the highest, once all have (roll-done)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        rolled(DORAN, 64)
+        row = drawn()[1]
+        assert.equal("Everyone rolled. Highest: " .. SEFA .. ", 87.", said(row))
+        assert.same({ "Award to Sefa", "More" }, words(row))
+        assert.is_true(row.rollPills.done:IsShown())
+        assert.is_false(row.rollPills.called:IsShown())
+        assert.equal(ns.Loot.ROLL_HINTS.done, row.inset.rollPart.hint:GetText())
+      end)
+
+      it("awards the highest once: recorded, sent, announced, with the roll, the copy owed", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        wow.sent = {}
+        press(drawn()[1].roll)
+        local list = ops()
+        assert.equal(1, #list)
+        assert.same({ "SR", 87, SEFA }, { list[1].method, list[1].roll, list[1].char })
+        assert.equal("sefaoakhollow", list[1].user)
+        assert.equal(1, #lines())
+        assert.is_truthy(lines()[1]:find("soft reserve", 1, true))
+        for _ = 1, 10 do
+          wow.state.time = wow.state.time + 1
+          wow.advance(1)
+        end
+        local count = 0
+        for _, m in ipairs(wow.addonMessages) do
+          local chunk = ns.Sync.ParseChunk(m.text)
+          if chunk and chunk.piece == ns.OpText.Encode(list[1]) then count = count + 1 end
+        end
+        assert.equal(1, count)
+        assert.is_not_nil(ns.Drops.Get(id).key)
+        assert.is_nil(ns.Rolls.Reading())
+        assert.same({}, ns.Loot.Rows())
+      end)
+
+      it("awards the name picked in the table instead, and picking it again lets go", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        assert.is_true(ns.Loot.PickRoll(drawn()[1].key, TESSALY))
+        row = drawn()[1]
+        assert.same({ "Award to Tessaly", "More" }, words(row))
+        assert.is_true(ns.Loot.PickRoll(row.key, TESSALY))
+        assert.same({ "Award to Sefa", "More" }, words(drawn()[1]))
+        assert.is_false(ns.Loot.PickRoll(row.key, DORAN)) -- hasn't rolled
+        assert.is_true(ns.Loot.PickRoll(row.key, TESSALY))
+        press(drawn()[1].roll)
+        assert.same({ TESSALY, 42 }, { ops()[1].char, ops()[1].roll })
+      end)
+
+      it("Stop ends it: the row asks to start again, and Call again calls it once more", function()
+        rolled(SEFA, 87)
+        press(drawn()[1].inset.rollPart.stop)
+        row = drawn()[1]
+        assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(row))
+        assert.is_false(row.inset:IsShown())
+        assert.is_nil(ns.Rolls.Reading())
+        press(row.roll)
+        assert.equal(2, #lines())
+        rolled(DORAN, 10)
+        assert.equal("Roll-off called at " .. called(id) .. ": 1 of 3 have rolled.", said(drawn()[1]))
+        wow.sent = {}
+        press(drawn()[1].inset.rollPart.call)
+        assert.equal(1, #lines())
+        assert.equal("Roll-off called at " .. called(id) .. ": 0 of 3 have rolled.", said(drawn()[1]))
+      end)
+
+      it("greys another row's Start roll-off while this one reads, with its reason", function()
+        local other = hold(3)
+        wow.advance(1)
+        open()
+        local rows = drawn()
+        assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(rows[2]))
+        assert.is_false(rows[2].roll:IsEnabled())
+        assert.equal(ns.Loot.ROLL_BUSY, rows[2].roll.reason)
+        wow.sent = {}
+        wow.click(function() assert.same({ nil, "another roll" }, { ns.Loot.Act(rows[2].key, "start") }) end)
+        assert.equal(0, #lines())
+        assert.equal(ns.Loot.ROLL_BUSY, ns.Loot.Note(rows[2].key))
+        -- Once the first is stopped, the other may start.
+        press(rows[1].inset.rollPart.stop)
+        assert.is_true(drawn()[2].roll:IsEnabled())
+        assert.is_not_nil(other)
+      end)
+    end)
+
+    describe("a tie (roll-tie)", function()
+      local id, row
+      before_each(function()
+        id, row = start(4)
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        rolled(DORAN, 87)
+        row = drawn()[1]
+      end)
+
+      it("names the tied players, with the amber bar, a Tie pill and Re-roll the tie", function()
+        assert.equal("A tie at 87: " .. SEFA .. " and " .. DORAN .. ".", said(row))
+        assert.same({ "Re-roll the tie", "More" }, words(row))
+        assert.is_true(row.rollPills.tie:IsShown())
+        assert.is_true(row.bar:IsShown())
+        assert.equal("Soft reserve roll-off · called in raid chat at " .. called(id)
+          .. " · tie re-rolls only the tied players", strip(row.inset.title:GetText()))
+        local part = row.inset.rollPart
+        assert.equal("Re-roll posts a new call for the two tied players only.", part.hint:GetText())
+        assert.is_true(part.lines[1].fill:IsShown() and part.lines[2].fill:IsShown())
+      end)
+
+      it("re-rolls the two tied players only, posts the call once and counts only their new rolls", function()
+        wow.sent = {}
+        press(row.roll)
+        assert.same({ "Tie for " .. link(4, "Item 4") .. ": " .. SEFA .. " and " .. DORAN .. ", roll again" },
+          lines())
+        rolled(TESSALY, 99) -- not in the tie
+        rolled(SEFA, 10)
+        row = drawn()[1]
+        assert.equal("Roll-off called at " .. called(id) .. ": 1 of 2 have rolled.", said(row))
+        rolled(DORAN, 20)
+        assert.equal("Everyone rolled. Highest: " .. DORAN .. ", 20.", said(drawn()[1]))
+      end)
+
+      it("greys Re-roll the tie in a boss fight, with the reason", function()
+        wow.bossFight(true)
+        ns.Window.Refresh()
+        wow.advance(1)
+        assert.is_false(drawn()[1].roll:IsEnabled())
+        assert.equal(ns.Loot.ROLL_FIGHT_AGAIN, drawn()[1].roll.reason)
+      end)
+    end)
+
+    describe("rolls the game hid (roll-hidden)", function()
+      local id, row
+      local function hideRolls()
+        wow.fire("CHAT_MSG_SYSTEM", wow.secret)
+        wow.advance(1)
+        row = drawn()[1]
+      end
+      local function type(name, text)
+        for i = 1, row.inset.rollPart.shown do
+          local line = row.inset.rollPart.lines[i]
+          if line.entry.name == name then
+            line.field:SetText(text)
+            line.field.scripts.OnTextChanged(line.field, true)
+            for _, hook in ipairs(line.field.hooks.OnTextChanged or {}) do hook(line.field, true) end
+          end
+        end
+        wow.advance(1)
+        row = drawn()[1]
+      end
+      before_each(function()
+        id = start(4)
+        hideRolls()
+      end)
+
+      it("asks for the rolls to be typed in, with the amber bar and the pill", function()
+        assert.equal(ns.Loot.ROLL_HIDDEN, said(row))
+        assert.is_true(row.rollPills.hidden:IsShown())
+        assert.is_true(row.bar:IsShown())
+        assert.equal("Soft reserve roll-off · called in raid chat at " .. called(id),
+          strip(row.inset.title:GetText()))
+        local part = row.inset.rollPart
+        assert.same({ "PLAYER", "ROLL" }, { part.cols[1]:GetText(), part.cols[2]:GetText() })
+        assert.is_false(part.cols[3]:IsShown() or part.cols[4]:IsShown())
+        assert.equal(3, part.shown)
+        assert.is_true(part.lines[1].field:IsShown())
+        assert.is_false(part.lines[1].roll:IsShown())
+        assert.equal("Chat showed the rolls as hidden in the fight. Type each one in; the highest is chosen."
+          .. " A roll you leave empty counts as not rolled.", part.hint:GetText())
+      end)
+
+      it("has nothing to award until a roll is typed in", function()
+        assert.same({ "Award", "More" }, words(row))
+        assert.is_false(row.roll:IsEnabled())
+        assert.equal(ns.Loot.ROLL_NONE_TYPED, row.roll.reason)
+      end)
+
+      it("chooses the highest typed roll; a roll left empty counts as not rolled", function()
+        type(SEFA, "87")
+        type(TESSALY, "42")
+        assert.same({ "Award to Sefa", "More" }, words(row))
+        type(SEFA, "")
+        assert.same({ "Award to Tessaly", "More" }, words(row))
+        type(SEFA, "88")
+        assert.same({ "Award to Sefa", "More" }, words(row))
+      end)
+
+      it("won't choose between equal highest rolls, and refuses a roll that isn't 1 to 100", function()
+        type(SEFA, "50")
+        type(TESSALY, "50")
+        assert.same({ "Award", "More" }, words(row))
+        assert.equal(ns.Loot.ROLL_SAME, row.roll.reason)
+        type(TESSALY, "500")
+        assert.equal(ns.Loot.ROLL_BAD, row.roll.reason)
+        type(TESSALY, "abc")
+        assert.equal(ns.Loot.ROLL_BAD, row.roll.reason)
+        type(TESSALY, "7")
+        assert.same({ "Award to Sefa", "More" }, words(row))
+      end)
+
+      it("awards the highest typed roll once, with that roll", function()
+        type(SEFA, "50")
+        type(DORAN, "61")
+        press(row.roll)
+        assert.equal(1, #ops())
+        assert.same({ DORAN, 61, "SR" }, { ops()[1].char, ops()[1].roll, ops()[1].method })
+        assert.is_not_nil(ns.Drops.Get(id).key)
+      end)
+
+      it("is stopped or called again the same way", function()
+        press(row.inset.rollPart.stop)
+        assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(drawn()[1]))
+      end)
+    end)
+
+    it("greys Start roll-off in a boss fight, with the reason", function()
+      hold(4)
+      wow.bossFight(true)
+      open()
+      local row = drawn()[1]
+      assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(row))
+      assert.is_false(row.roll:IsEnabled())
+      assert.equal("Rolls are hidden in a boss fight. Start it when the fight ends.", row.roll.reason)
+      wow.click(function() assert.same({ nil, "fight" }, { ns.Loot.Act(row.key, "start") }) end)
+      assert.equal(0, #lines())
+      assert.equal(ns.Loot.FIGHT_REFUSAL, ns.Loot.Note(row.key))
+    end)
+
+    it("starts an open roll instead from More, and only on a copy that isn't an open roll", function()
+      local id = hold(2)
+      hold(6)
+      open()
+      local rows = drawn()
+      local choices = ns.Loot.MoreChoices(rows[1].model)
+      assert.equal("open", choices[2].key)
+      assert.is_nil(choices[2].reason)
+      for _, choice in ipairs(ns.Loot.MoreChoices(rows[2].model)) do assert.not_equal("open", choice.key) end
+      press(rows[1].more)
+      local menu = ns.Loot.moreMenu
+      local picked
+      for i, item in ipairs(menu.items or {}) do
+        if item.words == "Start an open roll instead" then picked = i end
+      end
+      assert.is_truthy(picked or menu.rows)
+      wow.click(function() assert(ns.Loot.Act(rows[1].key, "open")) end)
+      assert.same({ "Open roll for " .. link(2, "Item 2") .. ": everyone /roll" }, lines())
+      assert.equal("open", ns.Rolls.Result(id).kind)
+      -- While a roll-off shows, the row's More menu doesn't offer it again.
+      for _, choice in ipairs(ns.Loot.MoreChoices(drawn()[1].model)) do
+        assert.not_equal("open", choice.key)
+      end
+    end)
+
+    it("awards an open roll's highest to Open roll with their roll", function()
+      local id = hold(6)
+      open()
+      press(drawn()[1].roll)
+      rolled(CORWIN, 33)
+      rolled(DORAN, 71)
+      assert.equal("Open roll called at " .. called(id) .. ": 2 have rolled.", said(drawn()[1]))
+      press(drawn()[1].roll)
+      assert.same({ "OPEN_ROLL", 71, DORAN }, { ops()[1].method, ops()[1].roll, ops()[1].char })
+    end)
+
+    it("asks for the boss first when the copy has none, then awards", function()
+      load({ bosses = { { id = "b_anetheron", name = "Anetheron", trash = false, items = { 4 } },
+        { id = "b_kazrogal", name = "Kaz'rogal", trash = false, items = { 4 } } } })
+      local id = hold(4)
+      open()
+      press(drawn()[1].roll)
+      rolled(SEFA, 50)
+      local _, why, meant = ns.Loot.Act(drawn()[1].key, "rollaward")
+      assert.equal("boss", why)
+      assert.equal(0, #ops())
+      assert(ns.Loot.Act(drawn()[1].key, "rollaward", "b_kazrogal", meant))
+      assert.equal(1, #ops())
+      assert.is_not_nil(ns.Drops.Get(id).key)
+    end)
+
+    it("refuses an award whose answer changed while the boss list was open", function()
+      hold(4)
+      open()
+      press(drawn()[1].roll)
+      rolled(SEFA, 50)
+      local stale = "raid00001;rollaward;" .. TESSALY .. ";42"
+      assert.same({ nil, "answer changed" }, { ns.Loot.Act(drawn()[1].key, "rollaward", nil, stale) })
+      assert.equal(0, #ops())
+    end)
+
+    it("reads the same rolls as Rolls does, for the same lines", function()
+      local id = hold(4)
+      open()
+      press(drawn()[1].roll)
+      rolled(SEFA, 87)
+      rolled("Somebody Else", 99)
+      rolled(SEFA, 12)
+      wow.fire("CHAT_MSG_SYSTEM", TESSALY .. " rolls 500 (1-1000)")
+      local view = ns.Loot.Roll(ns.Loot.Rows()[1])
+      local result = ns.Rolls.Result(id)
+      assert.equal(result.rolled, 1)
+      assert.equal(3, #result.ignored)
+      assert.equal(87, view.entries[1].roll)
+      assert.equal(SEFA, view.winner.name)
+    end)
+
+    describe("on the corpse", function()
+      before_each(function()
+        ns.Popup.PickBoss("b_anetheron")
+        corpse({ { id = 4 } })
+        open()
+      end)
+
+      it("starts, reads and awards a corpse copy as the pop-up did", function()
+        local row = drawn()[1]
+        assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(row))
+        press(row.roll)
+        assert.equal(1, #lines())
+        rolled(SEFA, 70)
+        rolled(DORAN, 20)
+        row = drawn()[1]
+        assert.same({ "Award to Sefa", "More" }, words(row))
+        press(row.roll)
+        assert.equal(1, #wow.gives)
+        assert.same({ SEFA, 70, "SR" }, { ops()[1].char, ops()[1].roll, ops()[1].method })
+        assert.equal(2, #lines()) -- the call, then the award line, once
+      end)
+
+      it("starts an open roll instead on a corpse copy", function()
+        local row = drawn()[1]
+        wow.sent = {}
+        wow.click(function() assert(ns.Loot.Act(row.key, "open")) end)
+        assert.equal("Open roll for " .. link(4, "Item 4") .. ": everyone /roll", lines()[1])
+      end)
+
+      it("awards a hidden roll typed in, by the pop-up's hidden hand-out", function()
+        local row = drawn()[1]
+        press(row.roll)
+        wow.fire("CHAT_MSG_SYSTEM", wow.secret)
+        wow.advance(1)
+        ns.Loot.TypeRoll(drawn()[1].key, TESSALY, "55")
+        wow.advance(1)
+        assert.same({ "Award to Tessaly", "More" }, words(drawn()[1]))
+        press(drawn()[1].roll)
+        assert.same({ TESSALY, 55, "SR" }, { ops()[1].char, ops()[1].roll, ops()[1].method })
+      end)
+    end)
+
+    describe("practice mode", function()
+      before_each(function() wow.slash("/bf practice") end)
+
+      it("shows the practice note with Turn off and a Practice pill, in design B's words", function()
+        open()
+        local section = ns.Window.sections.loot
+        assert.is_true(section.practice:IsShown())
+        assert.equal(WARN .. "Practice mode.|r Reserves are made up from your group. Nothing is recorded,"
+          .. " announced or sent to the site.", section.practice.text:GetText())
+        assert.equal("Turn off", section.practice.button.text:GetText())
+        assert.is_true(ns.Window.pills.practice:IsShown())
+        press(section.practice.button)
+        assert.is_false(ns.Practice())
+        assert.is_false(ns.Window.sections.loot.practice:IsShown())
+        assert.is_false(ns.Window.pills.practice:IsShown())
+      end)
+
+      it("lists a Test drop's made-up copies like a real loot window's", function()
+        assert(ns.TestDrop.Open())
+        open()
+        local rows = ns.Loot.Rows()
+        assert.is_true(#rows >= 1)
+        assert.equal(ns.TestDrop.ITEM, rows[1].item)
+        assert.is_not_nil(rows[1].slot)
+        assert.is_true(#drawn() >= 1)
+        assert.is_false(ns.PopupFrame.frame:IsShown())
+      end)
+
+      it("runs a roll-off and an award on a Test drop's copy as practice, with no raid", function()
+        local rows
+        for _ = 1, #ns.PracticeReserves.CASES do
+          assert(ns.TestDrop.Open())
+          rows = ns.Loot.Rows()
+          if rows[1].kind == "hrroll" then break end
+          ns.TestDrop.Close()
+        end
+        assert.equal("hrroll", rows[1].kind)
+        open()
+        local row = drawn()[1]
+        assert.same({ "Start roll-off", "Disenchant/bank", "More" }, words(row))
+        press(row.roll)
+        assert.is_truthy(lines()[1]:find("[Practice] Roll for ", 1, true))
+        local names = rows[1].names
+        rolled(names[1], 30)
+        rolled(names[2], 80)
+        row = drawn()[1]
+        assert.same({ "Award to " .. names[2]:match("^%S+"), "More" }, words(row))
+        press(row.roll)
+        local award = ns.Raids.NoRaidAwards()[1]
+        assert.same({ names[2], 80, true }, { award.char, award.roll, award.practice })
+        assert.equal(0, #ops())
+      end)
     end)
   end)
 end)

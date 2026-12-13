@@ -125,6 +125,7 @@ end
 local function begin(off, everyone)
   calls = calls + 1
   off.round, off.call, off.counted, off.ignored, off.passed, off.hidden = 1, calls, {}, {}, {}, false
+  off.at = time()
   off.everyone = everyone
   for _, e in ipairs(early) do
     off.ignored[#off.ignored + 1] = { name = e.name, roll = e.roll, reason = REASON_EARLY }
@@ -148,10 +149,11 @@ end
 -- The officer clicked a row's Call roll or Call open roll: posts the call and starts reading
 -- rolls for it. slot and item are what the clicked button showed. forKey is a not confirmed award's
 -- key, for its give-else list's Call open roll (#118): an open roll for the row of that award, its
--- result marked with forKey. Returns the roll-off's result (see Rolls.Result), or nil and why: "fight"
+-- result marked with forKey. open: an open roll whatever the reserves say (the loot list's Start an open
+-- roll instead, #298). Returns the roll-off's result (see Rolls.Result), or nil and why: "fight"
 -- (chat is locked), "not ready", "changed", "not a roll", "another roll" (another row's roll-off is
 -- still reading: End it first, or wait for its hand-out) or "line too long".
-function Rolls.Start(slot, item, forKey)
+function Rolls.Start(slot, item, forKey, open)
   if ns.Popup.ChatLocked() then return nil, "fight" end
   local model = ns.Popup.Build()
   local row
@@ -165,10 +167,10 @@ function Rolls.Start(slot, item, forKey)
   local nc = row.notConfirmed
   if forKey then
     if not (nc and nc.key == forKey) then return nil, "changed" end
-  elseif nc or (row.action ~= "roll" and row.action ~= "openroll") then
+  elseif nc or (not open and row.action ~= "roll" and row.action ~= "openroll") then
     return nil, "not a roll"
   end
-  local kind = (forKey or row.action == "openroll") and "open" or row.mode
+  local kind = (forKey or open or row.action == "openroll") and "open" or row.mode
   local eligible
   if kind ~= "open" then
     eligible = {}
@@ -259,13 +261,20 @@ function Rolls.Reroll(slot, item)
   calls = calls + 1
   off.round, off.counted, off.eligible, off.tiedOnly = off.round + 1, {}, tied, true
   off.over, off.call, off.passed, off.interrupted = false, calls, {}, nil
+  off.at = time()
   current = off
   changed()
   return Rolls.Result(slot, item)
 end
 
+-- The key of the roll-off now reading rolls (a drop's id, or the old pop-up's slot and item), or nil.
+function Rolls.Reading()
+  return current and not current.over and current.key or nil
+end
+
 -- A roll-off's data for the screens: { slot or drop (its copy), item, link, kind ("hr", "sr" or
--- "open"), round, call (its number this session: a new one for each call and re-roll), over (it no
+-- "open"), round, call (its number this session: a new one for each call and re-roll), at (when it
+-- was called or last re-rolled, the clock's seconds), over (it no
 -- longer reads rolls), entries (each: name, roll or nil while waiting, passed; for an open roll, the
 -- players who rolled), rolled, total (nil for an open roll), passed (the names that passed this call),
 -- ignored (each: name, roll, reason), winner (the highest roll; nil on a tie or when hidden), tie
@@ -276,8 +285,8 @@ function Rolls.Result(slot, item)
   local off = offs[keyOf(slot, item)]
   if not off then return nil end
   local result = { slot = off.slot, drop = off.drop, item = off.item, link = off.link, kind = off.kind,
-    round = off.round, call = off.call, over = off.over == true, entries = {}, rolled = #off.counted,
-    ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey,
+    round = off.round, call = off.call, at = off.at, over = off.over == true, entries = {},
+    rolled = #off.counted, ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey,
     interrupted = off.interrupted == true }
   for _, name in ipairs(off.passed) do result.passed[#result.passed + 1] = name end
   for i, e in ipairs(off.ignored) do result.ignored[i] = e end

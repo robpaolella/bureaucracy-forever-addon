@@ -61,10 +61,11 @@ describe("PopupFrame", function()
   end
 
   describe("showing and closing", function()
-    it("shows for the loot master and closes with the loot window", function()
+    it("no longer opens at the corpse (#298), though it still draws its rows", function()
       setup({})
       drop({ { id = 1 } })
-      assert.is_true(pf.frame:IsShown())
+      assert.is_false(pf.frame:IsShown())
+      assert.are.equal(1, #shownRows())
       wow.closeLoot()
       assert.is_false(pf.frame:IsShown())
     end)
@@ -78,18 +79,6 @@ describe("PopupFrame", function()
       assert.is_true(ns.Selection.ChooseOff())
       drop({ { id = 1 } })
       assert.is_false(pf.frame:IsShown())
-    end)
-
-    it("stays shut for the loot window once the officer closes it, and comes back for the next", function()
-      setup({})
-      drop({ { id = 1 } })
-      local close = pf.frame.close
-      close.scripts.OnClick() -- the click runs the button's own script, then the add-on's hook
-      for _, hook in ipairs(close.hooks.OnClick) do hook() end
-      assert.is_false(pf.frame:IsShown())
-      wow.closeLoot()
-      drop({ { id = 1 } })
-      assert.is_true(pf.frame:IsShown())
     end)
   end)
 
