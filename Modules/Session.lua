@@ -140,7 +140,8 @@ end
 -- longer than 247 bytes goes as K chunks, for the kinds that may be chunked. Held through a boss
 -- fight, where a newer message with the same key replaces a waiting one. options.still(), when
 -- given, is asked before each try to send it, retries and chunks included: false drops the rest
--- unsent. options.sent(values) is told its stamps once it is built to go, before it is encoded.
+-- unsent. options.sent(values) is told its stamps once it is built to go, before it is encoded;
+-- options.left() is told once the game has taken its last piece.
 -- options.unkeyed: it neither replaces nor is replaced while held (a catch-up answer's message,
 -- counted until it leaves). Returns true once queued; otherwise logs and returns false and why.
 function Session.Send(kind, fields, options)
@@ -180,6 +181,7 @@ function Session.Send(kind, fields, options)
     queued, why = ns.Hub.QueueSession({ prefix = Session.PREFIX, kind = kind, size = size,
       key = not options.unkeyed and def.key and def.key(fields, to) or nil,
       target = to ~= "GUILD" and to or nil, channel = to == "GUILD" and "GUILD" or nil,
+      left = options.left,
       still = options.still and function()
         if options.still() then return true end
         log("dropped a waiting " .. kind .. " message: it is no longer to be sent.")

@@ -352,7 +352,20 @@ end
 
 -- Sends the message at the head of the queue, and says how long to wait before the next.
 local function sendHead()
+  -- A GUILD message the game refused waits its turn: another message goes first, so a guild channel
+  -- that has stopped working never holds up the group's (10.11).
+  local now = GetTime()
+  if queue[1].retryAt and queue[1].retryAt > now then
+    for i = 2, #queue do
+      if not (queue[i].retryAt and queue[i].retryAt > now) then
+        table.insert(queue, 1, table.remove(queue, i))
+        break
+      end
+    end
+    if queue[1].retryAt and queue[1].retryAt > now then return queue[1].retryAt - now end
+  end
   local message = queue[1]
+  message.retryAt = nil
   local channel = message.channel or groupChannel()
   if not channel then
     dropQueue()
@@ -389,12 +402,17 @@ local function sendHead()
       message.piece = message.piece + 1
     else
       table.remove(queue, 1)
+      if message.left then message.left() end
     end
     return PACE
   end
   if not message.failed then
     message.failed = true
     ns.Log("Sync: the game didn't send a message (" .. tostring(result) .. "); trying it again.")
+  end
+  if message.channel == "GUILD" and #queue > 1 then
+    message.retryAt = GetTime() + FAILED_WAIT
+    return PACE
   end
   return FAILED_WAIT
 end
@@ -426,7 +444,8 @@ end
 -- Queues a loot session message (Session.Send builds it): { prefix, kind, build() (its bodies, or
 -- nil while its stamps must wait), still() (asked before each try: false drops it unsent; may be
 -- nil), size (its chunks), key (which waiting message it replaces in a boss fight, or nil), target
--- (a whisper to a group member) or channel "GUILD" }. In a boss fight
+-- (a whisper to a group member) or channel "GUILD", left() (told once the game has taken its last
+-- piece) }. In a boss fight
 -- it first drops every waiting message with its key that hasn't begun to leave (spec 10.6), so
 -- that one is never sent. Returns false and why not: "not in a group", "not in a guild", the
 -- whisper target "isn't in the group" or "the sending queue is full".
