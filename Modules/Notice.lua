@@ -115,6 +115,14 @@ function Notice.Raise(key, view)
   showNext()
 end
 
+-- Takes down the notice under key, shown or waiting, when its reason has gone (#290).
+function Notice.Withdraw(key)
+  for i = #waiting, 1, -1 do
+    if waiting[i].key == key then table.remove(waiting, i) end
+  end
+  if shown and shown.key == key then shown.frame:Hide() end
+end
+
 -- For the tests: the notice on screen, or the next one waiting.
 function Notice.Shown() return shown end
 function Notice.Pending() return waiting[1] end
