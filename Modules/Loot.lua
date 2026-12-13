@@ -3256,6 +3256,14 @@ local function layTabs(control)
   control:SetWidth(math.max(x - s.gap, 0))
 end
 
+-- The council line at the right of the sub-tabs: { text ("Council: 4", or "Council: none"), change
+-- (the loot master alone can change it) }, or nil with no guild run to have a council in.
+function Loot.CouncilLine()
+  if ns.Selection.IsQuiet() or not ns.Raids.Get(ns.Selection.Status().activeRaid) then return nil end
+  local n = #ns.Council.Members()
+  return { text = "Council: " .. (n > 0 and n or "none"), change = ns.IsPlayer(ns.Roles.LootMaster()) }
+end
+
 -- Builds Loot's part of the section, under its heading and Window's notes: design B's notes, the
 -- sub-tabs and the list. Window's own Boss fight note on Loot says design B's words.
 function Loot.Build(section)
@@ -3283,6 +3291,10 @@ function Loot.Build(section)
     segment.key = Loot.TABS[i]
     segment.count = Kit.Text(segment, "pill", "fg-3")
   end
+  -- "Council: 4" and, for the loot master, Change, at the right end of the sub-tabs' row (#248).
+  loot.council = Kit.Text(body, "help")
+  loot.change = KitControls.Button(body, "quiet", "Change", { small = true,
+    onClick = function() ns.StartQuestion.ChangeCouncil() end })
   loot.hint = Kit.Text(body, "help")
   loot.hint:SetWidth(CONTENT)
   Kit.SetText(loot.hint, Loot.TRADE_HINT)
@@ -3374,6 +3386,10 @@ function Loot.Refresh(section)
     for _, cached in pairs(made) do Kit.CloseMenu(cached.menu) end
   end
   tabWords(loot.tabs, { drops = #rows, trade = #trade }, due)
+  local council = state.lists and Loot.CouncilLine() or nil
+  loot.council:SetShown(council ~= nil)
+  loot.change:SetShown(council ~= nil and council.change)
+  if council then Kit.SetText(loot.council, council.text) end
   local models = tab == "drops" and rows or tab == "trade" and trade or {}
   local pool = tab == "trade" and loot.tradeRows or loot.rows
   local fill, make = fillRow, newRow
@@ -3453,6 +3469,18 @@ function Loot.Lay(section)
     if layTabs(loot.tabs) == false then return false end
     loot.tabs:ClearAllPoints()
     loot.tabs:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    if loot.council:IsShown() then
+      -- The council line: Change at the right end, its count to the left of it.
+      local right = 0
+      if loot.change:IsShown() then
+        loot.change:ClearAllPoints()
+        local lift = (Kit.size.segment.height - Kit.size.buttonSmall.height) / 2
+        loot.change:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -(y + lift))
+        right = loot.change:GetWidth() + Kit.space.controls
+      end
+      loot.council:ClearAllPoints()
+      loot.council:SetPoint("RIGHT", body, "TOPRIGHT", -right, -(y + Kit.size.segment.height / 2))
+    end
     y = y + Kit.size.segment.height + TABS_GAP
   end
   if loot.hint:IsShown() then

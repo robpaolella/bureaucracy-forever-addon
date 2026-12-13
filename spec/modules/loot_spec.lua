@@ -352,6 +352,61 @@ describe("the loot list", function()
     end)
   end)
 
+  describe("the council line at the right of the sub-tabs (#248)", function()
+    local function tick(seconds)
+      for _ = 1, seconds do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
+    end
+
+    it("says Council: none, with Change for the loot master, until a council is set", function()
+      load()
+      local loot = (open() and ns.Loot.drawn)
+      assert.same({ "Council: none", true, true }, { loot.council:GetText(), loot.council:IsShown(),
+        loot.change:IsShown() })
+      assert.same({ text = "Council: none", change = true }, ns.Loot.CouncilLine())
+    end)
+
+    it("counts the council held, and Change opens the Loot council window", function()
+      load()
+      assert.is_true(ns.Council.Set({ CORWIN, MAELIS }))
+      tick(6)
+      local loot = (open() and ns.Loot.drawn)
+      assert.equal("Council: 3", loot.council:GetText())
+      -- Change at the right end of the sub-tabs' row, the count to its left.
+      local change, tabs = loot.change.points[1], loot.tabs.points[1]
+      assert.same({ "TOPRIGHT", loot.body, 0 }, { change.point, change.relativeTo, change.x })
+      assert.equal(tabs.y - 2, change.y) -- centred on the 28-high sub-tabs
+      local count = loot.council.points[1]
+      assert.same({ "RIGHT", loot.body, -(loot.change:GetWidth() + 8), tabs.y - 14 },
+        { count.point, count.relativeTo, count.x, count.y })
+      assert.is_nil(ns.StartQuestion.Changing())
+      wow.click(function() loot.change.scripts.OnClick(loot.change) end)
+      assert.is_not_nil(ns.StartQuestion.Changing())
+      assert.same({ ME, CORWIN, MAELIS }, ns.Council.Members())
+    end)
+
+    it("shows other officers the count without Change", function()
+      load()
+      ns.Council.Set({ CORWIN })
+      tick(6)
+      wow.state.lootMethod = { "master", 1, 0 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      local loot = (open() and ns.Loot.drawn)
+      assert.same({ true, false }, { loot.council:IsShown(), loot.change:IsShown() })
+      assert.is_false(ns.Loot.CouncilLine().change)
+    end)
+
+    it("is left out when it is not a guild run, or no raid is loaded", function()
+      load()
+      ns.Selection.ChooseOff()
+      local loot = (open() and ns.Loot.drawn)
+      assert.same({ false, false }, { loot.council:IsShown(), loot.change:IsShown() })
+      assert.is_nil(ns.Loot.CouncilLine())
+    end)
+  end)
+
   describe("a copy the add-on can't tell apart (unresolved)", function()
     it("says so, with Which copy? and Pick the copy, whose inset picks the bag copy", function()
       load()
