@@ -1,11 +1,15 @@
--- Settings: the window's Settings section (#244), as design A draws it (design/212-addon-look: the
--- settings-connection, settings-member, settings-paste-error and settings-addon states), built from
--- the toolkit alone. One page that scrolls, its heading included, of cards: Site connection (the
--- helper, or the paste box and Load) and This add-on (practice mode for officers, the minimap button,
--- window size and the version). The Raid sync card, between them in officer mode, is #318's. Loading
--- is Sync's (Sync.Load); its question is asked in a notice. Window builds it into its Settings section
--- (Settings.Page, Settings.Build) and redraws it with the window (Settings.Refresh).
--- Assumed, not seen in the game: the page's ScrollFrame clips the cards.
+-- Settings: the window's Settings section (#244, #318), as design A draws it (design/212-addon-look:
+-- the settings-connection, settings-sync, settings-addon, settings-paste, settings-member,
+-- settings-paste-error, settings-crowded and settings-not-guild states), built from the toolkit alone.
+-- One page that scrolls, its heading included, of cards: Site connection (the helper, or the paste
+-- box and Load), Raid sync (officer mode only: the run and who chose it, Change raid, Not a guild run,
+-- the loaded raids with Remove on a pasted one, and Awards out; the awards made with no raid are
+-- #322's) and This add-on (practice mode for officers, the minimap button, window size and the
+-- version). Every decision is Sync's (#218, #219): this file draws them and asks their questions in a
+-- notice. Window builds it into its Settings section (Settings.Page, Settings.Build) and redraws it
+-- with the window (Settings.Refresh).
+-- Assumed, not seen in the game: the page's ScrollFrame clips the cards; a menu opened from the page,
+-- parented to the window, isn't clipped by it.
 local _, ns = ...
 
 local Kit, KitControls = ns.Kit, ns.KitControls
@@ -14,7 +18,7 @@ local Settings = {}
 ns.Settings = Settings
 
 -- Design A's words.
-Settings.CONNECTION, Settings.ADDON = "Site connection", "This add-on"
+Settings.CONNECTION, Settings.SYNC, Settings.ADDON = "Site connection", "Raid sync", "This add-on"
 Settings.CONNECTED, Settings.NOT_CONNECTED = "Connected as an officer", "Not connected"
 Settings.FOR_OFFICERS = "For officers: run the helper, or paste Copy reserves from the raid page."
 Settings.PASTE_LABEL, Settings.ANOTHER = "Reserves from the site", "Add another raid"
@@ -29,6 +33,28 @@ Settings.NO_HELPER = "The helper isn't running, so copy awards out under Raid sy
 -- A pasted text that needs a newer add-on: where to get it.
 Settings.DOWNLOAD = "Download page"
 Settings.RELEASES = "https://github.com/robpaolella/bureaucracy-forever-addon/releases/latest"
+
+Settings.IN_SYNC, Settings.NO_OFFICERS = "In sync with %s", "No other officers"
+Settings.WAITING, Settings.NOT_GUILD, Settings.NO_RAID = "Waiting for the fight to end", "Not a guild run",
+  "No raid chosen"
+Settings.KEYS = { "This run", "Chosen by", "You're in", "Officers" }
+Settings.CHOSEN = "%s at %s. Awards from this group go to this raid."
+Settings.NOT_IN = "Not in an instance"
+Settings.SAME = "%s %s the same awards as you."
+Settings.ALONE = "No other officers in the group."
+Settings.CHANGE, Settings.GUILD_AFTER_ALL = "Change raid", "It's a guild run after all"
+Settings.OFF = "The add-on is off for this group until you leave it: nothing is recorded or sent to the site."
+Settings.LOADED = "Loaded raids"
+Settings.RAID_COLUMNS = { "Raid", "Starts", "Signed up", "Awards", "From" }
+Settings.THIS_RUN, Settings.HELPER_FROM, Settings.PASTED_FROM, Settings.REMOVE = "This run", "Helper",
+  "Pasted %s", "Remove"
+Settings.CHOOSE = "Choose a raid"
+Settings.OUT = "Awards out"
+Settings.HELPER_OUT = "The helper sends awards to the site when you log out or type /reload."
+Settings.COPY_HELP = "Copy a raid's awards and paste them into Import awards on its raid page."
+Settings.COPY = "Copy awards"
+Settings.COPIED = "%s and %s, selected. Press Ctrl+C, then paste into Import awards on the raid page."
+  .. " Practice awards are never included."
 
 Settings.ROWS = {
   practice = { "Practice mode", "Made-up reserves from your group, to try the add-on out. Nothing is"
@@ -47,12 +73,20 @@ local PAD = 1 + Kit.space.card           -- a card's line and padding
 local INNER = CONTENT - 2 * PAD          -- a card's content width
 local TITLE, TITLE_GAP, HELP_GAP, BLOCK = 20, 10, 4, 16
 local LABEL, ROW_PAD, ROW_GAP, NOTE_GAP = 16, 10, 2, 14
+local KEY, KEY_GAP, KV_LINE, KV_GAP = 120, 12, 18, 6
+local PICKER, MENU = 200, 320
+local RAID_WIDTHS = { 310, 150, 90, 80, 164 }
 
-local clock, plural = ns.Sync.Clock, ns.Sync.Plural
+local plain, clock, plural = ns.Sync.Plain, ns.Sync.Clock, ns.Sync.Plural
 
--- What the page holds this session: the paste's error and whether it needs a newer add-on.
+local function colourCode(name) return "|cff" .. Kit.color[name].hex:sub(2) end
+local function when(at) return date("%a %d %b %H:%M", at) end
+local function named(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
+
+-- What the page holds this session: the paste's error and whether it needs a newer add-on, the raid
+-- picked under Awards out and the one copied.
 local view = {}
-local page -- the drawn page: { list, body, connection, addon }
+local page -- the drawn page: { list, body, connection, sync, addon }
 
 -- Questions ----------------------------------------------------------------------------------
 
@@ -145,6 +179,63 @@ local function putText(text, card, y, width, x)
   text:SetWidth(width or INNER)
   put(text, card, y, x)
   return math.ceil(text:GetStringHeight())
+end
+
+-- A secondary button with the caret after its words (Change raid), its words 14 from its left.
+local function menuButton(parent, words, onClick)
+  local button = KitControls.Button(parent, "secondary", words, { ground = "ink-850", onClick = onClick })
+  local sides = Kit.size.button.sides
+  button.caret = Kit.Image(button, "Icons\\Caret.tga", 8, 8, "fg", "ARTWORK")
+  button.caret:SetPoint("LEFT", button.label, "RIGHT", 6, 0)
+  local paint = button.kitPaint
+  button.kitPaint = function(self, state)
+    paint(self, state)
+    self.label:ClearAllPoints()
+    self.label:SetPoint("LEFT", self, "LEFT", sides, state == "pressed" and -1 or 0)
+  end
+  button:kitPaint("normal")
+  Kit.AfterFonts(function()
+    local width = Kit.Width(button.label)
+    if not width then return false end
+    button:SetWidth(sides + width + 6 + 8 + sides)
+  end)
+  return button
+end
+
+-- Opens a menu of items ({ words, sub, selected, choice } or Kit.SEPARATOR) under anchor, kept by key
+-- and made again only when its items change. It is the window's child, so the page doesn't clip it.
+local menus = {}
+Settings.menus = menus
+local function openMenu(key, anchor, items, onPick)
+  local sig = {}
+  for _, item in ipairs(items) do
+    sig[#sig + 1] = item == Kit.SEPARATOR and "-"
+      or table.concat({ item.words, item.sub or "", tostring(item.selected), tostring(item.choice) }, "=")
+  end
+  sig = table.concat(sig, ";")
+  local held = menus[key]
+  if not held or held.sig ~= sig then
+    if held then Kit.CloseMenu(held.menu) end
+    local menu = Kit.Menu(ns.Window.frame, items, onPick, MENU)
+    for _, row in ipairs(menu.rows) do
+      Kit.SetCutText(row.text, row.item.words, MENU - 2 - 2 * 4 - 28 - (row.sub and 64 or 8))
+    end
+    held = { menu = menu, sig = sig }
+    menus[key] = held
+  end
+  Kit.OpenMenu(held.menu, anchor)
+  return held.menu
+end
+
+-- Sets a picker's words, cut to fit before its caret.
+local function pickerWords(picker, words)
+  Kit.SetCutText(picker.text, words, PICKER - 2 * Kit.size.field.sides - 8 - 6)
+end
+
+-- A raid as a menu item: its name and start.
+local function raidItem(raid, selected)
+  return { words = plain(raid.name), sub = date("%a %H:%M", raid.startsAt), choice = raid.id,
+    selected = selected }
 end
 
 -- Site connection ------------------------------------------------------------------------------
@@ -279,6 +370,298 @@ local function layConnection(card)
   return y + PAD
 end
 
+-- Raid sync -------------------------------------------------------------------------------------
+
+-- The other officers in the group seen running the add-on (Hub's roster, officers only). Whether
+-- their awards match is the sync protocol's to keep: Hub holds no per-officer match.
+function Settings.Officers() return ns.Hub.Roster() end
+
+-- Names joined as "A", "A and B", "A, B and C".
+local function joined(names)
+  if #names <= 1 then return names[1] or "" end
+  return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
+end
+
+-- The run's lines, as the card lists them for the selected raid: the raid and its start, who chose
+-- it and when, the instance the player is in, and the other officers.
+local function runLines(status, raid, officers)
+  local by = status.chosenBy
+  local who = not by and "An officer" or ns.IsPlayer(by) and "You" or named(by)
+  local name, kind, _, _, _, _, _, id = GetInstanceInfo()
+  local where = (kind == nil or kind == "none") and Settings.NOT_IN
+    or plain(name) .. " (instance " .. tostring(id) .. ")"
+  local others = {}
+  for i, officer in ipairs(officers) do others[i] = named(officer) end
+  return {
+    colourCode("fg") .. plain(raid.name) .. "|r, " .. when(raid.startsAt),
+    Settings.CHOSEN:format(who, clock(status.at)),
+    where,
+    #others == 0 and Settings.ALONE or Settings.SAME:format(joined(others), #others == 1 and "has" or "have"),
+  }
+end
+
+-- The Change raid menu, under anchor: the loaded raids, then Not a guild run. A choice that would
+-- leave the selected raid's awards asks first.
+function Settings.RaidMenu(anchor)
+  local raids, status = ns.Raids.Status()
+  local items = {}
+  for _, raid in ipairs(raids) do
+    items[#items + 1] = raidItem(raid, status.activeBy == "chosen" and status.activeRaid == raid.id)
+  end
+  items[#items + 1] = Kit.SEPARATOR
+  items[#items + 1] = { words = Settings.NOT_GUILD, choice = "off", selected = status.activeBy == "off" }
+  return openMenu("raid", anchor, items, function(item)
+    local question = ns.Sync.Choose(item.choice)
+    if question then ask(question) end
+    ns.Window.Refresh()
+  end)
+end
+
+-- Remove on a pasted raid: asks first when it has awards.
+function Settings.Remove(raidId)
+  local question = ns.Sync.Remove(raidId)
+  if question then ask(question) end
+  ns.Window.Refresh()
+end
+
+-- The loaded raids table's rows: { id, cells, selected, removable }.
+function Settings.RaidRows()
+  local raids, status = ns.Raids.Status()
+  local rows = {}
+  for _, raid in ipairs(raids) do
+    local snapshot = ns.Raids.Get(raid.id)
+    rows[#rows + 1] = {
+      id = raid.id, removable = raid.pasted,
+      selected = status.activeBy == "chosen" and status.activeRaid == raid.id,
+      cells = { plain(raid.name), when(raid.startsAt),
+        tostring(#(snapshot.roster or {}) + #(snapshot.standby or {})), tostring(#ns.Raids.Awards(raid.id)),
+        raid.origin == "pasted" and Settings.PASTED_FROM:format(clock(raid.loadedAt))
+          or Settings.HELPER_FROM },
+    }
+  end
+  return rows
+end
+
+local function columns(labels, widths, right)
+  local list = {}
+  for i, label in ipairs(labels) do list[i] = { label, width = widths[i], right = right and right[i] } end
+  return list
+end
+
+-- Draws the loaded raids table, made again when its rows change: the selected raid's row selected
+-- with the This run pill after its name, and Remove on a raid with a pasted copy.
+local function raidTable(card)
+  local rows = Settings.RaidRows()
+  local parts = {}
+  for i, row in ipairs(rows) do
+    parts[i] = table.concat(row.cells, "=") .. "=" .. tostring(row.selected) .. tostring(row.removable)
+  end
+  local sig = table.concat(parts, ";")
+  if card.raids and card.raidsSig == sig then return end
+  if card.raids then card.raids:Hide() end
+  local cells = {}
+  for i, row in ipairs(rows) do cells[i] = row.cells end
+  local tbl = Kit.Table(card, INNER, columns(Settings.RAID_COLUMNS, RAID_WIDTHS, { [3] = true, [4] = true }),
+    cells)
+  for i, row in ipairs(rows) do
+    local drawn = tbl.rows[i]
+    drawn.id = row.id
+    if row.selected then
+      Kit.RowState(drawn, "selected")
+      drawn.pill = Kit.StatusPill(drawn, "ok", Settings.THIS_RUN)
+      drawn.pill:SetPoint("LEFT", drawn.cells[1], "RIGHT", 6, 0)
+    end
+    if row.removable then
+      drawn.remove = KitControls.Button(drawn, "quiet", Settings.REMOVE, { small = true,
+        ground = row.selected and "teal-wash" or "ink-900",
+        onClick = function() Settings.Remove(row.id) end })
+      drawn.remove:SetPoint("RIGHT", drawn, "RIGHT", -Kit.size.table.sides, 0)
+    end
+  end
+  card.raids, card.raidsSig = tbl, sig
+end
+
+-- Copy awards: shows the picked raid's text (the selected raid's until another is picked), selected,
+-- for Ctrl+C.
+function Settings.Copy()
+  local picked = ns.Sync.AwardsOut(view.copyPick).picked
+  if not picked then return ns.Window.Refresh() end
+  -- The copied raid stays picked when the selection changes.
+  view.copyPick, view.copied = picked.id, picked.id
+  ns.Window.Refresh()
+  local field = page.sync.copyField
+  field:SetFocus()
+  field:HighlightText()
+end
+
+local function buildSync(body)
+  local card = newCard(body, Settings.SYNC)
+  card.keys, card.values = {}, {}
+  for i, key in ipairs(Settings.KEYS) do
+    card.keys[i] = Kit.Text(card, "label")
+    Kit.SetText(card.keys[i], key)
+    card.values[i] = newText(card, "body")
+  end
+  card.text = newText(card, "body")
+  card.change = menuButton(card, Settings.CHANGE, function(self) Settings.RaidMenu(self) end)
+  card.off = KitControls.Button(card, "quiet", Settings.NOT_GUILD, { ground = "ink-850", onClick = function()
+    ns.Sync.Choose("off")
+    ns.Window.Refresh()
+  end })
+  -- Undoing Not a guild run is choosing a raid again.
+  card.guild = KitControls.Button(card, "secondary", Settings.GUILD_AFTER_ALL, { ground = "ink-850",
+    onClick = function(self) Settings.RaidMenu(self) end })
+  card.raidsLabel = Kit.Text(card, "fieldLabel")
+  Kit.SetText(card.raidsLabel, Settings.LOADED)
+
+  card.outLabel = Kit.Text(card, "fieldLabel")
+  Kit.SetText(card.outLabel, Settings.OUT)
+  card.outText = newText(card, "body")
+  card.copyPicker = Kit.Picker(card, PICKER, Settings.CHOOSE)
+  card.copyPicker:SetScript("OnClick", function(self)
+    local out = ns.Sync.AwardsOut(view.copyPick)
+    local items = {}
+    for i, entry in ipairs(out.offered) do
+      items[i] = raidItem(entry.raid, out.picked ~= nil and out.picked.id == entry.id)
+    end
+    openMenu("copy", self, items, function(item)
+      view.copyPick = item.choice
+      ns.Window.Refresh()
+    end)
+  end)
+  card.copy = KitControls.Button(card, "primary", Settings.COPY, { onClick = Settings.Copy })
+  card.copyField = KitControls.Field(card, INNER, { paste = true, copy = "" })
+  return card
+end
+
+-- The card's pill: Not a guild run, No raid chosen, Waiting for the fight to end (design A's boss
+-- fight), or how many other officers it is in sync with.
+local function syncPill(card, officers)
+  if card.state == "off" then
+    statusPill(card, "neutral", Settings.NOT_GUILD)
+  elseif card.state == "none" then
+    statusPill(card, "warn", Settings.NO_RAID)
+  elseif ns.Window.InBossFight() then
+    statusPill(card, "warn", Settings.WAITING)
+  elseif #officers == 0 then
+    statusPill(card, "neutral", Settings.NO_OFFICERS)
+  else
+    statusPill(card, "ok", Settings.IN_SYNC:format(plural(#officers, "officer", "officers")))
+  end
+end
+
+local function fillOut(card)
+  local helper = ns.Inbox.HelperPresent()
+  local out = ns.Sync.AwardsOut(view.copyPick)
+  if view.copied and not (out.picked and out.picked.id == view.copied) then view.copied = nil end
+  card.helperOut = helper
+  Kit.SetText(card.outText, helper and Settings.HELPER_OUT or Settings.COPY_HELP)
+  card.copyPicker:SetShown(not helper)
+  card.copy:SetShown(not helper)
+  if not helper then
+    pickerWords(card.copyPicker, out.picked and plain(out.picked.raid.name) or Settings.CHOOSE)
+    if out.picked then
+      KitControls.EnableButton(card.copy)
+    else
+      KitControls.DisableButton(card.copy, out.countText, "tooltip")
+    end
+  end
+  local field = card.copyField
+  if helper or not view.copied then
+    -- Its note is the card's: losing the keyboard would show it again, so the focus goes first.
+    field:ClearFocus()
+    field:Hide()
+    field.note:Hide()
+    return
+  end
+  field.copyText = out.picked.text
+  field.copyHint = Settings.COPIED:format(plural(out.picked.awards, "award", "awards"),
+    plural(out.picked.undos, "undo", "undos"))
+  field:SetText(field.copyText)
+  field:HighlightText()
+  field:Show()
+  field:kitPaint()
+end
+
+local function fillSync(card)
+  local status = ns.Selection.Status()
+  local raid = status.activeBy == "chosen" and ns.Raids.Get(status.activeRaid)
+  card.state = raid and "chosen" or status.activeBy == "off" and "off" or "none"
+  local officers = raid and Settings.Officers() or {}
+  syncPill(card, officers)
+  local lines = raid and runLines(status, raid, officers)
+  for i = 1, #Settings.KEYS do
+    card.keys[i]:SetShown(lines and true or false)
+    card.values[i]:SetShown(lines and true or false)
+    if lines then card.values[i]:SetText(lines[i]) end
+  end
+  if card.state == "off" then
+    Kit.SetText(card.text, Settings.OFF)
+  elseif card.state == "none" then
+    local _, text = ns.Sync.Status()
+    card.text:SetText(text)
+  end
+  card.text:SetShown(card.state ~= "chosen")
+  card.change:SetShown(card.state ~= "off")
+  card.off:SetShown(card.state ~= "off")
+  card.guild:SetShown(card.state == "off")
+  raidTable(card)
+  fillOut(card)
+end
+
+-- Lays a button row from the card's left at y; false while a button's width waits for the fonts.
+local function putButtons(card, y, buttons)
+  local x = PAD
+  for _, button in ipairs(buttons) do
+    if button:GetWidth() <= 2 * Kit.size.button.sides then return false end
+    put(button, card, y, x)
+    x = x + button:GetWidth() + Kit.space.controls
+  end
+  return true
+end
+
+local function laySync(card)
+  local y = PAD + TITLE + TITLE_GAP
+  if card.state == "chosen" then
+    for i = 1, #Settings.KEYS do
+      put(card.keys[i], card, y + 2)
+      local tall = putText(card.values[i], card, y, INNER - KEY - KEY_GAP, PAD + KEY + KEY_GAP)
+      y = y + math.max(tall, KV_LINE) + KV_GAP
+    end
+    y = y - KV_GAP + 14
+  else
+    y = y + putText(card.text, card, y) + 12
+  end
+  if not putButtons(card, y, card.state == "off" and { card.guild } or { card.change, card.off }) then
+    return false
+  end
+  y = y + Kit.size.button.height + BLOCK
+
+  put(card.raidsLabel, card, y)
+  y = y + LABEL + 4
+  put(card.raids, card, y)
+  y = y + card.raids:GetHeight()
+
+  y = y + BLOCK
+  put(card.outLabel, card, y)
+  y = y + LABEL + 4
+  y = y + putText(card.outText, card, y)
+  if not card.helperOut then
+    if card.copy:GetWidth() <= 2 * Kit.size.button.sides then return false end
+    y = y + 10
+    put(card.copyPicker, card, y)
+    put(card.copy, card, y, PAD + PICKER + Kit.space.controls)
+    y = y + Kit.size.button.height
+    if card.copyField:IsShown() then
+      y = y + 10
+      put(card.copyField, card, y)
+      card.copyField.note:SetWidth(INNER)
+      y = y + card.copyField:GetHeight() + 4 + math.ceil(card.copyField.note:GetStringHeight())
+    end
+  end
+  return y + PAD
+end
+
 -- This add-on ------------------------------------------------------------------------------------
 
 -- Whether the minimap button shows (#275 moves it to ns.Minimap; the later build adjusts this and
@@ -376,6 +759,7 @@ function Settings.Build(section)
   section.body = body
   page.body = body
   page.connection = buildConnection(body)
+  page.sync = buildSync(body)
   page.addon = buildAddon(body)
 end
 
@@ -384,6 +768,8 @@ function Settings.Refresh(section)
   if not page or not page.body then return end
   local officer = ns.Roles.IsOfficerMode()
   fillConnection(page.connection, officer)
+  page.sync:SetShown(officer)
+  if officer then fillSync(page.sync) end
   fillAddon(page.addon, officer)
   local request = {}
   page.request = request
@@ -393,13 +779,13 @@ function Settings.Refresh(section)
   end)
 end
 
-local LAYS = { connection = layConnection, addon = layAddon }
+local LAYS = { connection = layConnection, sync = laySync, addon = layAddon }
 
 -- Lays the cards out top down, 12 apart, and sizes the page: its padding, the heading and notes as
 -- Window lays them, the cards and 24 under them.
 function Settings.Lay(section)
   local y = 0
-  for _, key in ipairs({ "connection", "addon" }) do
+  for _, key in ipairs({ "connection", "sync", "addon" }) do
     local card = page[key]
     if card:IsShown() then
       local tall = LAYS[key](card)
@@ -418,5 +804,6 @@ function Settings.Lay(section)
   Kit.ScrollTo(page.list, page.list.scroll:GetVerticalScroll())
 end
 
--- The session's page state, for the tests: the paste error and whether it links.
+-- The session's page state, for the tests: the paste error, whether it links, and the raids picked
+-- under Raid sync (copyPick and copied).
 function Settings.View() return view end

@@ -370,3 +370,384 @@ describe("Settings", function()
     assert.are.same({ "Minimap button", "Window size", "Version" }, addonRows(page))
   end)
 end)
+
+-- Raid sync (#318): design A's settings-sync, settings-crowded, settings-not-guild and settings-paste
+-- states, and everything the old Sync tab did, through the Sync functions.
+describe("Settings' Raid sync", function()
+  local ns
+  local CORWIN, MAELIS = "Corwin Ashdown", "Maelis Thornbury"
+  local LONG = "Barrow Deeps: new raiders' first clear with the Thursday crew"
+  after_each(stop)
+
+  -- A raid as the helper writes it, with signed-up players.
+  local function helperRaid(id, name, startsAt, signed)
+    local raid = inboxRaid(id)
+    raid.snapshot.name, raid.snapshot.startsAt, raid.snapshot.roster = name, startsAt, {}
+    for i = 1, signed or 0 do
+      raid.snapshot.roster[i] = { user = "u" .. i, role = "dps",
+        char = "Raider " .. string.char(65 + math.floor((i - 1) / 26), 97 + (i - 1) % 26) }
+    end
+    return raid
+  end
+
+  local function startWithHelper(raids)
+    ns = start({ inbox = { formatVersion = 1, written = NOW - 60, raids = raids } })
+    return ns
+  end
+
+  local function receive(body, sender)
+    wow.fire("CHAT_MSG_ADDON", "BFLOOT1", body, "RAID", sender)
+  end
+
+  -- An award as the pop-up records it, to the selected raid (or no raid with none chosen).
+  local function award(fields)
+    local f = { boss = "lb_onyxia", item = 100, char = "Wilhelminaar Thistlewoode", user = "u1",
+      method = "HR" }
+    for k, v in pairs(fields or {}) do f[k] = v end
+    return assert(ns.Records.Award(f))
+  end
+
+  local function texts(list)
+    local out = {}
+    for i, text in ipairs(list) do out[i] = text:GetText() end
+    return out
+  end
+
+  local function cellTexts(row)
+    local out = {}
+    for i, cell in ipairs(row.cells) do out[i] = cell.GetText and cell:GetText() or cell.text:GetText() end
+    return out
+  end
+
+  local function menuWords(menu)
+    local out = {}
+    for i, row in ipairs(menu.rows) do
+      out[i] = row.text:GetText() .. (row.sub and " " .. row.sub:GetText() or "")
+        .. (row.state == "selected" and " (selected)" or "")
+    end
+    return out
+  end
+
+  local function pick(menu, words)
+    for _, row in ipairs(menu.rows) do
+      if row.item.words == words then return click(row) end
+    end
+    error("no menu item " .. words)
+  end
+
+  -- design A's settings-sync: the helper read two raids, Corwin chose Onyxia's Lair, Corwin and
+  -- Maelis run the add-on, and the player is in the instance.
+  local function syncState()
+    startWithHelper({ helperRaid("raid00001", "Onyxia's Lair", NOW, 40),
+      helperRaid("raid00002", "Hyjal Summit", NOW + 84600, 20) })
+    wow.state.group, wow.state.groupIsRaid = { ME, CORWIN, MAELIS }, true
+    wow.fire("GROUP_ROSTER_UPDATE")
+    receive("P;0", CORWIN)
+    receive("P;0", MAELIS)
+    assert.is_true(ns.Selection.Apply(ns.Raids.Get("raid00001").code, NOW + 240, CORWIN))
+    wow.state.instance = { name = "Onyxia's Lair", type = "raid", id = 249 }
+    return openSettings(ns)
+  end
+
+  describe("with a raid chosen (settings-sync)", function()
+    it("shows the run, who chose it, where the player is and the officers in sync", function()
+      local page = syncState()
+      local card = page.sync
+      assert.is_true(card:IsShown())
+      assert.are.equal("Raid sync", card.title:GetText())
+      assert.are.equal("ok In sync with 2 officers", pillWords(card))
+      assert.are.same({ "THIS RUN", "CHOSEN BY", "YOU'RE IN", "OFFICERS" }, texts(card.keys))
+      local values = texts(card.values)
+      assert.are.equal("|cffE6EBF3Onyxia's Lair|r, " .. date("%a %d %b %H:%M", NOW), values[1]
+        :gsub("|cff%x+", "|cffE6EBF3", 1))
+      assert.is_truthy(values[2]:find(CORWIN .. "|r at " .. date("%H:%M", NOW + 240)
+        .. ". Awards from this group go to this raid.", 1, true))
+      assert.are.equal("Onyxia's Lair (instance 249)", values[3])
+      assert.is_truthy(values[4]:find(CORWIN .. "|r and ", 1, true))
+      assert.is_truthy(values[4]:find(MAELIS .. "|r have the same awards as you.", 1, true))
+      assert.is_true(card.change:IsShown())
+      assert.are.equal("Change raid", card.change.label:GetText())
+      assert.is_true(card.change.caret:IsShown())
+      assert.is_true(card.off:IsShown())
+      assert.are.equal("quiet", card.off.kind)
+      assert.is_false(card.guild:IsShown())
+      assert.is_false(card.text:IsShown())
+      -- The card sits between Site connection and This add-on, 12 apart.
+      assert.are.equal(-(page.connection:GetHeight() + 12), card.points[1].y)
+      assert.are.equal(-(page.connection:GetHeight() + 12 + card:GetHeight() + 12), page.addon.points[1].y)
+      assert.are.equal(page.connection:GetHeight() + 12 + card:GetHeight() + 12 + page.addon:GetHeight(),
+        page.body:GetHeight())
+    end)
+
+    it("lists the loaded raids, the selected one marked This run", function()
+      local card = syncState().sync
+      assert.are.equal("LOADED RAIDS", card.raidsLabel:GetText())
+      local tbl = card.raids
+      assert.are.same({ "RAID", "STARTS", "SIGNED UP", "AWARDS", "FROM" }, texts(tbl.labels))
+      assert.are.equal(2, #tbl.rows)
+      assert.are.same({ "Onyxia's Lair", date("%a %d %b %H:%M", NOW), "40", "0", "Helper" },
+        cellTexts(tbl.rows[1]))
+      assert.are.same({ "Hyjal Summit", date("%a %d %b %H:%M", NOW + 84600), "20", "0", "Helper" },
+        cellTexts(tbl.rows[2]))
+      assert.are.equal("selected", tbl.rows[1].state)
+      assert.are.equal("ok This run", tbl.rows[1].pill.tone .. " " .. tbl.rows[1].pill.text:GetText())
+      assert.are.equal("plain", tbl.rows[2].state)
+      assert.is_nil(tbl.rows[1].remove)
+      assert.is_nil(tbl.rows[2].remove)
+    end)
+
+    it("says the helper sends the awards out", function()
+      local card = syncState().sync
+      assert.are.equal("AWARDS OUT", card.outLabel:GetText())
+      assert.are.equal("The helper sends awards to the site when you log out or type /reload.",
+        card.outText:GetText())
+      assert.is_false(card.copyPicker:IsShown())
+      assert.is_false(card.copy:IsShown())
+      assert.is_false(card.copyField:IsShown())
+    end)
+
+    it("changes the raid from its menu, asking first when the raid has awards", function()
+      local page = syncState()
+      local card = page.sync
+      click(card.change)
+      local menu = ns.Settings.menus.raid.menu
+      assert.is_true(menu:IsShown())
+      assert.are.same({ "Onyxia's Lair " .. date("%a %H:%M", NOW) .. " (selected)",
+        "Hyjal Summit " .. date("%a %H:%M", NOW + 84600), "Not a guild run" }, menuWords(menu))
+      assert.are.equal(1, #menu.separators)
+      pick(menu, "Hyjal Summit")
+      assert.is_false(menu:IsShown())
+      assert.are.equal("raid00002", ns.Selection.Status().activeRaid)
+      wow.advance(1)
+      assert.are.equal("selected", card.raids.rows[2].state)
+      assert.is_truthy(card.values[2]:GetText():find("^You at "))
+      -- Leaving a raid with awards asks, as the old Sync tab did.
+      award()
+      click(card.change)
+      pick(ns.Settings.menus.raid.menu, "Onyxia's Lair")
+      assert.are.equal("raid00002", ns.Selection.Status().activeRaid)
+      local notice = ns.Settings.question
+      assert.is_true(notice:IsShown())
+      assert.is_truthy(notice.title:GetText():find("Switch the raid to", 1, true))
+      click(notice.actions[2])
+      assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
+    end)
+
+    it("waits for the fight to end in a boss fight", function()
+      local card = syncState().sync
+      wow.bossFight(true)
+      wow.advance(1)
+      assert.are.equal("warn Waiting for the fight to end", pillWords(card))
+      wow.bossFight(false)
+      wow.advance(1)
+      assert.are.equal("ok In sync with 2 officers", pillWords(card))
+    end)
+
+    it("says so when no other officer in the group runs the add-on", function()
+      startWithHelper({ helperRaid("raid00001", "Onyxia's Lair", NOW, 40) })
+      assert.is_true(ns.Selection.ChooseRaid("raid00001"))
+      local card = openSettings(ns).sync
+      assert.are.equal("neutral No other officers", pillWords(card))
+      assert.are.equal("No other officers in the group.", card.values[4]:GetText())
+      assert.are.equal("Not in an instance", card.values[3]:GetText())
+      assert.is_truthy(card.values[2]:GetText():find("^You at "))
+      -- One officer: "has".
+      wow.state.group = { ME, CORWIN }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      receive("P;0", CORWIN)
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.are.equal("ok In sync with 1 officer", pillWords(card))
+      assert.is_truthy(card.values[4]:GetText():find(CORWIN .. "|r has the same awards as you.", 1, true))
+    end)
+  end)
+
+  describe("not a guild run (settings-not-guild)", function()
+    it("turns the add-on off for the group, and back on by choosing a raid", function()
+      local page = syncState()
+      local card = page.sync
+      click(card.off)
+      wow.advance(1)
+      assert.is_true(ns.Selection.IsQuiet())
+      assert.are.equal("neutral Not a guild run", pillWords(card))
+      assert.is_true(card.text:IsShown())
+      assert.are.equal("The add-on is off for this group until you leave it: nothing is recorded or sent to"
+        .. " the site.", card.text:GetText())
+      for _, piece in ipairs(card.keys) do assert.is_false(piece:IsShown()) end
+      assert.is_false(card.change:IsShown())
+      assert.is_false(card.off:IsShown())
+      assert.is_true(card.guild:IsShown())
+      assert.are.equal("It's a guild run after all", card.guild.label:GetText())
+      -- No row is this run.
+      for _, row in ipairs(card.raids.rows) do
+        assert.are.equal("plain", row.state)
+        assert.is_nil(row.pill)
+      end
+      click(card.guild)
+      local menu = ns.Settings.menus.raid.menu
+      assert.is_true(menu:IsShown())
+      assert.are.equal("Not a guild run (selected)", menuWords(menu)[3])
+      pick(menu, "Onyxia's Lair")
+      wow.advance(1)
+      assert.is_false(ns.Selection.IsQuiet())
+      assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
+      assert.are.equal("ok In sync with 2 officers", pillWords(card))
+      assert.is_true(card.change:IsShown())
+    end)
+
+    it("is chosen from the menu too", function()
+      local card = syncState().sync
+      click(card.change)
+      pick(ns.Settings.menus.raid.menu, "Not a guild run")
+      assert.is_true(ns.Selection.IsQuiet())
+    end)
+  end)
+
+  it("with no raid chosen, says so and offers the raids", function()
+    startWithHelper({ helperRaid("raid00001", "Onyxia's Lair", NOW, 40) })
+    local card = openSettings(ns).sync
+    assert.are.equal("warn No raid chosen", pillWords(card))
+    assert.is_true(card.text:IsShown())
+    assert.are.equal("No raid chosen yet. Awards are held as \"no raid\" until you choose one.",
+      card.text:GetText())
+    assert.is_true(card.change:IsShown())
+    assert.is_true(card.off:IsShown())
+    click(card.change)
+    pick(ns.Settings.menus.raid.menu, "Onyxia's Lair")
+    assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
+  end)
+
+  describe("crowded (settings-crowded)", function()
+    local function crowded()
+      startWithHelper({ helperRaid("raid00001", "Onyxia's Lair", NOW, 40),
+        helperRaid("raid00002", "Hyjal Summit", NOW + 84600, 20),
+        helperRaid("raid00003", LONG, NOW + 9000, 10) })
+      ns.Selection.Paste(pasted("raid00004", "SON004", "Onyxia's Lair: alt run"))
+      assert.is_true(ns.Selection.ChooseRaid("raid00001", true))
+      return openSettings(ns)
+    end
+
+    it("cuts a long raid name, whole in its tooltip, and offers Remove on a pasted raid", function()
+      local card = crowded().sync
+      local rows = card.raids.rows
+      assert.are.equal(4, #rows)
+      -- Soonest first: the alt run starts with Onyxia's Lair, then the long name, then Hyjal Summit.
+      local long = rows[3].cells[1]
+      assert.is_true(long.cut)
+      assert.are.equal(LONG, long.whole)
+      assert.is_truthy(long:GetText():find("…$"))
+      assert.is_true(long:GetStringWidth() <= 220)
+      rows[3].scripts.OnEnter(rows[3])
+      assert.is_true(ns.Kit.sharedTooltip:IsShown())
+      assert.are.equal(LONG, ns.Kit.sharedTooltip.lines[1]:GetText())
+      rows[3].scripts.OnLeave(rows[3])
+      assert.are.same({ "Onyxia's Lair: alt run", date("%a %d %b %H:%M", NOW), "0", "0",
+        "Pasted " .. date("%H:%M", NOW) }, cellTexts(rows[2]))
+      for _, i in ipairs({ 1, 3, 4 }) do assert.is_nil(rows[i].remove) end
+      assert.are.equal("Remove", rows[2].remove.label:GetText())
+      assert.are.equal("quiet", rows[2].remove.kind)
+      -- With no awards it is removed at once.
+      click(rows[2].remove)
+      assert.is_nil(ns.Raids.Get("raid00004"))
+      wow.advance(1)
+      assert.are.equal(3, #card.raids.rows)
+    end)
+
+    it("asks before removing a pasted raid with awards; its awards stay", function()
+      local card = crowded().sync
+      ns.db.awards = ns.db.awards or {}
+      ns.db.awards.raid00004 = { { key = "a1" } }
+      ns.Window.Refresh()
+      wow.advance(1)
+      click(card.raids.rows[2].remove)
+      assert.is_not_nil(ns.Raids.Get("raid00004"))
+      local notice = ns.Settings.question
+      assert.is_truthy(notice.title:GetText():find("Remove", 1, true))
+      assert.are.equal("Its 1 award stays saved.", notice.text:GetText())
+      click(notice.actions[2])
+      assert.is_nil(ns.Raids.Get("raid00004"))
+      assert.are.equal(1, #ns.Raids.Awards("raid00004"))
+    end)
+  end)
+
+  describe("without the helper (settings-paste)", function()
+    local function pastedState()
+      ns = start()
+      ns.Selection.Paste(pasted("raid00001", "SON001", "Onyxia's Lair"))
+      ns.Selection.Paste(pasted("raid00002", "SHY002", "Hyjal Summit"))
+      assert.is_true(ns.Selection.ChooseRaid("raid00001"))
+      award()
+      award({ item = 101 })
+      return openSettings(ns)
+    end
+
+    it("copies a raid's awards, selected for Ctrl+C, with the count", function()
+      local card = pastedState().sync
+      assert.are.equal("Copy a raid's awards and paste them into Import awards on its raid page.",
+        card.outText:GetText())
+      assert.is_true(card.copyPicker:IsShown())
+      assert.are.equal("Onyxia's Lair", card.copyPicker.text:GetText())
+      assert.are.equal("Copy awards", card.copy.label:GetText())
+      assert.are.equal("primary", card.copy.kind)
+      assert.is_false(card.copyField:IsShown())
+      assert.is_false(card.copyField.note:IsShown())
+      click(card.copy)
+      wow.advance(1)
+      local field = card.copyField
+      assert.is_true(field:IsShown())
+      assert.are.equal(ns.Sync.CopyOut("raid00001"), field:GetText())
+      assert.is_true(field.highlighted)
+      assert.is_true(field.focused)
+      assert.are.equal("copy", field.state)
+      assert.are.equal("2 awards and 0 undos, selected. Press Ctrl+C, then paste into Import awards on the"
+        .. " raid page. Practice awards are never included.", field.note:GetText())
+      assert.is_true(field.note:IsShown())
+      -- Typing doesn't change it.
+      field:SetText("x")
+      field.scripts.OnTextChanged(field, true)
+      assert.are.equal(ns.Sync.CopyOut("raid00001"), field:GetText())
+      -- The card grows to hold it.
+      local y = card:GetHeight()
+      assert.is_true(y > field:GetHeight())
+    end)
+
+    it("copies another raid when picked, and can't copy one with nothing to send", function()
+      local card = pastedState().sync
+      click(card.copy)
+      click(card.copyPicker)
+      local menu = ns.Settings.menus.copy.menu
+      -- Only raids with awards to copy are offered.
+      assert.are.equal(1, #menu.rows)
+      assert.are.equal("Onyxia's Lair", menu.rows[1].item.words)
+      ns.Selection.ChooseRaid("raid00002", true)
+      ns.Window.Refresh()
+      wow.advance(1)
+      -- The copied text stays the picked raid's until another is picked.
+      assert.are.equal("Onyxia's Lair", card.copyPicker.text:GetText())
+      -- A removed raid's awards can still be copied (#187).
+      ns.Raids.Remove("raid00001", true)
+      wow.advance(1)
+      assert.are.equal("Onyxia's Lair", card.copyPicker.text:GetText())
+      assert.is_true(card.copyField:IsShown())
+    end)
+
+    it("can't copy with no awards to send, and says why", function()
+      ns = start()
+      ns.Selection.Paste(pasted("raid00001", "SON001", "Onyxia's Lair"))
+      local card = openSettings(ns).sync
+      assert.are.equal("Choose a raid", card.copyPicker.text:GetText())
+      assert.are.equal("disabled", card.copy.state)
+      assert.are.equal("Nothing to copy yet.", card.copy.reason)
+      click(card.copy)
+      assert.is_false(card.copyField:IsShown())
+      assert.is_false(card.copyField.note:IsShown())
+    end)
+  end)
+
+  it("isn't shown in members' mode", function()
+    ns = start()
+    local page = openSettings(ns)
+    assert.is_false(page.sync:IsShown())
+    assert.are.equal(page.connection:GetHeight() + 12 + page.addon:GetHeight(), page.body:GetHeight())
+  end)
+end)
