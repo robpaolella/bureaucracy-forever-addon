@@ -96,6 +96,26 @@ describe("Hub's queue when a message is queued while another is sending (#350)",
       assert.are.equal(1, built)
     end)
 
+  it("sends a real K-chunked B message whole, then the message queued from its sent callback", function()
+    local names = {}
+    for i = 1, 25 do names[i] = "Person " .. string.char(64 + i % 26 + 1) .. string.rep("x", 6) end
+    local long = { sid = "abc123", copy = 1, copies = 1, raid = "SR2K4A", boss = "Lucifron", item = 16805,
+      answer = "SR", names = names, at = wow.state.time }
+    Session.SetLastStamp("copy:abc123:1", wow.state.time - 1)
+    local calls = 0
+    assert.is_true(Session.Send("B", long, { stamps = { rev = "copy:abc123:1" }, sent = function()
+      calls = calls + 1
+      Session.Send("C", {}, { to = BO })
+    end }))
+    tick(10)
+    local order = {}
+    for _, message in ipairs(wow.addonMessages) do
+      order[#order + 1] = message.text:match("^K;%w+;(%d+/%d+);") or message.text:sub(1, 1)
+    end
+    assert.are.same({ "1/3", "2/3", "3/3", "C" }, order)
+    assert.are.equal(1, calls)
+  end)
+
   it("makes a message queued from a left callback wait the usual pace", function()
     Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1, build = function() return { "a" } end,
       left = function()
