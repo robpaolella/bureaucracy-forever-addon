@@ -487,6 +487,10 @@ local function groupNames()
   return list
 end
 
+-- The group's bare names, the player first: who the council can be chosen from (the start question's
+-- and Loot's council pickers).
+function Council.Group() return groupNames() end
+
 -- Forgets the votes of calls no longer open, and stops counting (keeping its at, so a late V changes
 -- nothing) each vote whose voter is off the council held, was last added after it, or has left the
 -- group, or whose person no longer wants it (10.10): such a vote never comes back, and its voter may
