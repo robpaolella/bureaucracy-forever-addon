@@ -318,7 +318,8 @@ function Window.Refresh()
   local heading = Window.Heading()
   for key, section in pairs(Window.sections) do
     section.frame:SetShown(key == current)
-    section.fight:SetShown(fight and not (key == "loot" and member))
+    -- Group's Boss fight note is its own, among the invites' notes.
+    section.fight:SetShown(fight and not (key == "loot" and member) and key ~= "group")
     section.practice:SetShown(practice)
     lay(section, section.master and heading or {})
   end
