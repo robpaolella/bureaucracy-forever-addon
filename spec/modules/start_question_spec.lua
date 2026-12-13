@@ -18,6 +18,8 @@ local function raidTree(id, fields)
     startsAt = NOW - 1800, durationMin = 240, instance = 409, generated = NOW - 10000,
     addon = { version = "0.0.0", url = "https://example.invalid/addon" },
     bosses = {}, awards = {},
+    roster = { { user = "u1", char = "Ashla Brightwater", role = "dps", class = "mage" },
+      { user = "u2", char = "Doran Vale", role = "dps", class = "rogue" } },
     reserves = { [100] = { holder("u1", "Ashla Brightwater", "HR"), holder("u2", "Doran Vale", "SR") } },
   }
   for k, v in pairs(fields or {}) do tree[k] = v end
@@ -120,10 +122,9 @@ describe("the raid question", function()
     end
   end
 
-  local MC_ROW = { matches("Molten Core · " .. day(MC_RAID)),
-    "Under way since " .. os.date("%H:%M", MC_RAID.startsAt) .. " · 2 players" }
-  local ONY_ROW = { "Onyxia's Lair · " .. day(ONY_RAID),
-    "Starts " .. os.date("%H:%M", ONY_RAID.startsAt) .. " · 2 players" }
+  local function when(tree) return os.date("%a %H:%M", tree.startsAt) .. " · 2 signed up" end
+  local MC_ROW = { matches("Molten Core"), when(MC_RAID) }
+  local ONY_ROW = { "Onyxia's Lair", when(ONY_RAID) }
   local OFF_ROW = { "Not a guild run", "The add-on stays off until you leave the group" }
   local function picked(on, r) return { on, r[1], r[2] } end
 
@@ -137,8 +138,7 @@ describe("the raid question", function()
       wow.advance(0.1)
       assert.are.same({
         title = "Is this a guild run?",
-        lead = "You've entered " .. white("Molten Core") .. " with a raid group. If it's a guild run, "
-          .. "pick its raid event. If not, choose the last option.",
+        lead = "You've entered " .. white("Molten Core") .. " with a raid group. Which raid is this?",
         rows = { picked(true, MC_ROW), picked(false, ONY_ROW), picked(false, OFF_ROW) },
         buttons = { { "Decide later", true }, { "Start", true } },
       }, view())
@@ -174,8 +174,7 @@ describe("the raid question", function()
       assert.are.equal("You've entered " .. white("Molten Core") .. " with a raid group. Two raid events for "
         .. "Molten Core are under way. Which one is this?", v.lead)
       assert.are.same({ picked(false, MC_ROW),
-        { false, matches("Molten Core: second team · " .. day(MC_TWO)),
-          "Under way since " .. os.date("%H:%M", MC_TWO.startsAt) .. " · 2 players" },
+        { false, matches("Molten Core: second team"), when(MC_TWO) },
         picked(false, ONY_ROW), picked(false, OFF_ROW) }, v.rows)
       assert.are.same({ { "Decide later", true }, { "Start", false } }, v.buttons)
       pick(2)
@@ -190,8 +189,8 @@ describe("the raid question", function()
       start({ raids = { MC_RAID, ONY_RAID, later } })
       enter(ONY)
       local v = view()
-      assert.are.equal("You've entered " .. white("Onyxia's Lair") .. " with a raid group. If it's a guild "
-        .. "run, pick its raid event. If not, choose the last option.", v.lead)
+      assert.are.equal("You've entered " .. white("Onyxia's Lair")
+        .. " with a raid group. Which raid is this?", v.lead)
       for i = 1, 4 do assert.is_false(v.rows[i][1]) end
       assert.are.same({ "Start", false }, v.buttons[2])
     end)
@@ -204,7 +203,7 @@ describe("the raid question", function()
         lead = "You've entered " .. white("Zul'Gurub") .. " with a raid group.",
         hint = "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can "
           .. "enter 309 as its In-game instance number on the guild site.",
-        rows = { { false, "Molten Core · " .. day(MC_RAID), MC_ROW[2] }, picked(false, ONY_ROW),
+        rows = { { false, "Molten Core", MC_ROW[2] }, picked(false, ONY_ROW),
           picked(false, OFF_ROW) },
         buttons = { { "Decide later", true }, { "Start", false } },
       }, view())
@@ -592,7 +591,7 @@ describe("the raid question", function()
       wow.advance(0.1)
       local v = view()
       assert.are.equal("You've entered " .. white("The Deadmines") .. " with your group. "
-        .. "If it's a guild run, pick its raid event. If not, choose the last option.", v.lead)
+        .. "Which raid is this?", v.lead)
       assert.is_true(v.rows[1][1])
       assert.is_false(v.rows[2][1])
       assert.are.same({}, wow.sent)
@@ -1005,7 +1004,7 @@ describe("the raid question", function()
       tickBox(BO)
       tickBox(CY)
       assert.are.equal("2 chosen · last raid's council is ticked", notice.council.count:GetText())
-      assert.is_not_nil(cell(notice, ZOE).check.label:GetText():find("|c%x%x%x%x%x%x%x%x"))
+      assert.is_not_nil(cell(notice, ZOE).check.label.textColor)
     end)
 
     it("saves the ticked council on Start, after choosing the raid, and remembers it", function()
@@ -1074,7 +1073,19 @@ describe("the raid question", function()
       assert.are.equal(7 * 24 + 16, picker:GetHeight())
       assert.is_true(picker.content:GetHeight() > picker:GetHeight())
       assert.are.equal(14 * 24 + 16, picker.content:GetHeight())
+      for _, c in ipairs(picker.cells) do
+        assert.is_true(c.check:GetWidth() <= picker.column, c.name)
+      end
       local first = cell(notice, long)
+      assert.are.equal("No add-on", first.tag:GetText())
+      -- Cut with … where the tag needs the room; its whole name is kept for the tooltip.
+      assert.are.equal("Wilhelminaar…", first.check.label:GetText())
+      assert.are.equal(long, first.check.label.whole)
+      for _, hook in ipairs(first.check.hooks.OnEnter) do hook(first.check) end
+      local tip = ns.Kit.sharedTooltip
+      assert.are.equal(long, tip.lines[1]:GetText())
+      assert.are.equal("Doesn't have the add-on, so can't vote.", tip.lines[2]:GetText())
+      -- Name, gap and tag together: the checkbox ends before its column does.
       assert.is_true(first.check:GetWidth() <= picker.column)
       assert.are.equal("1 chosen · last raid's council is ticked", notice.council.count:GetText())
     end)
@@ -1141,6 +1152,23 @@ describe("the raid question", function()
         local notice = ns.Notice.Shown().frame
         wow.click(function() notice.actions[1].scripts.OnClick(notice.actions[1]) end)
         assert.are.same({ "chosen", "raid00001", "Konvett" }, selection())
+      end)
+
+      it("saves the council too when a list question is confirmed by its own text (ask-again)", function()
+        ask()
+        press("Start")
+        tick(6)
+        awards("raid00001", 12)
+        enter(ZG)
+        ns.UI = nil
+        assert.is_not_nil(frame().council)
+        pick(2)
+        tickBox(CY)
+        press("Start")
+        tick(6)
+        assert.are.same({ "chosen", "raid00002", "Konvett" }, selection())
+        assert.are.same({ "Konvett", BO, CY }, ns.db.lastCouncil)
+        assert.are.same({ "Konvett", BO, CY }, ns.Council.Members())
       end)
 
       it("confirms at once when its own text said the awards stay (Switch)", function()

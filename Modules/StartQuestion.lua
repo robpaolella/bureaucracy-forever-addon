@@ -25,7 +25,7 @@ local AHEAD = 12 * 60 * 60  -- a candidate starts within 12 hours (spec 7.5)
 local WHITE = "|cffffffff%s|r"
 local OFF_FACTS = "The add-on stays off until you leave the group"
 local OFF_NAME = "Not a guild run"
-local PICK_LEAD = "If it's a guild run, pick its raid event. If not, choose the last option."
+local PICK_LEAD = "Which raid is this?"
 
 local Kit, KitControls = ns.Kit, ns.KitControls
 local plain, raidName = ns.Sync.Plain, ns.Sync.RaidName
@@ -176,13 +176,14 @@ local function newPicker(parent, width, ticks, onChange)
   for i, member in ipairs(view.members) do
     local x, y = PAD + ((i - 1) % COLUMNS) * column, PAD + math.floor((i - 1) / COLUMNS) * CELL
     local check
-    check = KitControls.Checkbox(pick.content, member.colour .. plain(member.name) .. "|r",
-      member.ticked, function(on)
-        if member.you then return KitControls.SetChecked(check, true) end
-        ticks[member.name] = on or nil
-        onChange(Q.CouncilView(ticks).chosen)
-      end)
+    check = KitControls.Checkbox(pick.content, "", member.ticked, function(on)
+      if member.you then return KitControls.SetChecked(check, true) end
+      ticks[member.name] = on or nil
+      onChange(Q.CouncilView(ticks).chosen)
+    end)
     check:SetPoint("TOPLEFT", pick.content, "TOPLEFT", x, -(y + (CELL - Kit.size.checkbox) / 2))
+    local r, g, b = member.colour:match("|cff(%x%x)(%x%x)(%x%x)")
+    check.label:SetTextColor(tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255)
     local cell = { name = member.name, check = check }
     local tip = member.you and YOU_TIP or member.noAddon and NO_ADDON_TIP
     if member.you or member.noAddon then
@@ -190,10 +191,26 @@ local function newPicker(parent, width, ticks, onChange)
       cell.tag:SetPoint("LEFT", check.label, "RIGHT", 8, 0)
       Kit.SetText(cell.tag, member.you and "You" or "No add-on")
     end
-    if tip then
-      check:HookScript("OnEnter", function(self) Kit.ShowTooltip(self, { tip }) end)
-      check:HookScript("OnLeave", function() Kit.HideTooltip() end)
-    end
+    -- The name is cut with … to leave its tag room inside the column.
+    Kit.AfterFonts(function()
+      local tag = cell.tag and Kit.Width(cell.tag)
+      if cell.tag and not tag then return false end
+      local room = column - Kit.size.checkbox - Kit.space.controls - (tag and tag + 8 or 0) - 4
+      Kit.SetCutText(check.label, member.name, room)
+      Kit.AfterFonts(function()
+        local name = Kit.Width(check.label)
+        if not name then return false end
+        check:SetWidth(Kit.size.checkbox + Kit.space.controls + name + (tag and tag + 8 or 0))
+      end)
+    end)
+    -- Its tooltip: the whole name when it was cut, and why a box can't be changed or can't vote.
+    check:HookScript("OnEnter", function(self)
+      local lines = {}
+      if self.label.cut then lines[#lines + 1] = self.label.whole end
+      if tip then lines[#lines + 1] = tip end
+      if #lines > 0 then Kit.ShowTooltip(self, lines) end
+    end)
+    check:HookScript("OnLeave", function() Kit.HideTooltip() end)
     if member.you then KitControls.SetDisabled(check, true) end
     pick.cells[i] = cell
   end
@@ -370,6 +387,7 @@ local function answer(confirmed)
     refresh()
   elseif confirmed then
     ns.Selection.ChooseRaid(choice, true)
+    saveCouncil(choice, names)
     refresh()
   else
     local question = ns.Sync.Choose(choice)
@@ -383,15 +401,17 @@ end
 
 local function decideLater() hide() end
 
--- The loaded raids as rows, the candidates for instance id marked as matching.
+-- The loaded raids as rows, the candidates for instance id marked as matching: the raid's name, and
+-- at the right its day and start with how many signed up (the roster; none counted when the site's
+-- copy has none).
 local function rows(raids, id)
   local set = candidates(raids, id)
   local list = {}
   for _, raid in ipairs(raids) do
-    local players = ns.Sync.ReserveCounts(ns.Raids.Get(raid.id))
-    list[#list + 1] = { choice = raid.id,
-      name = raidName(raid), matches = set[raid.id] or nil,
-      facts = ns.Sync.When(raid) .. " · " .. ns.Sync.Plural(players, "player", "players") }
+    local roster = ns.Raids.Get(raid.id).roster
+    list[#list + 1] = { choice = raid.id, name = plain(raid.name), matches = set[raid.id] or nil,
+      facts = date("%a %H:%M", raid.startsAt)
+        .. (roster and " · " .. #roster .. " signed up" or "") }
   end
   return list
 end
