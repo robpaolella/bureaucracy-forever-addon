@@ -1127,7 +1127,6 @@ function UI.RefreshPractice()
     UI.testDrop:Hide()
     UI.practiceBox:SetPoint("RIGHT", UI.footer, "RIGHT", 0, 0)
   end
-  ns.PopupFrame.Redraw()
 end
 
 local function build()

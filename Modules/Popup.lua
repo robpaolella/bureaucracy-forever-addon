@@ -1,5 +1,5 @@
 -- Popup: the loot pop-up's content model (#10). Build reads the open loot window, the loaded
--- raid and the group, and returns what the pop-up shows; nothing is drawn (the frame is #77).
+-- raid and the group, and returns what the pop-up shows; nothing is drawn.
 -- Only the loot master gets a model (design Q3), and none on a run that is not a guild run.
 -- Give is the officer's click on a Give button (#38): it hands out, records and announces.
 -- A hand-out the game doesn't confirm is recorded as not confirmed, and the officer resolves it
@@ -24,11 +24,9 @@ local _, ns = ...
 local Popup = {}
 ns.Popup = Popup
 
--- Drawn marks, as game textures: the game's fonts have no arrow or dot characters (#191). Shared by
--- the frames that load after this file.
+-- The drawn mark, a game texture: the game's fonts have no arrow character (#191). Shared by
+-- the screens that load after this file.
 ns.ARROW_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
-ns.DOT_ON = "|TInterface\\COMMON\\Indicator-Yellow:12:12|t"
-ns.DOT_OFF = "|TInterface\\COMMON\\Indicator-Gray:12:12|t"
 
 local MAX_CANDIDATES = 40
 local REASONS = {
@@ -594,7 +592,7 @@ end
 -- open roll's list (#118) as rolls, its Give as buttons[1], with key), buttons (each: text, action,
 -- enabled, tooltip; the D/B button's also pick)), dbMenu ({ title,
 -- members = { { name, selected } }, note }), count, foot, recheck, practice (practice mode is on: the
--- title starts with "[Practice] " and the frame tags the foot).
+-- title starts with "[Practice] " and the loot list tags the foot).
 function Popup.Build()
   local fake = testDrop()
   if not isLootMaster() then return nil, "not loot master" end

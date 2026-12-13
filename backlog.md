@@ -7,3 +7,4 @@
 - A copy that removes its last raid mid-group stays on other officers' rosters (and may be named chooser) until it leaves the group: no message says it stopped (#220).
 - Link the add-on download from the guild site (from the no-CurseForge decision on #238).
 - Desktop helper installs and updates the add-on (from the no-CurseForge decision on #238).
+- The loot list does not redraw while a corpse copy's candidate name is still Unknown (the old pop-up's 1-second recheck went with it, #250).

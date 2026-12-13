@@ -34,7 +34,6 @@ Modules\Inbox.lua
 Modules\Practice.lua
 Modules\Popup.lua
 Modules\Rolls.lua
-Modules\PopupFrame.lua
 Modules\UI.lua
 Modules\StartQuestion.lua
 Modules\Notice.lua

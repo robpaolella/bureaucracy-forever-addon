@@ -3998,7 +3998,6 @@ describe("the loot list", function()
         assert.equal(ns.TestDrop.ITEM, rows[1].item)
         assert.is_not_nil(rows[1].slot)
         assert.is_true(#drawn() >= 1)
-        assert.is_false(ns.PopupFrame.frame:IsShown())
       end)
 
       it("runs a roll-off and an award on a Test drop's copy as practice, with no raid", function()

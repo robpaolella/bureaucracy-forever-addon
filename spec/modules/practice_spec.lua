@@ -153,15 +153,28 @@ describe("Test drop (#108)", function()
     assert.is_true(ns.TestDrop.IsOpen())
   end)
 
-  it("draws the pop-up and closes it with its X", function()
+  it("closes with TestDrop.Close, leaving no window", function()
     setup()
     open()
-    local frame = ns.PopupFrame.frame
-    assert.is_false(frame:IsShown()) -- the loot list answers the corpse now (#298)
-    assert.are.equal("[Practice] Loot · Test drop", frame.title:GetText())
-    wow.click(function() frame.close.hooks.OnClick[1](frame.close) end)
+    assert.is_true(ns.TestDrop.IsOpen())
+    ns.TestDrop.Close()
     assert.is_false(ns.TestDrop.IsOpen())
     assert.are.same({ nil, "not loot master" }, { ns.Popup.Build() })
+  end)
+
+  it("gives a corpse's items the cases in window order, with no pop-up to ask first (#250)", function()
+    setup()
+    wow.state.lootMethod = { "master", 0, 0 }
+    local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
+    wow.openLoot({
+      { id = 100, link = link(100), quality = 4, sourceGuid = "corpse1", candidates = wow.state.group },
+      { id = 101, link = link(101), quality = 4, sourceGuid = "corpse1", candidates = wow.state.group },
+    })
+    local rows = ns.Loot.Rows()
+    assert.are.equal(2, #rows)
+    for _, row in ipairs(rows) do ns.Loot.Answer(row) end
+    assert.are.equal("hr-single", ns.Popup.MadeUp(100).case)
+    assert.are.equal("hr-multi", ns.Popup.MadeUp(101).case)
   end)
 
   it("walks #107's cases click by click, two copies in the copies case, then starts again", function()
