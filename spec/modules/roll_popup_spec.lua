@@ -333,8 +333,10 @@ describe("RollPopup", function()
 
     it("closes with OK for good, even after /reload", function()
       award("HR")
+      local key = Popup.Shown()[1]
       click(1, "OK")
       assert.is_false(Popup.IsShown())
+      assert.is_true(ns.db.wonSeen[key])
       assert.same({}, ns.Requests.List())
       ns.Requests.Changed()
       assert.is_false(Popup.IsShown())
