@@ -684,9 +684,23 @@ local function openSession(corpse)
   return own.sessions[sessionId]
 end
 
+-- A look again after RETRY seconds, once, while sends are refused (a full queue).
+local RETRY = 5
+local schedule
+local retrying = false
+local function retryLater()
+  if retrying then return end
+  retrying = true
+  C_Timer.After(RETRY, function()
+    retrying = false
+    schedule()
+  end)
+end
+
 -- Sends one of the loot master's own messages about a copy, under the copy's rev sequence. what is
 -- what it says (the entry's listing or stage); a message dropped unsent or refused clears it, so the
--- next look sends it again. sent(values) is told its stamps as it leaves.
+-- next look sends it again, and a refused one asks for that look in RETRY seconds. sent(values) is
+-- told its stamps as it leaves.
 local function sendOwn(kind, entry, field, what, fields, stamps, sent)
   local sessionId = entry.sid
   fields.kind, fields.sid, fields.copy = kind, sessionId, entry.copy
@@ -708,7 +722,10 @@ local function sendOwn(kind, entry, field, what, fields, stamps, sent)
       ns.SessionStore.Apply(me(), applied)
       if sent then sent(values) end
     end })
-  if not ok and why ~= "it is malformed" and not why:find("too long") then forget() end
+  if not ok and why ~= "it is malformed" and not why:find("too long") then
+    forget()
+    retryLater()
+  end
 end
 
 local function bossName(drop)
@@ -795,7 +812,7 @@ end
 
 -- One look after the moves of a click are done: a reassignment is one R, not an undo and an award.
 local pending = false
-local function schedule()
+schedule = function()
   if pending then return end
   pending = true
   C_Timer.After(0, function()

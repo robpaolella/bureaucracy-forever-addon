@@ -1278,7 +1278,7 @@ describe("The loot session (#242)", function()
       end
     end)
 
-    it("sends an undo the queue refused once it can", function()
+    it("sends an undo the queue refused once it can, looking again by itself", function()
       local hr = hold({ HR_ITEM })
       tick(5)
       assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
@@ -1289,8 +1289,7 @@ describe("The loot session (#242)", function()
       tick(5)
       assert.equal(2, #bodies())
       ns.Hub.QueueSession = queue
-      ns.Drops.Check(false) -- the next look, after any change
-      tick(5)
+      tick(10) -- it looks again by itself
       assert.equal(3, #bodies())
       assert.truthy(bodies()[3]:find("^R;%w+;1;%d+;N;;;;$"))
       assert.equal("N", Store.Get(RAE, sidOf()).items[1].stage.outcome)
