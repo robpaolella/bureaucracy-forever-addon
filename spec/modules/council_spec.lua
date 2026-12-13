@@ -116,7 +116,7 @@ describe("Council", function()
     ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
     Council, Store = ns.Council, ns.SessionStore
     for _, field in ipairs({ "bags", "player", "group", "groupIsRaid", "lootMethod", "time", "items",
-      "worn" }) do
+      "worn", "sendResult" }) do
       wow.state[field] = state[field]
     end
     wow.fire("PLAYER_ENTERING_WORLD", false, true)
@@ -526,8 +526,8 @@ describe("Council", function()
       tick(5)
       assert.same({ { voter = ANA, person = BO } }, Store.Tally(RAE, sid, 1, call).votes)
       assert.equal(before, #of("T"))
-      reload()
       wow.state.sendResult = nil
+      reload()
       tick(6)
       assert.equal(1, #of("T"))
       assert.equal("Ana Vale=Bo Marsh", votesOf(lastT()))
@@ -857,11 +857,31 @@ describe("Council", function()
       tick(6)
       assert.truthy(of("V")[1]:find(";Bo Marsh$"))
       wow.addonMessages = {}
+      -- A vote still waiting to go when its person stops wanting it is never sent, even when they want
+      -- it again: before a /reload and after one.
+      for _, reloading in ipairs({ false, true }) do
+        assert.is_true(Council.Vote("s7k2m4", 1, nil))
+        tick(6)
+        wow.addonMessages = {}
+        wow.state.sendResult = 3 -- AddonMessageThrottle
+        assert.is_true(Council.Vote("s7k2m4", 1, BO))
+        tick(2)
+        if reloading then reload() end
+        tick(2)
+        local at = reloading and 1792001182 or 1792001180
+        receive(("A;s7k2m4;1;1792001140;%d;Bo Marsh;-;;;;"):format(at))
+        receive(("A;s7k2m4;1;1792001140;%d;Bo Marsh;W;;;;"):format(at + 1))
+        wow.state.sendResult = nil
+        tick(10)
+        assert.same({}, of("V"))
+        assert.is_nil(Council.Votes("s7k2m4", 1).mine)
+      end
       -- Withdrawn, then the award closes the call: nothing after it.
-      assert.same({ true, "already" }, { Council.Vote("s7k2m4", 1, BO) })
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
       assert.is_true(Council.Vote("s7k2m4", 1, nil))
       tick(6)
-      assert.truthy(of("V")[1]:find("^V;s7k2m4;1;1792001140;1792001160;%d+;$"))
+      local sentV = of("V")
+      assert.truthy(sentV[#sentV]:find("^V;s7k2m4;1;1792001140;1792001160;%d+;$"))
       receive("R;s7k2m4;1;1792001200;A;LOOT_COUNCIL;;Bo Marsh;aw-2h6j9z4b")
       assert.is_nil(Council.Votes("s7k2m4", 1))
       assert.same({ nil, "no call" }, { Council.Vote("s7k2m4", 1, BO) })

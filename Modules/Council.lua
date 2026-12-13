@@ -439,15 +439,22 @@ function Council.Vote(sid, copy, person)
   local given = mine[key]
   if given and given.council == since and given.person == (person or false) then return true, "already" end
   local fields = { kind = "V", sid = sid, copy = copy, call = open.rev, council = since, ["for"] = person }
+  -- Kept before it is queued (the queue may send it at once); it goes only while it is still the
+  -- player's vote: a newer one, or the person no longer listed, drops it unsent.
+  local entry = { person = person or false, council = since }
+  ns.Session.Keep()
+  mine[key] = entry
   if ns.IsPlayer(master) then
     fields.at = ns.Session.NextStamp("vote:" .. key)
     ns.Session.SetLastStamp("vote:" .. key, fields.at)
   else
-    local ok, why = ns.Session.Send("V", fields, { to = master, stamps = { at = "vote:" .. key } })
-    if not ok then return nil, why end
+    local ok, why = ns.Session.Send("V", fields, { to = master, stamps = { at = "vote:" .. key },
+      still = function() return mine[key] == entry end })
+    if not ok then
+      mine[key] = given
+      return nil, why
+    end
   end
-  ns.Session.Keep()
-  mine[key] = { person = person or false, council = since }
   if ns.IsPlayer(master) then count(fields, me()) end
   ns.Session.Changed()
   return true
@@ -656,7 +663,8 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     if open and open.rev == call and sinceOn(master, me()) == given.council then
       ns.Session.Send("V", { sid = sid, copy = copy, call = call, council = given.council,
         ["for"] = given.person or nil },
-        { to = master, stamps = { at = "vote:" .. key }, still = function() return not ns.Practice() end })
+        { to = master, stamps = { at = "vote:" .. key },
+          still = function() return mine[key] == given and not ns.Practice() end })
     end
   end
 end)
