@@ -109,12 +109,21 @@ Loot.ROLL_PILLS = { called = { "neutral", "Rolling" }, done = { "neutral", "Roll
   tie = { "warn", "Tie" }, hidden = { "warn", "Rolls hidden" } }
 Loot.ROLL_REFUSALS = { ["another roll"] = Loot.ROLL_BUSY, ["line too long"] = "The call is too long for a"
   .. " chat line.", ["no tie"] = "Nobody is tied now.", ["no roll-off"] = "That roll-off has ended." }
+-- Loot council (#233), in design B's words; the waiting and refusal lines aren't drawn there.
+Loot.COUNCIL = "Loot council"
+Loot.COUNCIL_PRACTICE = "Not in practice mode: nothing is sent to the council."
+Loot.COUNCIL_NO_SNAPSHOT = "Needs reserves loaded: the council is chosen with the raid."
+Loot.COUNCIL_CORPSE = "Take it first: only items in your bags go to the council."
+Loot.COUNCIL_WITH = "With the loot council: %d %s, %d of %d voted."
+Loot.COUNCIL_WAITING = "It goes to the loot council when the fight ends."
+Loot.COUNCIL_SENDING = "Sending it to the loot council…"
+Loot.COUNCIL_NOT_YET = "It isn't ready for the council yet. Try again in a moment."
 Loot.ELIGIBILITY = "The game only lets you trade this to someone who was there. If the trade is"
   .. " refused, award it again to someone else."
 
 local CONTENT = Kit.size.window.width - 2 - 2 * Kit.space.padSides
 local ROW, SIDES, TOP, LINE1, LINE_GAP, ICON, ICON_GAP, PILL_GAP = 54, 10, 7, 20, 3, 18, 6, 8
-local ACTIONS = 330 -- room on the right of a row for its actions
+local ACTIONS = 360 -- room on the right of a row for its actions
 local ACTION_GAP, NOTE_AT, NOTE_BELOW = 6, 48, 8 -- design B's gap between actions; a refusal's note
 local BAR, INSET_LEFT, INSET_SIDES, INSET_TOP, INSET_GAP = 3, 40, 12, 10, 8
 local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP, HINT_GAP = 12, 8, 14, 14, 6, 10
@@ -208,10 +217,27 @@ end
 
 -- The answer -------------------------------------------------------------------------------------
 
+-- A held copy's council table as the loot master sees it (CouncilTable.View), or nil when it isn't
+-- with the loot council (#233).
+local function councilOf(row)
+  if not row.drop or row.unresolved then return nil end
+  local sid, copy, requested = ns.Council.CopyOf(row.drop)
+  if not requested then return nil end
+  return ns.CouncilTable.View(sid, copy, { actions = true, requested = true })
+end
+Loot.Council = councilOf
+
 -- A copy's answer as parts: what the rules say, with the winners in their class colours.
 function Loot.AnswerParts(row)
   local roll = not row.unresolved and Loot.Roll(row)
   if roll then return roll.parts end
+  local council = councilOf(row)
+  if council and council.pending then
+    return { { ns.Window.InBossFight() and Loot.COUNCIL_WAITING or Loot.COUNCIL_SENDING } }
+  elseif council then
+    local n = #council.people
+    return { { Loot.COUNCIL_WITH:format(n, n == 1 and "wants it" or "want it", council.cast, council.size) } }
+  end
   if row.unresolved then
     return { { Loot.UNRESOLVED:format(row.unresolved == 2 and "two" or row.unresolved) } }
   end
@@ -484,6 +510,21 @@ function Loot.Actions(row, lootMaster)
   local list = {}
   local reason = not lootMaster and Loot.ONLY_LM or nil
   local roll = not row.unresolved and Loot.Roll(row)
+  local more = { key = "more", kind = "quiet", words = "", reason = reason, tip = Loot.MORE_TIP }
+  -- With the loot council: Award to the table's winner (none while the request waits to be sent), and
+  -- More (#233).
+  local council = not roll and councilOf(row)
+  if council then
+    if not council.pending then
+      local w = council.winner
+      list[1] = { key = "lcaward", kind = "primary",
+        words = w and ("Award to " .. (w.name:match("^(%S+)") or w.name)) or Loot.AWARD,
+        reason = reason or (not w and (council.tie and ns.CouncilTable.TIE or ns.CouncilTable.NOBODY))
+          or nil }
+    end
+    list[#list + 1] = more
+    return list
+  end
   if row.unresolved then
     if row.drop then list[1] = { key = "pick", kind = "primary", words = Loot.PICK, reason = reason } end
   elseif roll then
@@ -495,15 +536,19 @@ function Loot.Actions(row, lootMaster)
     list[1] = { key = "roll", act = "start", kind = "primary", reason = reason or Loot.StartReason(row),
       words = row.kind == "open" and Loot.START_OPEN or Loot.START_ROLL }
   end
-  -- While a roll-off shows in a row, Disenchant/bank isn't offered (More stays).
+  -- While a roll-off shows in a row, Loot council and Disenchant/bank aren't offered (More stays).
   if not roll then
+    list[#list + 1] = { key = "council", kind = "secondary", words = Loot.COUNCIL, reason = reason
+      or (ns.Practice() and Loot.COUNCIL_PRACTICE)
+      or (not ns.Roles.IsOfficerMode() and Loot.COUNCIL_NO_SNAPSHOT)
+      or (row.unresolved and Loot.PICK_FIRST) or (not row.drop and Loot.COUNCIL_CORPSE) or nil }
     local pick = ns.Popup.DBPick(row.raid)
     local db = { key = "db", kind = "secondary", words = Loot.DB,
       reason = reason or (row.unresolved and Loot.PICK_FIRST) or nil }
     if not db.reason and pick then db.tip, db.pick = Loot.DB_TIP:format(pick), pick end
     list[#list + 1] = db
   end
-  list[#list + 1] = { key = "more", kind = "quiet", words = "", reason = reason, tip = Loot.MORE_TIP }
+  list[#list + 1] = more
   return list
 end
 
@@ -611,6 +656,7 @@ end
 
 local function refusal(why)
   if why == "fight" then return Loot.FIGHT_REFUSAL end
+  if why == "not sent yet" then return Loot.COUNCIL_NOT_YET end
   return ns.Popup.RefusalText(why) or Loot.COULDNT
 end
 
@@ -646,6 +692,35 @@ end
 -- roll-off actions (#298: "start", "open", "call", "stop", "reroll" and "rollaward") are Rolls' and, for
 -- "rollaward", the award's: it records, sends and announces once, as Award does, to the highest roll
 -- (or the name picked), with the roll.
+-- Loot council (#233): "council" puts a held copy to the council (with none set yet, the one Council
+-- remembers, the loot master first); "lcaward" awards it to the table's winner as Loot council.
+local function councilAct(row, action, boss, expect, refuse)
+  if action == "council" then
+    local sid, copy = ns.Council.CopyOf(row.drop)
+    if not sid then return refuse("not sent yet") end
+    if #ns.Council.Members() == 0 then
+      local ok, why = ns.Council.Set(ns.Council.Remembered())
+      if not ok then return refuse(why) end
+    end
+    local ok, why = ns.Council.Request(sid, copy)
+    if not ok then return refuse(why == "not listed" and "not sent yet" or why) end
+    notes[row.key] = nil
+    ns.Window.Refresh()
+    return ok
+  end
+  local view = councilOf(row)
+  local w = view and view.winner
+  if not w then return refuse("not ready") end
+  local meant = table.concat({ tostring(row.raid), "lcaward", w.name }, ";")
+  if expect and expect ~= meant then return refuse("answer changed") end
+  if not boss and needsBoss(row) then return nil, "boss", meant end
+  local done, why = ns.Owed.Award(row.drop, { char = w.name, method = "LOOT_COUNCIL", boss = boss })
+  if not done then return refuse(why) end
+  notes[row.key] = nil
+  ns.Window.Refresh()
+  return done, why
+end
+
 local rollAct, rollState
 local ROLL_ACTS = { start = true, open = true, call = true, stop = true, reroll = true, rollaward = true }
 function Loot.Act(key, action, boss, expect, char)
@@ -664,6 +739,7 @@ function Loot.Act(key, action, boss, expect, char)
     if b.key == (action == "else" and "more" or action) and action ~= "pick" then button = b end
   end
   if not button or button.reason or (action == "else" and row.unresolved) then return refuse("not ready") end
+  if action == "council" or action == "lcaward" then return councilAct(row, action, boss, expect, refuse) end
   local entry
   if char and action ~= "award" then
     entry = chosen(row, action, char)
@@ -1333,6 +1409,11 @@ local function newRow(parent)
   row.roll.action = "roll"
   row.db = KitControls.Button(row, "secondary", Loot.DB, { small = true, onClick = onAction })
   row.db.action = "db"
+  row.council = KitControls.Button(row, "secondary", Loot.COUNCIL, { small = true, onClick = onAction })
+  row.council.action = "council"
+  row.lcaward = KitControls.Button(row, "primary", Loot.AWARD, { small = true, onClick = onAction })
+  row.lcaward.action = "lcaward"
+  row.lcPill = Kit.Pill(row, "council", Loot.COUNCIL)
   row.more = KitControls.Button(row, "quiet", "", { small = true, onClick = onAction })
   row.more.action = "more"
   row.more.caret = Kit.Image(row.more, "Icons\\Caret.tga", 8, 8, "fg-2")
@@ -1488,17 +1569,27 @@ local function rollWords(row, roll)
 end
 
 -- What a row's inset says: the roll-off, the group at its kill, or which copy is which.
-local function insetWords(row, model, roll)
+local function insetWords(row, model, roll, council)
   local inset = row.inset
   for _, button in ipairs(inset.copies) do button:Hide() end
   inset.picks = {}
   inset.rolling = roll ~= nil
+  inset.council = council
   local part = inset.rollPart
   if part and not roll then
     for _, piece in ipairs({ part.rule, part.hint, part.call, part.stop }) do piece:Hide() end
     for _, col in ipairs(part.cols) do col:Hide() end
     for _, line in ipairs(part.lines) do line:Hide() end
   end
+  -- The council's table (#233), made with its first council.
+  if council then
+    inset.table = inset.table or ns.CouncilTable.New(inset)
+    ns.CouncilTable.Fill(inset.table, council)
+    for _, piece in ipairs({ inset.title, inset.text, inset.note }) do piece:Hide() end
+    return
+  end
+  if inset.table then ns.CouncilTable.Hide(inset.table) end
+  inset.title:Show()
   if roll then
     rollWords(row, roll)
   elseif model.unresolved then
@@ -1549,13 +1640,15 @@ local function fillActions(row, model, lootMaster)
       KitControls.EnableButton(button)
     end
     button.tip, button.pick = a.tip, a.pick
-    if a.key == "roll" then
+    if a.key == "roll" or a.key == "lcaward" then
       button.act = a.act
       Kit.SetText(button.label, a.words)
     end
     row.actions[#row.actions + 1] = button
   end
-  for _, key in ipairs({ "pick", "award", "roll", "db", "more" }) do row[key]:SetShown(shown[key] == true) end
+  for _, key in ipairs({ "pick", "award", "roll", "lcaward", "council", "db", "more" }) do
+    row[key]:SetShown(shown[key] == true)
+  end
 end
 
 -- Fills a row from its model; its sizes are fitted in layRow.
@@ -1573,12 +1666,14 @@ local function fillRow(row, model, first, lootMaster)
   row.group:SetShown(model.group ~= nil)
   row.which:SetShown(model.unresolved ~= nil)
   for state, pill in pairs(row.rollPills) do pill:SetShown(roll ~= nil and roll.state == state) end
+  local council = not roll and councilOf(model) or nil
+  row.lcPill:SetShown(council ~= nil)
   fillActions(row, model, lootMaster)
   row.note:SetShown(notes[model.key] ~= nil)
   if notes[model.key] then Kit.SetText(row.note, notes[model.key]) end
-  row.inset:SetShown(roll ~= nil or (open[model.key] == true and (model.group ~= nil
+  row.inset:SetShown(roll ~= nil or council ~= nil or (open[model.key] == true and (model.group ~= nil
     or model.unresolved ~= nil)))
-  if row.inset:IsShown() then insetWords(row, model, roll) end
+  if row.inset:IsShown() then insetWords(row, model, roll, council) end
   row:Show()
 end
 
@@ -1678,6 +1773,14 @@ local function layExtras(row, room)
   if inset:IsShown() then
     local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
     local below = inset.text:IsShown() and inset.text or inset.note
+    if inset.council then
+      h = ns.CouncilTable.Lay(inset.table, inset:GetWidth(), INSET_SIDES)
+      if not h then return false end
+      inset:SetHeight(h)
+      inset:ClearAllPoints()
+      inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(top - 1))
+      return top - 1 + h + SIDES
+    end
     if inset.rolling then
       h = layRollPart(inset)
       if not h then return false end
@@ -1736,7 +1839,7 @@ local function layRow(row, y)
     if not w then return false end
     row.tag:SetWidth(w + 12)
   end
-  for _, pill in ipairs({ row.hr, row.sr, row.tag, row.group, row.which, row.rollPills.called,
+  for _, pill in ipairs({ row.hr, row.sr, row.tag, row.lcPill, row.group, row.which, row.rollPills.called,
     row.rollPills.done, row.rollPills.tie, row.rollPills.hidden }) do
     if pill:IsShown() then
       if pill:GetWidth() <= 0 then return false end

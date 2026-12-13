@@ -44,6 +44,7 @@ Modules\TakeAll.lua
 Modules\Owed.lua
 Modules\Trade.lua
 Modules\Invites.lua
+Modules\CouncilTable.lua
 Modules\Loot.lua
 Modules\Settings.lua
 Modules\Group.lua
