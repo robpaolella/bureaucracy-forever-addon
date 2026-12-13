@@ -518,18 +518,6 @@ local function confirm(question, hint, yes, no, onYes)
   dialog:Show()
 end
 
--- The notice when the selected raid has left the helper's list. Choose a raid now opens the raid
--- question with the raids still loaded (ask-gone, #53).
-local function goneNotice(gone)
-  local n = #ns.Raids.Awards(gone.raid)
-  local kept = n == 0 and "It had no awards."
-    or string.format("Its %s %s kept and still sent to the site.", plural(n, "award", "awards"),
-      agree(n, "is", "are"))
-  confirm(WHITE:format(goneName(gone)) .. " has left the helper's list: it was cancelled or has ended.",
-    kept .. " You'll be asked which raid it is when you next enter a raid instance.",
-    "Choose a raid now", "OK", function() ns.StartQuestion.AskGone() end)
-end
-
 local function buildDialog()
   dialog = CreateFrame("Frame", "BureaucracyForeverDialog", UIParent)
   UI.dialog = dialog
@@ -1243,7 +1231,4 @@ ns.On("ADDON_LOADED", function(name)
   if name ~= ns.name then return end
   build()
   hookTooltips()
-  -- The inbox, read just before, may have taken the selected raid off the list.
-  local gone, now = ns.Selection.Gone()
-  if now then goneNotice(gone) end
 end)

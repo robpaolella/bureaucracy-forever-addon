@@ -1,182 +1,153 @@
--- Notice: the shared notice window (design/9-loot-ui, the notice-* states). Notice.Raise(key, view)
--- draws one: an icon, a lead, a hint, a download link in a copyable box and buttons, each part
--- optional. A notice raised during a boss fight waits and shows when the fight ends, so it never
--- covers the loot pop-up. The update notice (#109) is raised when a loaded snapshot's `addon`
--- record names a newer version; the handover notice (#110) uses the same window. Its decisions are
--- functions that return data and draw nothing: Notice.View(key) (the view to draw for the notice
--- showing or held under that key, with a Close button when it has none; nil for any other key),
--- Notice.Drawable(view) (the same for a raised view) and Notice.State() ({ showing = key, held = key },
--- nil for none).
+-- Notice: the shared notice (design A's notice, design/212-addon-look; design B's notice-handover and
+-- notice-gone, design/213-loot). Notice.Raise(key, view) draws one with the toolkit's Kit.Notice in the
+-- middle of the screen. One shows at a time: a notice raised while another shows, during a boss fight
+-- or before the add-on has loaded waits its turn, and one with the same key as a shown or waiting one
+-- replaces it (in a boss fight the replacement waits, and replaces it when the fight ends). The update
+-- notice (#109) is raised when a loaded snapshot's `addon` record names a newer version, or the loot
+-- master's version is newer (#324); the handover notice (#110) when the game makes
+-- the player the loot master; the gone notice (#53) at login when the selected raid has left the
+-- helper's list. Its decisions are functions that return data and draw nothing: Notice.View(key) (the
+-- view to draw for the notice showing or waiting under that key, with an OK when it has no actions;
+-- nil for any other key), Notice.Drawable(view) (the same for a raised view) and Notice.State()
+-- ({ showing = key, held = key (the next waiting) }, nil for none). Nothing here calls the old window.
 local _, ns = ...
 
 local Notice = {}
 ns.Notice = Notice
 
-local WIDTH = 460
-local ALERT = "Interface\\DialogFrame\\DialogAlertIcon"
-local GREEN = "|cff40ff40%s|r"
-local WHITE = "|cffffffff%s|r"
+local Kit = ns.Kit
 
-local p, frame            -- UI's drawing parts, and the notice's frame
-local shown               -- the notice on screen: { key, view }
-local pending             -- a notice waiting for the fight to end
+local holder              -- the named frame the notices sit in, so Esc closes them
+local shown               -- the notice on screen: { key, view, frame }
+local waiting = {}        -- notices waiting their turn, oldest first: { key, view }
 local fighting = false
+local ready = false       -- the add-on has loaded
 local newest              -- the newest version already raised this session
 
-local function hide()
-  shown = nil
-  frame:Hide()
-end
+local function plain(text) return (tostring(text):gsub("|", "||")) end
 
--- The view to draw: as raised, with a Close button when it has no buttons.
+-- The view to draw: as raised, with OK when it has no actions.
 function Notice.Drawable(view)
   local drawn = {}
   for k, v in pairs(view) do drawn[k] = v end
-  drawn.buttons = view.buttons or { { label = "Close" } }
+  drawn.actions = view.actions or { { words = "OK" } }
   return drawn
 end
 
--- The view to draw for the notice showing or held under key.
+-- The view to draw for the notice showing or waiting under key.
 function Notice.View(key)
-  for _, notice in ipairs({ shown or false, pending or false }) do
-    if notice and notice.key == key then return Notice.Drawable(notice.view) end
+  if shown and shown.key == key then return Notice.Drawable(shown.view) end
+  for _, notice in ipairs(waiting) do
+    if notice.key == key then return Notice.Drawable(notice.view) end
   end
 end
 
--- Which notice is on screen and which is held (for a fight or the window), by key.
+-- Which notice is on screen and which waits next (for a fight, the add-on loading or another notice).
 function Notice.State()
-  return { showing = shown and shown.key or nil, held = pending and pending.key or nil }
+  return { showing = shown and shown.key or nil, held = waiting[1] and waiting[1].key or nil }
 end
 
-local function draw()
-  local view = Notice.Drawable(shown.view)
-  for _, b in ipairs(frame.buttons) do b:Hide() end
-  local y = 18
-  frame.icon:Hide()
-  local x = 20
-  if view.icon then
-    frame.icon:Show()
-    frame.icon:ClearAllPoints()
-    frame.icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
-    x = 66
-  end
-  frame.lead:SetWidth(WIDTH - x - 20)
-  frame.lead:SetText(view.lead)
-  frame.lead:ClearAllPoints()
-  frame.lead:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
-  y = y + math.max(frame.lead:GetStringHeight(), view.icon and 36 or 0) + 10
-  frame.hint:Hide()
-  if view.hint then
-    frame.hint:Show()
-    frame.hint:SetText(view.hint)
-    frame.hint:ClearAllPoints()
-    frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
-    y = y + frame.hint:GetStringHeight() + 10
-  end
-  frame.linkLabel:Hide()
-  frame.linkHint:Hide()
-  frame.close:SetShown(view.close == true)
-  if view.link and view.linkLabel then
-    frame.linkLabel:Show()
-    frame.linkLabel:SetText(view.linkLabel)
-    frame.linkLabel:ClearAllPoints()
-    frame.linkLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
-    y = y + frame.linkLabel:GetStringHeight() + 4
-  end
-  frame.link:Hide()
-  if view.link then
-    frame.link:Show()
-    frame.link.url = view.link
-    frame.link:SetText(view.link)
-    frame.link:ClearAllPoints()
-    frame.link:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
-    y = y + 30
-    if view.linkHint then
-      frame.linkHint:Show()
-      frame.linkHint:SetText(view.linkHint)
-      frame.linkHint:ClearAllPoints()
-      frame.linkHint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -(y - 6))
-      y = y + frame.linkHint:GetStringHeight() + 4
+local showNext
+
+local function getHolder()
+  if holder then return holder end
+  holder = CreateFrame("Frame", "BureaucracyForeverNotice", UIParent)
+  holder:SetAllPoints(UIParent)
+  holder:SetFrameStrata("DIALOG")
+  holder:Hide()
+  -- Esc hides the holder: the notice on screen closes as its close mark does.
+  holder:SetScript("OnHide", function()
+    if shown then shown.frame:Hide() end
+  end)
+  table.insert(UISpecialFrames, "BureaucracyForeverNotice")
+  return holder
+end
+
+local function draw(notice)
+  local view = Notice.Drawable(notice.view)
+  local parent = getHolder()
+  shown = notice
+  notice.frame = Kit.Notice(view, parent)
+  notice.frame:SetScript("OnHide", function(self)
+    if shown and shown.frame == self then
+      shown = nil
+      if holder:IsShown() then holder:Hide() end
+      showNext()
     end
-  end
-  local buttons = view.buttons
-  local width = 0
-  for i, b in ipairs(buttons) do
-    local button = frame.buttons[i]
-    button.label:SetText(b.label)
-    button:SetWidth(math.max(90, button.label:GetStringWidth() + 24))
-    button.onClick = b.onClick
-    width = width + button:GetWidth() + (i > 1 and 10 or 0)
-  end
-  local left = (WIDTH - width) / 2
-  for i in ipairs(buttons) do
-    local button = frame.buttons[i]
-    button:ClearAllPoints()
-    button:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -y)
-    button:Show()
-    left = left + button:GetWidth() + 10
-  end
-  frame:SetHeight(y + 24 + 20)
-  frame:Show()
-  if view.link then
-    frame.link:SetFocus()
-    frame.link:HighlightText()
+  end)
+  parent:Show()
+  Notice.frame = parent
+  Notice.notice = notice.frame
+  -- An address to copy has the keyboard, selected, so Ctrl+C copies it at once.
+  local copy = notice.frame.copy
+  if copy then
+    copy:SetFocus()
+    copy:HighlightText()
   end
 end
 
--- Shows a notice, or holds it until the boss fight ends or the window is built (the inbox loads
--- its raids before this file's ADDON_LOADED handler runs). A held one is replaced by a later one
--- with the same key. view: { icon, lead, hint, link, buttons = { { label, onClick } } }; with no
--- buttons there is a Close. Clicking any button closes the notice, then runs its onClick.
+-- Shows the next waiting notice, unless one shows, a boss fight is on or the add-on hasn't loaded.
+showNext = function()
+  if shown or fighting or not ready then return end
+  local notice = table.remove(waiting, 1)
+  if notice then draw(notice) end
+end
+
+-- Shows a notice, or keeps it waiting (see the header). view: Kit.Notice's view ({ title, text, small,
+-- note, copy, actions = { { words, primary, onClick } }, width }); with no actions there is an OK. Any
+-- action, or the close mark, closes the notice, then runs its onClick.
 function Notice.Raise(key, view)
-  if fighting or not frame then
-    pending = { key = key, view = view }
+  if shown and shown.key == key and not fighting and ready then
+    local old = shown
+    shown = nil
+    old.frame:SetScript("OnHide", nil)
+    old.frame:Hide()
+    draw({ key = key, view = view })
     return
   end
-  shown = { key = key, view = view }
-  draw()
+  for _, notice in ipairs(waiting) do
+    if notice.key == key then
+      notice.view = view
+      return
+    end
+  end
+  waiting[#waiting + 1] = { key = key, view = view }
+  showNext()
 end
 
--- For the tests: the notice on screen, or the one waiting for the fight to end.
+-- For the tests: the notice on screen, or the next one waiting.
 function Notice.Shown() return shown end
-function Notice.Pending() return pending end
+function Notice.Pending() return waiting[1] end
 
--- The update notice for a loaded snapshot's addon record: only for a newer version than this
--- add-on and than any already raised this session, so it shows once per version.
-function Notice.CheckUpdate(addon)
-  if type(addon) ~= "table" or not ns.Snapshot.IsNewer(addon.version, ns.version) then return end
-  if newest and not ns.Snapshot.IsNewer(addon.version, newest) then return end
-  newest = addon.version
-  local version = addon.version:gsub("|", "||")
-  Notice.Raise("update", {
-    icon = ALERT,
-    lead = "A newer " .. WHITE:format("Bureaucracy Forever") .. " is out: " .. GREEN:format(version)
-      .. " (you have " .. (tostring(ns.version):gsub("|", "||")) .. ").",
-    hint = "Copy the link (Ctrl+C), download it, replace the add-on folder, then /reload. "
-      .. "The desktop helper updates it for you.",
-    link = type(addon.url) == "string" and addon.url or nil,
-  })
-end
-
--- The member's update notice, design C's `update-notice` (#324): the loot master's version, heard
--- on the group channel, is newer than this add-on's. Once per version, like CheckUpdate, and the same
--- newest-raised memory, so the two never raise a version twice.
-function Notice.CheckMasterUpdate(master, version, url)
+-- The update notice for a version newer than this add-on and than any already raised this session,
+-- so it shows once per version. Design A's update-notice; text names whose version it is, and label,
+-- when given, shows over the address (design C's, for members).
+local function raiseUpdate(version, text, url, label)
   if not ns.Snapshot.IsNewer(version, ns.version) then return end
   if newest and not ns.Snapshot.IsNewer(version, newest) then return end
   newest = version
-  local function plain(text) return (tostring(text):gsub("|", "||")) end
-  Notice.Raise("update", {
-    lead = WHITE:format("A newer version is out"),
-    hint = "The loot master, " .. plain(master) .. ", has version " .. plain(version)
-      .. " of the add-on; you have " .. plain(ns.version)
-      .. ". Download it from the page below and install it after the raid.",
-    link = url,
-    linkLabel = "Download page",
-    linkHint = "Press Ctrl+C to copy the address.",
-    close = true,
-    buttons = { { label = "OK" } },
-  })
+  local copy = type(url) == "string" and { label = label, text = url,
+    hint = "Press Ctrl+C to copy the address." } or nil
+  Notice.Raise("update", { title = "A newer version is out",
+    text = text .. (copy and " Download it from the page below and install it after the raid."
+      or " Install it after the raid."),
+    copy = copy, actions = { { words = "OK", primary = true } } })
+end
+
+-- A loaded snapshot's addon record names a newer version (design A's words).
+function Notice.CheckUpdate(addon)
+  if type(addon) ~= "table" or type(addon.version) ~= "string" then return end
+  raiseUpdate(addon.version, "Version " .. plain(addon.version) .. " of the add-on is out; you have "
+    .. plain(ns.version) .. ".", addon.url)
+end
+
+-- The member's update notice, design C's `update-notice` (#324): the loot master's version, heard
+-- on the group channel, is newer than this add-on's. The same newest-raised memory as CheckUpdate,
+-- so the two never raise a version twice.
+function Notice.CheckMasterUpdate(master, version, url)
+  if type(version) ~= "string" then return end
+  raiseUpdate(version, "The loot master, " .. plain(master) .. ", has version " .. plain(version)
+    .. " of the add-on; you have " .. plain(ns.version) .. ".", url, "Download page")
 end
 
 -- The handover notice (#110): the loot master this add-on last saw, kept when master loot goes
@@ -184,107 +155,64 @@ end
 local lastMaster -- bare name
 
 local function currentMaster()
-  local name = ns.UI.parts.lootMaster()
+  local name = ns.Sync.LootMaster()
   return name and ns.Rules.Bare(name) or nil
 end
 
-local function plain(text) return (tostring(text):gsub("|", "||")) end
-
+-- design B's notice-handover: OK, and Open Loot, which opens the window at Loot.
 function Notice.Handover(previous)
-  local count = #ns.Raids.Awards(ns.Selection.Status().activeRaid)
-  Notice.Raise("handover", {
-    lead = p.WHITE:format("You're now the loot master."),
-    hint = plain(previous) .. "'s " .. count .. (count == 1 and " award is" or " awards are")
-      .. " loaded as history. Your add-on now hands out and records awards, and other "
-      .. "officers' add-ons follow you.",
-    buttons = {
-      { label = "Open awards", onClick = function()
-        ns.UI.window:Show()
-        ns.UI.Select("Awards")
-      end },
-      { label = "OK" },
-    },
+  local raidId = ns.Selection.Status().activeRaid
+  local raid = raidId and ns.Raids.Get(raidId)
+  local count = #ns.Raids.Awards(raidId)
+  local name = plain(previous)
+  local first = name:match("^(%S+)") or name
+  Notice.Raise("handover", { title = "You're now the loot master",
+    text = name .. "'s " .. count .. (count == 1 and " award" or " awards")
+      .. (raid and (" for " .. plain(raid.name)) or "") .. (count == 1 and " is" or " are")
+      .. " loaded as history. Your add-on now hands out and records awards, and other officers' "
+      .. "add-ons follow you. Items " .. first .. " still holds stay on their To trade list.",
+    actions = { { words = "OK" },
+      { words = "Open Loot", primary = true, onClick = function() ns.Window.Open("loot") end } },
   })
 end
 
-local function build()
-  p = ns.UI.parts
-  frame = CreateFrame("Frame", "BureaucracyForeverNotice", UIParent)
-  Notice.frame = frame
-  frame:SetSize(WIDTH, 160)
-  frame:SetFrameStrata("DIALOG")
-  frame:EnableMouse(true)
-  frame:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-  local background = frame:CreateTexture(nil, "BACKGROUND")
-  background:SetAllPoints()
-  background:SetColorTexture(0, 0, 0, 0.92)
-  -- The approved design's metallic frame, as a thin grey edge (textures only: no backdrop API).
-  for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 2 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 2 },
-    { "TOPLEFT", "BOTTOMLEFT", 2 }, { "TOPRIGHT", "BOTTOMRIGHT", 2 } }) do
-    local line = frame:CreateTexture(nil, "BORDER")
-    line:SetColorTexture(0.6, 0.6, 0.6, 1)
-    line:SetPoint(edge[1], frame, edge[1], 0, 0)
-    line:SetPoint(edge[2], frame, edge[2], 0, 0)
-    if edge[3] then line:SetWidth(edge[3]) else line:SetHeight(edge[4]) end
-  end
-  frame.icon = frame:CreateTexture(nil, "ARTWORK")
-  frame.icon:SetTexture(ALERT)
-  frame.icon:SetSize(36, 36)
-  frame.lead = p.newText(frame, "GameFontHighlight")
-  frame.lead:SetJustifyH("LEFT")
-  frame.hint = p.newText(frame, "GameFontHighlightSmall")
-  frame.hint:SetWidth(WIDTH - 40)
-  frame.hint:SetJustifyH("LEFT")
-  -- The download link, in a box so it can be copied; typing in it puts the link back.
-  frame.link = CreateFrame("EditBox", nil, frame)
-  frame.link:SetAutoFocus(false)
-  frame.link:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-  frame.link:SetSize(WIDTH - 40, 20)
-  frame.link:SetScript("OnTextChanged", function(self, typed)
-    if typed then
-      self:SetText(self.url)
-      self:HighlightText()
-    end
-  end)
-  frame.link:SetScript("OnEscapePressed", frame.link.ClearFocus)
-  -- The link's label and the line under it, and a close mark, for a view that asks (the update notice).
-  frame.linkLabel = p.newText(frame, "GameFontHighlightSmall")
-  frame.linkHint = p.newText(frame, "GameFontHighlightSmall")
-  frame.close = p.newButton(frame, "X", 22)
-  frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
-  frame.close:SetScript("OnClick", hide)
-  frame.buttons = {}
-  for i = 1, 2 do
-    local b = p.newButton(frame, "", 90)
-    b:SetScript("OnClick", function(self)
-      local onClick = self.onClick
-      hide()
-      if onClick then onClick() end
-    end)
-    frame.buttons[i] = b
-  end
-  -- Escape closes it, as Close does.
-  frame:SetScript("OnHide", function() shown = nil end)
-  frame:Hide()
-  table.insert(UISpecialFrames, "BureaucracyForeverNotice")
-  -- A notice raised before this window existed shows now, unless a fight holds it.
-  if pending and not fighting then
-    local waiting = pending
-    pending = nil
-    Notice.Raise(waiting.key, waiting.view)
-  end
+-- design B's notice-gone: the selected raid has left the helper's list; Choose a raid opens the raid
+-- question with the raids still loaded (StartQuestion.AskGone).
+function Notice.Gone(gone)
+  local n = #ns.Raids.Awards(gone.raid)
+  local kept = n == 0 and "It had no awards."
+    or n == 1 and "Its 1 award stays saved and is still sent to the site."
+    or "Its " .. n .. " awards stay saved and are still sent to the site."
+  Notice.Raise("gone", { title = ns.Sync.GoneName(gone) .. " has left the list",
+    text = "The raid this group was set to is no longer on the helper's list (it may have been "
+      .. "cancelled or moved on the site). " .. kept,
+    actions = { { words = "Later" },
+      { words = "Choose a raid", primary = true, onClick = function() ns.StartQuestion.AskGone() end } },
+  })
 end
 
 ns.On("ADDON_LOADED", function(name)
-  if name == ns.name then build() end
+  if name ~= ns.name then return end
+  ready = true
+  Notice.frame = getHolder()
+  -- The inbox, read just before, may have taken the selected raid off the list.
+  local gone, now = ns.Selection.Gone()
+  if now then Notice.Gone(gone) end
+  showNext()
 end)
 
 ns.On("ENCOUNTER_START", function() fighting = true end)
 ns.On("ENCOUNTER_END", function()
   fighting = false
-  local waiting = pending
-  pending = nil
-  if waiting then Notice.Raise(waiting.key, waiting.view) end
+  -- A replacement held through the fight replaces the notice it was raised for.
+  for i, notice in ipairs(waiting) do
+    if shown and notice.key == shown.key then
+      table.remove(waiting, i)
+      Notice.Raise(notice.key, notice.view)
+      break
+    end
+  end
+  showNext()
 end)
 
 -- A snapshot that loads (pasted, or from the inbox) is checked for a newer add-on.

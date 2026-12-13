@@ -335,7 +335,7 @@ describe("the toolkit's overlays (#274)", function()
       assert.equal("fg", nameOf(close.text.textColor))
     end)
 
-    it("is hidden by an action, after it runs, or by × with its onClose", function()
+    it("is hidden by an action, then the action runs, or by × with its onClose", function()
       notice.actions[2].scripts.OnClick(notice.actions[2])
       assert.same({ "switch" }, ran)
       assert.is_false(notice:IsShown())
@@ -343,6 +343,122 @@ describe("the toolkit's overlays (#274)", function()
       notice.close.scripts.OnClick(notice.close)
       assert.same({ "switch", "closed" }, ran)
       assert.is_false(notice:IsShown())
+    end)
+  end)
+
+  -- The shared notice's other slots (#231), for the hand-out question, the reminder (#247) and the
+  -- reload notices (#290): the wider size, a body, a small line, a red note, an address to copy, and
+  -- an action disabled with its reason or kept open.
+  describe("the notice's other slots (#231)", function()
+    it("is 640 wide when asked, with its text inside that width", function()
+      local notice = Kit.Notice({ title = "How was it won?", text = "You gave it.", width = Kit.NOTICE_WIDE })
+      assert.equal(640, Kit.NOTICE_WIDE)
+      assert.equal(640, notice:GetWidth())
+      assert.equal(600, notice.text:GetWidth())
+    end)
+
+    it("stacks the text, the body, the small line, the red note and the copy field, 12 apart", function()
+      local body
+      local notice = Kit.Notice({ title = "Reserves have locked", text = "Reload to load the final list.",
+        body = function(frame, width)
+          body = CreateFrame("Frame", nil, frame)
+          body:SetSize(width, 50)
+          return body
+        end,
+        small = "Your drops and awards are kept through a reload.",
+        note = "Not reloaded: you're in combat. Reload once it ends.",
+        copy = { label = "Download page", text = "https://example.invalid/a", hint = "Press Ctrl+C to copy the address." },
+        actions = { { words = "Later" }, { words = "Reload", primary = true } } })
+      assert.equal(body, notice.body)
+      assert.equal(380, body:GetWidth())
+      local order = { notice.text, notice.body, notice.small, notice.note, notice.copy }
+      for i = 2, #order do
+        assert.is_true(order[i].points[1].y < order[i - 1].points[1].y, "piece " .. i .. " is under the one before")
+        assert.equal(20, order[i].points[1].x)
+      end
+      assert.same({ "help", "fg-3" }, { notice.small.kitStep, nameOf(notice.small.textColor) })
+      assert.equal("stop", notice.note.tone)
+      assert.equal("Not reloaded: you're in combat. Reload once it ends.", notice.note.text:GetText())
+      assert.same({ "stop-wash", "stop-line" }, { (tint(notice.note.box.fill)), (tint(notice.note.box.line)) })
+      assert.equal("https://example.invalid/a", notice.copy:GetText())
+      assert.equal("DOWNLOAD PAGE", notice.copy.label:GetText())
+      assert.equal("Press Ctrl+C to copy the address.", notice.copy.note:GetText())
+      assert.is_true(notice:GetHeight() > 0)
+    end)
+
+    it("leaves out a slot not asked for", function()
+      local notice = Kit.Notice({ title = "T", text = "x" })
+      assert.is_nil(notice.body)
+      assert.is_nil(notice.small)
+      assert.is_nil(notice.note)
+      assert.is_nil(notice.copy)
+      assert.same({}, notice.actions)
+    end)
+
+    it("disables an action with its reason, shown in the tooltip, and enables it again", function()
+      local ran = 0
+      local notice = Kit.Notice({ title = "T", text = "x", actions = { { words = "Later" },
+        { words = "Record", primary = true, disabled = "Choose the boss", onClick = function() ran = ran + 1 end } } })
+      local record = notice.actions[2]
+      assert.is_false(record:IsEnabled())
+      assert.same({ "ink-700", "fg-3" }, { (tint(record.box)), nameOf(record.text.textColor) })
+      record.scripts.OnEnter(record)
+      assert.same({ "Record", "Choose the boss" }, { Kit.sharedTooltip.lines[1]:GetText(), Kit.sharedTooltip.lines[2]:GetText() })
+      record.scripts.OnLeave(record)
+      assert.is_false(Kit.sharedTooltip:IsShown())
+      Kit.NoticeActionState(record, nil)
+      assert.is_true(record:IsEnabled())
+      assert.same({ "sand", "ink-950" }, { (tint(record.box)), nameOf(record.text.textColor) })
+      local later = notice.actions[1]
+      Kit.NoticeActionState(later, "Not now")
+      assert.same({ "ink-700", "ink-700" }, { (tint(later.box.fill)), (tint(later.box.line)) })
+      Kit.NoticeActionState(later, nil)
+      assert.same({ "ink-800", "line-strong" }, { (tint(later.box.fill)), (tint(later.box.line)) })
+      assert.has_error(function() Kit.NoticeActionState(record, " ") end)
+    end)
+
+    it("keeps the notice open after an action that keeps it", function()
+      local ran = 0
+      local notice = Kit.Notice({ title = "T", text = "x",
+        actions = { { words = "Record", primary = true, keep = true, onClick = function() ran = ran + 1 end } } })
+      notice.actions[1].scripts.OnClick(notice.actions[1])
+      assert.equal(1, ran)
+      assert.is_true(notice:IsShown())
+    end)
+  end)
+
+  describe("the radio option rows (#231)", function()
+    it("are 40 high, line-strong on ink-850 with an empty radio, its words and a quiet line", function()
+      local clicked
+      local row = Kit.OptionRow(UIParent, 600, "Onyxia's Lair", "Fri 20:00 · 38 signed up", false,
+        function(self) clicked = self end)
+      assert.same({ 600, 40 }, { row:GetWidth(), row:GetHeight() })
+      assert.same({ "ink-850", "line-strong" }, { (tint(row.box.fill)), (tint(row.box.line)) })
+      assert.equal(4, row.box.line.radius)
+      assert.equal("line-strong", nameOf(row.ring.vertexColor))
+      assert.same({ 14, 14 }, { row.ring:GetWidth(), row.ring:GetHeight() })
+      assert.is_false(row.dot:IsShown())
+      assert.same({ "Archivo-Medium", 13 }, { font(row.text) })
+      assert.equal("fg", nameOf(row.text.textColor))
+      assert.equal("Onyxia's Lair", row.text:GetText())
+      assert.same({ "Archivo-Regular", 12 }, { font(row.sub) })
+      assert.equal("fg-3", nameOf(row.sub.textColor))
+      assert.same({ "RIGHT", -10 }, { row.sub.points[1].point, row.sub.points[1].x })
+      row.scripts.OnClick(row)
+      assert.equal(row, clicked)
+    end)
+
+    it("selected, have a teal line on the teal wash and the radio's teal dot", function()
+      local row = Kit.OptionRow(UIParent, 600, "Hyjal Summit", nil, true)
+      assert.is_nil(row.sub)
+      assert.same({ "teal-wash", "teal" }, { (tint(row.box.fill)), (tint(row.box.line)) })
+      assert.equal("teal", nameOf(row.ring.vertexColor))
+      assert.is_true(row.dot:IsShown())
+      assert.equal("teal", nameOf(row.dot.vertexColor))
+      assert.same({ 6, 6 }, { row.dot:GetWidth(), row.dot:GetHeight() })
+      Kit.OptionState(row, false)
+      assert.is_false(row.dot:IsShown())
+      assert.is_false(row.selected)
     end)
   end)
 

@@ -19,32 +19,40 @@
 -- Practice mode (#135): a Test drop's made-up menu hand-out is asked too ({ practice = true, kind, user,
 -- boss = the Test drop's }): "[Practice] " leads the question, it has no raid, is kept in memory only,
 -- is not stopped by "not a guild run", and goes when Practice mode goes off (DropPractice).
+-- It is drawn as design B's handout-question (design/213-loot): the wider notice (Kit.Notice, 640) with
+-- the five choices under HOW (the segmented control), the reserves' line, BOSS (a picker and its menu)
+-- and ROLL (a field, live only for an open roll), the chat line's note, Later and Record and announce.
 -- What the question shows is data, for any screen to draw: OutsideHandout.Question() returns nil when none
--- is on screen (none asked, or held through a boss fight), else { lead (the text, "[Practice] " first for a
--- practice one), choices ({ method, label (with the grey reserve note when the winner holds it), marked }
--- in order), rollBox (the roll box shows, beside Open roll), roll (its text), askBoss (the boss is asked),
--- boss ({ id, name, label (the name, or "Choose") } when asked, else nil), menu (the boss list,
--- { title, menu = { { id, name, selected, killed, text (the row's text) } } }, when asked),
--- hint (naming party or raid chat), record ({ label, enabled, reason when not enabled: no roll for an
--- open roll, or no boss }), later ({ label, enabled }) }.
+-- is on screen (none asked, or held through a boss fight), else { title, lead (the text, "[Practice] "
+-- first for a practice one), choices ({ method, label, marked } in order), reserve (the line under them:
+-- the winner's reserve of the item, or none), roll (its text), rollLive (true for an open roll),
+-- rollHint (under the roll box when it isn't live), askBoss (the boss must be picked), boss ({ id,
+-- name, label (the name, or "Choose") }, nil with no raid and no boss), menu (the boss list, { title,
+-- menu = { { id, name, selected, killed, words, sub } } }, with a raid), hint (naming party or raid
+-- chat), record ({ label, enabled, reason when not enabled: no roll for an open roll, or no boss }),
+-- later ({ label, enabled }) }. Nothing here calls the old window: the Awards list redraws through
+-- Window.Refresh.
 local _, ns = ...
 
 local OutsideHandout = {}
 ns.OutsideHandout = OutsideHandout
 
-local WIDTH = 460
-local GREY = "|cff808080%s|r"
+local Kit = ns.Kit
 local HINT = "Recording it posts the award line in %s."
 local CHOICES = {
-  { method = "HR", label = "Hard reserve", held = "(they hard-reserved it)" },
-  { method = "SR", label = "Soft reserve", held = "(they soft-reserved it)" },
-  { method = "OPEN_ROLL", label = "Open roll, roll:" },
-  { method = "DISENCHANT_BANK", label = "Disenchant/bank" },
+  { method = "HR", label = "Hard reserve" },
+  { method = "SR", label = "Soft reserve" },
+  { method = "OPEN_ROLL", label = "Open roll" },
   { method = "LOOT_COUNCIL", label = "Loot council" },
+  { method = "DISENCHANT_BANK", label = "Disenchant/bank" },
 }
+local RESERVED = { HR = "Hard reserve: %s reserved it.", SR = "Soft reserve: %s reserved it." }
+local NO_RESERVE = "No reserve: %s didn't reserve it."
+local ROLL_HINT = "For an open roll"
+local TEST_DROP = "Test drop"
 
 local bare = ns.Rules.Bare
-local p, frame   -- UI's drawing parts, and the question's frame
+local layer, notice -- the named frame the question sits in (so Esc closes it), and its notice
 -- The question on screen: { handout, held (the winner's reserve kind), user, method, roll, boss, askBoss }.
 local shown
 local queue = {} -- hand-outs waiting to be asked, oldest first
@@ -123,28 +131,8 @@ local function notReady()
   if shown.askBoss and shown.boss == nil then return "Choose the boss" end
 end
 
-local function setButton(b, label, enabled)
-  b.label:SetText(label)
-  b:SetWidth(math.max(90, b.label:GetStringWidth() + 24))
-  if enabled then
-    b:Enable()
-    b.background:SetColorTexture(0.35, 0.08, 0.08, 1)
-    b.label:SetTextColor(1, 0.82, 0)
-  else
-    b:Disable()
-    b.background:SetColorTexture(0.15, 0.15, 0.15, 1)
-    b.label:SetTextColor(0.5, 0.5, 0.5)
-  end
-end
-
-local function place(piece, y, x)
-  piece:ClearAllPoints()
-  if x then piece:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
-  else piece:SetPoint("TOP", frame, "TOP", 0, -y) end
-  piece:Show()
-end
-
 local function bossName(id)
+  if id == ns.Popup.TEST_BOSS then return TEST_DROP end
   for _, row in ipairs((ns.Raids.Get(shown.handout.raid) or { bosses = {} }).bosses) do
     if row.id == id then return row.name end
   end
@@ -156,106 +144,176 @@ function OutsideHandout.Question()
   local h = shown.handout
   local choices = {}
   for i, c in ipairs(CHOICES) do
-    local note = shown.held == c.method and c.held and (" " .. GREY:format(c.held)) or ""
-    choices[i] = { method = c.method, label = c.label .. note, marked = shown.method == c.method }
+    choices[i] = { method = c.method, label = c.label, marked = shown.method == c.method }
   end
   local reason = notReady()
+  local winner = plain(h.winner)
+  local live = shown.method == "OPEN_ROLL"
   local question = {
+    title = "How was it won?",
     lead = (h.practice and "[Practice] " or "") .. "You gave " .. h.link .. " to "
-      .. p.WHITE:format(plain(h.winner)) .. " from the game's loot menu. How was it won?",
-    choices = choices, rollBox = true, roll = shown.roll, askBoss = shown.askBoss,
+      .. ns.Window.ClassColour(h.winner) .. winner .. "|r from the game's loot menu.",
+    choices = choices, reserve = (RESERVED[shown.held] or NO_RESERVE):format(winner),
+    roll = shown.roll, rollLive = live, rollHint = not live and ROLL_HINT or nil, askBoss = shown.askBoss,
     hint = HINT:format(ns.Popup.ChatName()),
     record = { label = "Record and announce", enabled = reason == nil, reason = reason },
     later = { label = "Later", enabled = true },
   }
-  if shown.askBoss then
+  if h.raid or shown.boss then
     local name = bossName(shown.boss)
     question.boss = { id = shown.boss, name = name, label = name or "Choose" }
-    local list = ns.Popup.BossMenu(shown.boss, h.raid)
+  end
+  local list = h.raid and ns.Popup.BossMenu(shown.boss, h.raid)
+  if list then
     for _, item in ipairs(list.menu) do
-      item.text = (item.selected and "> " or "   ") .. item.name
-        .. (item.killed and ("  · killed " .. item.killed) or "")
+      item.words = item.name
+      item.sub = item.killed and ("killed " .. item.killed) or nil
     end
     question.menu = list
   end
   return question
 end
 
--- The boss list under the boss button: the pop-up's, with the picked boss marked.
-local function drawMenu(list)
-  local menu = frame.menu
-  menu.title:SetText(list.title)
-  local y = 26
-  for i, item in ipairs(list.menu) do
-    local entry = menu.entries[i]
-    if not entry then
-      entry = p.newButton(menu, "", 208, 18)
-      entry.label:ClearAllPoints()
-      entry.label:SetPoint("LEFT", entry, "LEFT", 4, 0)
-      entry:SetScript("OnClick", function(self) OutsideHandout.PickBoss(self.bossId) end)
-      menu.entries[i] = entry
-    end
-    entry.bossId = item.id
-    entry.label:SetText(item.text)
-    entry.background:SetColorTexture(0.08, 0.08, 0.08, 1)
-    entry:ClearAllPoints()
-    entry:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
-    entry:Show()
-    y = y + 20
+-- The labels of the choices, and each one's method by its label.
+local LABELS, METHOD = {}, {}
+for i, c in ipairs(CHOICES) do LABELS[i], METHOD[c.label] = c.label, c.method end
+
+local BOSS_WIDTH, ROLL_WIDTH, COLUMN_GAP, LABEL_ROOM, MENU_MOST = 180, 80, 16, 16, 300
+
+-- The boss's menu, made again when the boss picked changes.
+local function bossMenu(q)
+  local boss = notice.boss
+  if boss.menu then
+    boss.menu:Hide()
+    boss.menu = nil
   end
-  for i = #list.menu + 1, #menu.entries do menu.entries[i]:Hide() end
-  menu:SetHeight(y + 6)
+  if not q.menu then return end
+  boss.menu = Kit.Menu(notice.body, q.menu.menu, function(item) OutsideHandout.PickBoss(item.id) end,
+    220, MENU_MOST)
+  boss.menuFor = q.boss and q.boss.id
 end
 
--- Draws the question in shown: the lead, the four choices (the roll box on Open roll), the boss when
--- it is asked, the hint and the two buttons, top to bottom.
+local open
+
+-- Draws the question in shown on its notice: the choice marked, the reserves' line, the boss, the roll
+-- box live or not, the chat line's note and Record's state.
 local function draw()
   local q = OutsideHandout.Question()
-  local y = 18
-  frame.lead:SetText(q.lead)
-  place(frame.lead, y)
-  y = y + frame.lead:GetStringHeight() + 12
-  for i, c in ipairs(q.choices) do
-    local r = frame.rows[i]
-    r.radio:SetText(p.RADIO[c.marked])
-    r.label:SetText(c.label)
-    place(r, y, 40)
-    if q.rollBox and c.method == "OPEN_ROLL" then
-      frame.roll:ClearAllPoints()
-      frame.roll:SetPoint("LEFT", r, "LEFT", 28 + r.label:GetStringWidth() + 8, 0)
-      frame.roll:Show()
-    end
-    y = y + 24
+  for _, c in ipairs(q.choices) do
+    if c.marked then ns.KitControls.SelectSegment(notice.choices, c.label) end
   end
-  frame.bossLabel:Hide()
-  frame.boss:Hide()
-  frame.menu:Hide()
+  Kit.SetText(notice.reserve, q.reserve)
+  local boss = notice.boss
+  boss:SetShown(q.boss ~= nil)
+  notice.bossLabel:SetShown(q.boss ~= nil)
   if q.boss then
-    y = y + 6
-    place(frame.bossLabel, y + 4, 40)
-    place(frame.boss, y, 84)
-    frame.boss.label:SetText(q.boss.label .. " " .. ns.ARROW_DOWN)
-    drawMenu(q.menu)
-    y = y + 30
+    Kit.SetText(boss.text, q.boss.label)
+    if not boss.menu or boss.menuFor ~= q.boss.id then bossMenu(q) end
   end
-  y = y + 6
-  frame.hint:SetText(q.hint)
-  place(frame.hint, y)
-  y = y + frame.hint:GetStringHeight() + 12
-  setButton(frame.record, q.record.label, q.record.enabled)
-  setButton(frame.later, q.later.label, q.later.enabled)
-  local left = (WIDTH - frame.record:GetWidth() - frame.later:GetWidth() - 10) / 2
-  place(frame.record, y, left)
-  place(frame.later, y, left + frame.record:GetWidth() + 10)
-  frame:SetHeight(y + 24 + 20)
-  frame:Show()
+  local roll = notice.roll
+  roll.live = q.rollLive
+  roll:EnableMouse(q.rollLive)
+  roll:SetAlpha(q.rollLive and 1 or ns.KitControls.DISABLED_ALPHA)
+  if not q.rollLive then roll:ClearFocus() end
+  roll.hint = q.rollHint
+  roll:kitPaint()
+  Kit.SetText(notice.small, q.hint)
+  Kit.NoticeActionState(notice.record, not q.record.enabled and q.record.reason or nil)
+end
+
+-- HOW, the reserves' line, BOSS and ROLL: the notice's body, width wide.
+local function body(frame, width)
+  local content = CreateFrame("Frame", nil, frame)
+  frame.body = content
+  local function label(words, x, y)
+    local text = Kit.Text(content, "fieldLabel")
+    text:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+    Kit.SetText(text, words)
+    return text
+  end
+  frame.howLabel = label("How", 0, 0)
+  frame.choices = ns.KitControls.Segmented(content, LABELS, nil, function(value)
+    OutsideHandout.Choose(METHOD[value])
+    if METHOD[value] == "OPEN_ROLL" then frame.roll:SetFocus() end
+  end)
+  frame.choices:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -LABEL_ROOM)
+  local y = LABEL_ROOM + Kit.size.segment.height + 4
+  frame.reserve = Kit.Text(content, "help")
+  frame.reserve:SetWidth(width)
+  frame.reserve:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+  y = y + 16 + 12
+  frame.bossLabel = label("Boss", 0, y)
+  frame.boss = Kit.Picker(content, BOSS_WIDTH, "")
+  frame.boss:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(y + LABEL_ROOM))
+  frame.rollLabel = label("Roll", BOSS_WIDTH + COLUMN_GAP, y)
+  frame.roll = ns.KitControls.Field(content, ROLL_WIDTH, { placeholder = "1 to 100" })
+  frame.roll:SetPoint("TOPLEFT", content, "TOPLEFT", BOSS_WIDTH + COLUMN_GAP, -(y + LABEL_ROOM))
+  frame.roll:SetMaxLetters(3)
+  local typed = frame.roll:GetScript("OnTextChanged")
+  frame.roll:SetScript("OnTextChanged", function(self, byUser)
+    typed(self, byUser)
+    if not (byUser and shown and frame == notice) then return end
+    shown.roll = self:GetText()
+    draw()
+  end)
+  content:SetSize(width, y + LABEL_ROOM + Kit.size.field.height + 4 + 16)
+  return content
+end
+
+local function getHolder()
+  if layer then return layer end
+  layer = CreateFrame("Frame", "BureaucracyForeverOutsideHandout", UIParent)
+  layer:SetAllPoints(UIParent)
+  layer:SetFrameStrata("DIALOG")
+  OutsideHandout.frame = layer
+  layer:Hide()
+  -- Esc closes it, as Later does.
+  layer:SetScript("OnHide", function()
+    if notice then notice:Hide() end
+    if shown and not closing then OutsideHandout.Later() end
+  end)
+  table.insert(UISpecialFrames, "BureaucracyForeverOutsideHandout")
+  return layer
+end
+
+-- Makes the notice for the question in shown, and draws it.
+open = function()
+  local parent = getHolder()
+  local function later() if shown and not closing then OutsideHandout.Later() end end
+  notice = Kit.Notice({ title = "How was it won?", text = OutsideHandout.Question().lead,
+    width = Kit.NOTICE_WIDE, body = body, small = HINT:format(ns.Popup.ChatName()), onClose = later,
+    actions = {
+      { words = "Later", keep = true, onClick = later },
+      { words = "Record and announce", primary = true, keep = true,
+        onClick = function() OutsideHandout.Record() end },
+    } }, parent)
+  notice.later, notice.record = notice.actions[1], notice.actions[2]
+  notice.lead, notice.hint = notice.text, notice.small
+  OutsideHandout.notice = notice
+  -- The question's frame carries the open notice's parts.
+  for _, key in ipairs({ "lead", "hint", "later", "record", "choices", "reserve", "boss", "roll" }) do
+    parent[key] = notice[key]
+  end
+  notice.roll:SetText(shown.roll)
+  parent:Show()
+  draw()
 end
 
 local function hide()
   shown = nil
   closing = true
-  frame:Hide()
+  if notice then
+    if notice.boss.menu then notice.boss.menu:Hide() end
+    notice:Hide()
+  end
+  if layer then layer:Hide() end
   closing = false
+end
+
+-- The boss the officer picked, kept on the hand-out when it differs from the loot window's.
+local function keepPicked()
+  local h = shown.handout
+  h.picked = shown.boss ~= h.boss and shown.boss or nil
 end
 
 local showNext
@@ -275,12 +333,11 @@ showNext = function()
   if not h then return end
   local held, user = reserveOf(h)
   shown = { handout = h, held = held, user = user, method = held or "OPEN_ROLL", roll = "",
-    boss = h.boss or h.picked, askBoss = h.boss == nil and h.raid ~= nil }
+    boss = h.picked or h.boss, askBoss = h.boss == nil and h.raid ~= nil }
   -- A roll-off read for this item: the winner's roll is filled in (#179).
   local read = ns.Rolls.RollOf(h.item, h.winner)
   if read then shown.roll = tostring(read) end
-  frame.roll:SetText(shown.roll)
-  draw()
+  open()
 end
 
 -- Opens the question for a hand-out ({ winner, link, item, quantity, at, raid (the raid awards went to
@@ -298,7 +355,7 @@ function OutsideHandout.Ask(handout)
   end
   queue[#queue + 1] = handout
   showNext()
-  ns.UI.RefreshAwards()
+  ns.Window.Refresh()
 end
 
 -- The hand-outs not being asked, oldest first: { winner, link, item, quantity, at, raid, boss, picked },
@@ -346,7 +403,6 @@ function OutsideHandout.PickBoss(bossId)
   if not (shown and bossName(bossId)) then return end
   shown.boss = bossId
   draw()
-  frame.menu:Hide()
 end
 
 -- Later: closes the question, puts the hand-out back in the unanswered list (a no-raid one in memory
@@ -354,11 +410,11 @@ end
 function OutsideHandout.Later()
   if not shown then return end
   local h = shown.handout
-  h.picked = shown.askBoss and shown.boss or nil
+  keepPicked()
   hide()
   if not h.raid and not quiet(h) then memory[#memory + 1] = h end
   showNext()
-  ns.UI.RefreshAwards()
+  ns.Window.Refresh()
 end
 
 -- Record and announce (a click: it posts a chat line): records the award with the answer in the
@@ -395,7 +451,7 @@ function OutsideHandout.Record()
     boss = boss, method = method, roll = roll, winner = winner, practice = op.practice }
   ns.Popup.Post("award", data, why, "Award line for " .. h.link, "The award of " .. h.link .. " to "
     .. plain(h.winner) .. " is recorded, but its {chat} line couldn't be posted.")
-  ns.UI.RefreshAwards()
+  ns.Window.Refresh()
   showNext()
   return op, why
 end
@@ -413,109 +469,11 @@ function OutsideHandout.DropPractice()
   queue, memory = keep(queue), keep(memory)
   if shown and shown.handout.practice then hide() end
   showNext()
-  ns.UI.RefreshAwards()
-end
-
-local function build()
-  p = ns.UI.parts
-  frame = CreateFrame("Frame", "BureaucracyForeverOutsideHandout", UIParent)
-  OutsideHandout.frame = frame
-  frame:SetSize(WIDTH, 260)
-  frame:SetFrameStrata("DIALOG")
-  frame:EnableMouse(true)
-  frame:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-  local background = frame:CreateTexture(nil, "BACKGROUND")
-  background:SetAllPoints()
-  background:SetColorTexture(0, 0, 0, 0.92)
-  -- The notice window's thin grey edge (textures only: no backdrop API).
-  for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 2 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 2 },
-    { "TOPLEFT", "BOTTOMLEFT", 2 }, { "TOPRIGHT", "BOTTOMRIGHT", 2 } }) do
-    local line = frame:CreateTexture(nil, "BORDER")
-    line:SetColorTexture(0.6, 0.6, 0.6, 1)
-    line:SetPoint(edge[1], frame, edge[1], 0, 0)
-    line:SetPoint(edge[2], frame, edge[2], 0, 0)
-    if edge[3] then line:SetWidth(edge[3]) else line:SetHeight(edge[4]) end
-  end
-  frame.lead = p.newText(frame, "GameFontHighlight")
-  frame.lead:SetWidth(WIDTH - 40)
-  frame.hint = p.newText(frame, "GameFontHighlightSmall")
-  frame.hint:SetWidth(WIDTH - 40)
-  frame.rows = {}
-  for i, c in ipairs(CHOICES) do
-    local r = CreateFrame("Button", nil, frame)
-    r:SetSize(WIDTH - 80, 20)
-    r.radio = p.newText(r, "GameFontHighlightSmall")
-    r.radio:SetPoint("LEFT", r, "LEFT", 0, 0)
-    r.label = p.newText(r, "GameFontHighlightSmall")
-    r.label:SetPoint("LEFT", r, "LEFT", 22, 0)
-    r.label:SetJustifyH("LEFT")
-    r:SetScript("OnClick", function()
-      OutsideHandout.Choose(c.method)
-      if c.method == "OPEN_ROLL" then frame.roll:SetFocus() end
-    end)
-    frame.rows[i] = r
-  end
-  -- The open roll's roll: typing in it chooses Open roll.
-  frame.roll = CreateFrame("EditBox", nil, frame)
-  frame.roll:SetSize(50, 20)
-  frame.roll:SetAutoFocus(false)
-  frame.roll:SetMaxLetters(3)
-  frame.roll:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-  frame.roll:SetTextInsets(4, 4, 0, 0)
-  frame.roll:SetScript("OnEscapePressed", frame.roll.ClearFocus)
-  frame.roll:SetScript("OnTextChanged", function(self, typed)
-    if not (typed and shown) then return end
-    shown.roll, shown.method = self:GetText(), "OPEN_ROLL"
-    draw()
-  end)
-  frame.roll:SetTextColor(1, 1, 1)
-  -- Above the choice rows (which would take its clicks), on a lighter ground with a thin grey edge, so
-  -- it is seen and clicked on the dark window (#179).
-  frame.roll:SetFrameLevel(frame.rows[1]:GetFrameLevel() + 2)
-  local box = frame.roll:CreateTexture(nil, "BACKGROUND")
-  box:SetAllPoints()
-  box:SetColorTexture(0.25, 0.25, 0.25, 1)
-  for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
-    { "TOPLEFT", "BOTTOMLEFT", 1 }, { "TOPRIGHT", "BOTTOMRIGHT", 1 } }) do
-    local line = frame.roll:CreateTexture(nil, "BORDER")
-    line:SetColorTexture(0.7, 0.7, 0.7, 1)
-    line:SetPoint(edge[1], frame.roll, edge[1], 0, 0)
-    line:SetPoint(edge[2], frame.roll, edge[2], 0, 0)
-    if edge[3] then line:SetWidth(edge[3]) else line:SetHeight(edge[4]) end
-  end
-  -- The boss, asked when the hand-out's boss isn't known: the pop-up's boss button and list.
-  frame.bossLabel = p.newText(frame, "GameFontNormal")
-  frame.bossLabel:SetText("Boss:")
-  frame.boss = p.newButton(frame, "", 160, 22)
-  frame.boss.background:SetColorTexture(0.08, 0.08, 0.08, 1)
-  frame.menu = CreateFrame("Frame", nil, frame)
-  frame.menu:SetFrameStrata("TOOLTIP")
-  frame.menu:SetSize(220, 100)
-  frame.menu:SetPoint("TOPLEFT", frame.boss, "BOTTOMLEFT", 0, -2)
-  local menuBackground = frame.menu:CreateTexture(nil, "BACKGROUND")
-  menuBackground:SetAllPoints()
-  menuBackground:SetColorTexture(0.08, 0.08, 0.08, 1)
-  frame.menu.title = p.newText(frame.menu, "GameFontNormal")
-  frame.menu.title:SetPoint("TOPLEFT", frame.menu, "TOPLEFT", 8, -6)
-  frame.menu.entries = {}
-  frame.menu:Hide()
-  frame.boss:SetScript("OnClick", function()
-    if frame.menu:IsShown() then frame.menu:Hide() else frame.menu:Show() end
-  end)
-  frame.record = p.newButton(frame, "", 160)
-  frame.record:SetScript("OnClick", function() OutsideHandout.Record() end)
-  frame.later = p.newButton(frame, "", 90)
-  frame.later:SetScript("OnClick", function() OutsideHandout.Later() end)
-  -- Escape closes it, as Later does.
-  frame:SetScript("OnHide", function()
-    if shown and not closing then OutsideHandout.Later() end
-  end)
-  frame:Hide()
-  table.insert(UISpecialFrames, "BureaucracyForeverOutsideHandout")
+  ns.Window.Refresh()
 end
 
 ns.On("ADDON_LOADED", function(name)
-  if name == ns.name then build() end
+  if name == ns.name then getHolder() end
 end)
 
 -- A hand-out from the game's menu: asked about, under the boss of the loot window it came from.
@@ -561,7 +519,7 @@ ns.On("ENCOUNTER_START", function()
   fighting = true
   if shown then
     local h = shown.handout
-    h.picked = shown.askBoss and shown.boss or nil
+    keepPicked()
     table.insert(queue, 1, h)
     hide()
   end

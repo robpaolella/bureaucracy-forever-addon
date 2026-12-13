@@ -793,7 +793,7 @@ describe("the raid question", function()
     end)
   end)
 
-  describe("from Choose a raid now (ask-gone)", function()
+  describe("from Choose a raid on the gone notice (ask-gone)", function()
     it("lists only the raids still loaded, nothing picked", function()
       ns = wow.start({ inbox = { formatVersion = 1, written = NOW - 1000, raids = {
         { snapshot = MC_RAID }, { snapshot = ONY_RAID } } } })
@@ -802,9 +802,10 @@ describe("the raid question", function()
       ns = wow.start({ saved = { BureaucracyForeverDB = db },
         inbox = { formatVersion = 1, written = NOW, raids = { { snapshot = ONY_RAID } } } })
       wow.state.player = "Konvett"
-      assert.are.equal("Choose a raid now", ns.UI.dialog.yes.label:GetText())
-      wow.click(function() ns.UI.dialog.yes.scripts.OnClick() end)
-      assert.is_false(ns.UI.dialog:IsShown())
+      local choose = ns.Notice.notice.actions[2]
+      assert.are.equal("Choose a raid", choose.text:GetText())
+      wow.click(function() choose.scripts.OnClick(choose) end)
+      assert.is_nil(ns.Notice.Shown())
       assert.are.same({
         title = "Is this a guild run?",
         lead = white("Molten Core · " .. day(MC_RAID)) .. " has left the helper's list. If this is still a "

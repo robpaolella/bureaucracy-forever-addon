@@ -1,5 +1,5 @@
+-- luacheck: max line length 130
 local wow = require("spec.support.wow")
-local ARROW = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 
 local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
 
@@ -27,7 +27,8 @@ local function tree(fields)
   return t
 end
 
-local LEAD = "You gave %s to |cffffffff%s|r from the game's loot menu. How was it won?"
+-- The lead, the winner in the colour Window gives them (the stand-in's roster gives no class: fg).
+local LEAD = "You gave %s to |cffE8EDF7%s|r from the game's loot menu."
 
 describe("the outside hand-out question", function()
   local ns, O
@@ -65,30 +66,31 @@ describe("the outside hand-out question", function()
 
   local function frame() return O.frame end
 
-  -- What the question shows: lead, the choices ({ on, label }), the roll, the boss, hint, buttons.
+  -- What the question shows: lead, the choices ({ on, label }), the reserve line, the roll, the boss,
+  -- hint, buttons.
   local function view()
     local f = frame()
     if not f:IsShown() then return nil end
     local choices = {}
-    for i, r in ipairs(f.rows) do
-      choices[i] = { r.radio:GetText() == ns.UI.parts.RADIO[true], r.label:GetText() }
+    for i, segment in ipairs(f.choices.segments) do
+      choices[i] = { segment.state == "selected", segment.label:GetText() }
     end
     local boss
     if f.boss:IsShown() then
       local entries = {}
-      for _, e in ipairs(f.menu.entries) do
-        if e:IsShown() then entries[#entries + 1] = e.label:GetText() end
+      for _, row in ipairs(f.boss.menu and f.boss.menu.rows or {}) do
+        entries[#entries + 1] = (row.item.selected and "> " or "   ") .. row.text:GetText()
       end
-      boss = { button = f.boss.label:GetText(), title = f.menu.title:GetText(), entries = entries }
+      boss = { button = f.boss.text:GetText(), entries = entries }
     end
-    return { lead = f.lead:GetText(), choices = choices, roll = f.roll:GetText(), boss = boss,
-      hint = f.hint:GetText(),
-      buttons = { { f.record.label:GetText(), f.record:IsEnabled() },
-        { f.later.label:GetText(), f.later:IsEnabled() } } }
+    return { lead = f.lead:GetText(), choices = choices, reserve = f.reserve:GetText(), roll = f.roll:GetText(),
+      boss = boss, hint = f.hint:GetText(),
+      buttons = { { f.record.text:GetText(), f.record:IsEnabled() },
+        { f.later.text:GetText(), f.later:IsEnabled() } } }
   end
 
   local function click(b) wow.click(function() b.scripts.OnClick(b) end) end
-  local function choose(i) click(frame().rows[i]) end
+  local function choose(i) click(frame().choices.segments[i]) end
   local function typeRoll(text)
     frame().roll:SetText(text)
     frame().roll.scripts.OnTextChanged(frame().roll, true)
@@ -127,8 +129,10 @@ describe("the outside hand-out question", function()
     giveFromMenu(1, "Ashla Brightwater")
     assert.are.same({
       lead = LEAD:format(link(1), "Ashla Brightwater"),
-      choices = { { true, "Hard reserve |cff808080(they hard-reserved it)|r" }, { false, "Soft reserve" },
-        { false, "Open roll, roll:" }, { false, "Disenchant/bank" }, { false, "Loot council" } },
+      choices = { { true, "Hard reserve" }, { false, "Soft reserve" }, { false, "Open roll" },
+        { false, "Loot council" }, { false, "Disenchant/bank" } },
+      reserve = "Hard reserve: Ashla Brightwater reserved it.",
+      boss = { button = "Lucifron", entries = { "> Lucifron", "   Magmadar", "   Trash" } },
       roll = "", hint = "Recording it posts the award line in raid chat.",
       buttons = { { "Record and announce", true }, { "Later", true } },
     }, view())
@@ -148,10 +152,9 @@ describe("the outside hand-out question", function()
   it("pre-fills Soft reserve for a soft reserve holder", function()
     drop({ 2 })
     giveFromMenu(1, "Doran Vale")
-    assert.are.same({ { false, "Hard reserve" },
-      { true, "Soft reserve |cff808080(they soft-reserved it)|r" },
-      { false, "Open roll, roll:" }, { false, "Disenchant/bank" }, { false, "Loot council" } },
-      view().choices)
+    assert.are.same({ { false, "Hard reserve" }, { true, "Soft reserve" }, { false, "Open roll" },
+      { false, "Loot council" }, { false, "Disenchant/bank" } }, view().choices)
+    assert.are.equal("Soft reserve: Doran Vale reserved it.", view().reserve)
     assert.is_true(recordEnabled())
   end)
 
@@ -159,8 +162,9 @@ describe("the outside hand-out question", function()
     drop({ 2 })
     giveFromMenu(1, "Bram Ironvein")
     local v = view()
-    assert.are.same({ { false, "Hard reserve" }, { false, "Soft reserve" }, { true, "Open roll, roll:" },
-      { false, "Disenchant/bank" }, { false, "Loot council" } }, v.choices)
+    assert.are.same({ { false, "Hard reserve" }, { false, "Soft reserve" }, { true, "Open roll" },
+      { false, "Loot council" }, { false, "Disenchant/bank" } }, v.choices)
+    assert.are.equal("No reserve: Bram Ironvein didn't reserve it.", v.reserve)
     assert.are.equal("", v.roll)
     assert.is_false(recordEnabled())
   end)
@@ -176,26 +180,29 @@ describe("the outside hand-out question", function()
       typeRoll(text)
       assert.is_true(recordEnabled(), "disabled for '" .. text .. "'")
     end
-    -- Another choice needs no roll; typing a roll chooses Open roll again.
+    -- Another choice needs no roll.
     typeRoll("abc")
     choose(4)
     assert.is_true(recordEnabled())
-    typeRoll("7")
-    assert.is_true(view().choices[3][1])
   end)
 
-  it("shows a visible roll box above the choices, inside the window, focused by Open roll (#179)", function()
+  it("makes the roll box live only for an open roll, with For an open roll under it otherwise", function()
     drop({ 3 })
     giveFromMenu(1, "Bram Ironvein")
-    local f, roll = frame(), frame().roll
+    local roll = frame().roll
     assert.is_true(roll:IsShown())
-    assert.is_true(roll:GetFrameLevel() > f.rows[3]:GetFrameLevel())
-    assert.are.equal(f.rows[3], roll.points[1].relativeTo)
-    assert.is_true(roll.points[1].x + roll:GetWidth() < f:GetWidth())
+    assert.are.same({ true, 1, false }, { roll.live, roll.alpha, roll.note:IsShown() })
+    assert.are.equal("1 to 100", roll.placeholder:GetText())
+    typeRoll("12")
     choose(4)
-    f.rows[3].scripts.OnClick(f.rows[3])
+    assert.are.same({ false, 0.5, true, "For an open roll", false },
+      { roll.live, roll.alpha, roll.note:IsShown(), roll.note:GetText(), roll.focused })
+    choose(3)
     assert.is_true(roll.focused)
+    assert.are.same({ true, 1, false }, { roll.live, roll.alpha, roll.note:IsShown() })
     assert.is_true(view().choices[3][1])
+    assert.are.equal("12", view().roll)
+    assert.is_true(recordEnabled())
     typeRoll("55")
     assert.is_true(recordEnabled())
   end)
@@ -248,7 +255,7 @@ describe("the outside hand-out question", function()
     giveFromMenu(2, "Doran Vale")
     typeRoll("87")
     record()
-    choose(4)
+    choose(5)
     record()
     local list = awards()
     assert.are.same({ "OPEN_ROLL", 87, "Bram Ironvein" }, { list[1].method, list[1].roll, list[1].char })
@@ -260,8 +267,8 @@ describe("the outside hand-out question", function()
   it("records Loot council with the winner and no roll, and posts its line", function()
     drop({ 3 })
     giveFromMenu(1, "Bram Ironvein")
-    assert.are.equal("Loot council", view().choices[5][2])
-    choose(5)
+    assert.are.equal("Loot council", view().choices[4][2])
+    choose(4)
     assert.is_true(recordEnabled())
     record()
     local award = awards()[1]
@@ -369,15 +376,16 @@ describe("the outside hand-out question", function()
 
     it("asks for the boss with the pop-up's menu, none picked, and Record waits for one", function()
       handOutClosed()
-      assert.are.same({ button = "Choose " .. ARROW, title = "Which boss dropped this?",
-        entries = { "   Lucifron", "   Magmadar", "   Trash" } }, view().boss)
+      assert.are.same({ button = "Choose", entries = { "   Lucifron", "   Magmadar", "   Trash" } }, view().boss)
       assert.is_false(recordEnabled())
+      assert.are.equal("Choose the boss", frame().record.reason)
       click(frame().boss)
-      assert.is_true(frame().menu:IsShown())
-      click(frame().menu.entries[2])
-      assert.are.same({ button = "Magmadar " .. ARROW, title = "Which boss dropped this?",
-        entries = { "   Lucifron", "> Magmadar", "   Trash" } }, view().boss)
-      assert.is_false(frame().menu:IsShown())
+      local menu = frame().boss.menu
+      assert.is_true(menu:IsShown())
+      assert.are.equal("open", frame().boss.state)
+      click(menu.rows[2])
+      assert.are.same({ button = "Magmadar", entries = { "   Lucifron", "> Magmadar", "   Trash" } }, view().boss)
+      assert.is_false(menu:IsShown())
       assert.is_true(recordEnabled())
       record()
       assert.are.equal("boss-magma", awards()[1].boss)
@@ -387,7 +395,7 @@ describe("the outside hand-out question", function()
     it("asks for the boss when the window's items point to more than one boss", function()
       drop({ 4 })
       giveFromMenu(1, "Ashla Brightwater")
-      assert.are.equal("Choose " .. ARROW, view().boss.button)
+      assert.are.equal("Choose", view().boss.button)
     end)
   end)
 
@@ -411,6 +419,78 @@ describe("the outside hand-out question", function()
     frame():Hide()
     assert.are.equal(1, #O.Unanswered())
     assert.is_nil(O.Shown())
+  end)
+
+  it("the close mark closes it as Later does", function()
+    drop({ 1 })
+    giveFromMenu(1, "Ashla Brightwater")
+    local close = O.notice.close
+    close.scripts.OnClick(close)
+    assert.are.equal(1, #O.Unanswered())
+    assert.is_nil(O.Shown())
+    assert.is_nil(view())
+    assert.are.same({}, wow.sent)
+  end)
+
+  it("is design B's handout-question: the wider notice, its labels, the choices and the buttons", function()
+    drop({ 2 })
+    giveFromMenu(1, "Doran Vale")
+    local n = O.notice
+    assert.are.equal(ns.Kit.NOTICE_WIDE, n:GetWidth())
+    assert.are.equal(640, n:GetWidth())
+    assert.are.equal("How was it won?", n.title:GetText())
+    assert.are.same({ "HOW", "BOSS", "ROLL" },
+      { n.howLabel:GetText(), n.bossLabel:GetText(), n.rollLabel:GetText() })
+    assert.are.equal("fieldLabel", n.howLabel.kitStep)
+    -- The choices are the toolkit's segmented control, the chosen one selected.
+    assert.are.equal("selected", n.choices.segments[2].state)
+    assert.are.equal("teal", n.choices.segments[2].look.line)
+    assert.are.same({ "secondary", "primary" }, { n.later.kind, n.record.kind })
+    assert.are.equal("Recording it posts the award line in raid chat.", n.small:GetText())
+    assert.are.equal(180, n.boss:GetWidth())
+    assert.are.equal(80, n.roll:GetWidth())
+  end)
+
+  it("gives a disabled Record its reason in the tooltip, and clears it once ready", function()
+    drop({ 3 })
+    giveFromMenu(1, "Bram Ironvein")
+    local button = frame().record
+    assert.is_false(button:IsEnabled())
+    assert.are.equal("Type the roll, 1 to 100", button.reason)
+    button.scripts.OnEnter(button)
+    local tip = ns.Kit.sharedTooltip
+    assert.is_true(tip:IsShown())
+    assert.are.same({ "Record and announce", "Type the roll, 1 to 100" },
+      { tip.lines[1]:GetText(), tip.lines[2]:GetText() })
+    button.scripts.OnLeave(button)
+    assert.is_false(tip:IsShown())
+    typeRoll("30")
+    assert.is_nil(button.reason)
+    assert.is_true(button:IsEnabled())
+  end)
+
+  it("redraws the new window after each ask, Later and record, never calling the old one", function()
+    local ui = ns.UI
+    finally(function() ns.UI = ui end)
+    local refreshed = 0
+    local refresh = ns.Window.Refresh
+    finally(function() ns.Window.Refresh = refresh end)
+    ns.Window.Refresh = function() refreshed = refreshed + 1 end
+    ns.UI = nil
+    O.Ask({ winner = "Ashla Brightwater", link = link(1), item = 1, quantity = 1, at = time(),
+      raid = "raid00001", boss = "boss-lucif" })
+    assert.are.equal(1, refreshed)
+    O.Choose("SR")
+    O.Later()
+    assert.are.equal(2, refreshed)
+    assert.are.equal(1, #O.Unanswered())
+    O.Ask(O.Unanswered()[1])
+    assert.are.equal(3, refreshed)
+    assert.is_not_nil(view())
+    frame().record.scripts.OnClick(frame().record)
+    assert.is_nil(O.Shown())
+    assert.are.equal(4, refreshed)
+    assert.are.equal(1, #awards())
   end)
 
   it("answering one put off reopens it, and it leaves the list", function()
@@ -487,11 +567,11 @@ describe("the outside hand-out question", function()
       wow.closeLoot()
       wow.fire("CHAT_MSG_LOOT", "Ashla Brightwater receives loot: " .. link(1) .. ".")
       click(frame().boss)
-      click(frame().menu.entries[1])
+      click(frame().boss.menu.rows[1])
       wow.bossFight(true)
       assert.is_nil(view())
       wow.bossFight(false)
-      assert.are.equal("Lucifron " .. ARROW, view().boss.button)
+      assert.are.equal("Lucifron", view().boss.button)
       assert.is_true(recordEnabled())
     end)
 
@@ -703,9 +783,11 @@ describe("the outside hand-out question", function()
       return { formatVersion = 1, written = 1791999000, raids = raids }
     end
 
-    -- The Awards tab as drawn last: opening the window draws it; nothing here redraws it.
+    -- The old Awards tab, redrawn as it is read: the question redraws only the new window (#231), and
+    -- the old tab goes with the old screens (#249).
     local function tab()
       if not ns.UI.window:IsShown() then ns.UI.Toggle() end
+      ns.UI.RefreshAwards()
       return ns.UI.awards
     end
 
@@ -827,7 +909,7 @@ describe("the outside hand-out question", function()
       assert.are.same({ "Magmadar · 1 item" }, before[1])
       answer()
       assert.are.equal("boss-magma", O.Shown().boss)
-      assert.are.equal("Magmadar " .. ARROW, view().boss.button)
+      assert.are.equal("Magmadar", view().boss.button)
       later()
       assert.are.same(before, lines())
     end)
@@ -1096,7 +1178,7 @@ end)
 describe("practice mode's menu hand-out (#135)", function()
   local ns, O
   local MEMBERS = { "Masterlooter", "Ashla Brightwater", "Doran Vale", "Bram Ironvein" }
-  local PRACTICE_LEAD = "[Practice] You gave %s to |cffffffff%s|r from the game's loot menu. How was it won?"
+  local PRACTICE_LEAD = "[Practice] You gave %s to |cffE8EDF7%s|r from the game's loot menu."
 
   local function click(b) wow.click(function() b.scripts.OnClick(b) end) end
   local function record() click(O.frame.record) end
@@ -1147,11 +1229,12 @@ describe("practice mode's menu hand-out (#135)", function()
     assert.are.equal(askedFor(winner), O.frame.lead:GetText())
     local shown = O.Shown()
     assert.are.same({ "SR", "testdrop", false }, { shown.method, shown.boss, shown.askBoss })
-    assert.is_true(O.frame.rows[2].label:GetText():find("(they soft-reserved it)", 1, true) ~= nil)
-    assert.is_false(O.frame.boss:IsShown())
+    assert.are.equal("Soft reserve: " .. winner .. " reserved it.", O.frame.reserve:GetText())
+    assert.are.same({ true, "Test drop" }, { O.frame.boss:IsShown(), O.frame.boss.text:GetText() })
+    assert.is_nil(O.frame.boss.menu)
     assert.are.same({ "Record and announce", true },
-      { O.frame.record.label:GetText(), O.frame.record:IsEnabled() })
-    assert.are.same({ "Later", true }, { O.frame.later.label:GetText(), O.frame.later:IsEnabled() })
+      { O.frame.record.text:GetText(), O.frame.record:IsEnabled() })
+    assert.are.same({ "Later", true }, { O.frame.later.text:GetText(), O.frame.later:IsEnabled() })
   end)
 
   it("records one practice award with no raid, posts one [Practice] line and sends nothing", function()
