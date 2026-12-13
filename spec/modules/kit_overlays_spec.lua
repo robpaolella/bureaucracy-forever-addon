@@ -183,6 +183,34 @@ describe("the toolkit's overlays (#274)", function()
       assert.is_false(catcher:IsShown())
     end)
 
+    it("scrolls a list longer than its greatest height inside it, with the thumb", function()
+      local items = { { words = "Award to", disabled = true } }
+      for i = 1, 14 do items[#items + 1] = { words = "Name " .. i } end
+      items[#items + 1] = Kit.SEPARATOR
+      items[#items + 1] = { words = "Far Away", sub = "not at the kill", disabled = true }
+      local long = Kit.Menu(UIParent, items, function(item) picked[#picked + 1] = item.words end, 280, 300)
+      assert.equal(300, long:GetHeight())
+      assert.equal(280, long:GetWidth())
+      assert.equal(16, #long.rows)
+      assert.equal(long.content, long.rows[1]:GetParent())
+      assert.equal(long.content, long.scroll.scrollChild)
+      assert.equal(16 * 28 + 9, long.content:GetHeight())
+      assert.equal(300 - 10, long.scroll:GetHeight())
+      assert.equal(280 - 2 - 4 - 10, long.rows[1]:GetWidth())
+      assert.is_true(long.track:IsShown())
+      long.scroll.scripts.OnMouseWheel(long.scroll, -1)
+      assert.equal(28, long.scroll:GetVerticalScroll())
+      for _ = 1, 20 do long.scroll.scripts.OnMouseWheel(long.scroll, -1) end
+      assert.equal(16 * 28 + 9 - 290, long.scroll:GetVerticalScroll())
+      Kit.OpenMenu(long, nil)
+      long.rows[15].scripts.OnClick(long.rows[15])
+      assert.same({ "Name 14" }, picked)
+      assert.is_false(long:IsShown())
+      -- A short list doesn't scroll.
+      assert.is_nil(menu.scroll)
+      assert.equal(menu, menu.rows[1]:GetParent())
+    end)
+
     it("closes any other open menu when one opens", function()
       local other = Kit.Menu(UIParent, { { words = "Pass" } })
       Kit.OpenMenu(menu, picker)

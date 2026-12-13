@@ -684,15 +684,15 @@ function Popup.DBPick(raidId)
   return type(saved) == "table" and saved[raidId] or nil
 end
 
--- The officer chose a name in the D/B list: it is remembered for the raid, and nothing is handed
--- out. Returns true, or nil and "not in raid".
-function Popup.SetDBPick(name)
+-- The officer chose a name in the D/B list: it is remembered for raidId (by default the selected
+-- raid), and nothing is handed out. Returns true, or nil and "not in raid".
+function Popup.SetDBPick(name, raidId)
   local found
   for _, member in ipairs(Popup.Roster()) do
     if name and bare(member) == bare(name) then found = member end
   end
   if not found then return nil, "not in raid" end
-  local raidId = activeRaid()
+  raidId = raidId or activeRaid()
   if raidId then
     if type(ns.db.dbPick) ~= "table" then ns.db.dbPick = {} end
     ns.db.dbPick[raidId] = found
@@ -1008,8 +1008,9 @@ end
 -- this corpse's candidates, records the award as Loot council with no roll and posts its line, as
 -- GiveDB does. item is what the clicked row showed. Returns the hand-out (Tracking's attempt, with
 -- awardKey and announced), or nil and why: "fight", "not ready" (no Council button enabled for the
--- slot), "changed", "not in raid", "not a candidate" or Tracking.Give's reasons.
-function Popup.GiveCouncil(slot, item, name)
+-- slot), "changed", "not in raid", "not a candidate" or Tracking.Give's reasons. award, for the loot
+-- list's Award to someone else (#312): the award's method, user and roll instead of Loot council's.
+function Popup.GiveCouncil(slot, item, name, award)
   if Popup.ChatLocked() then return nil, "fight" end
   local model = Popup.Build()
   local row
@@ -1034,15 +1035,17 @@ function Popup.GiveCouncil(slot, item, name)
   if not attempt then return nil, reason end
   dbNotes[slot] = nil
   ns.Rolls.End(slot, item)
-  local op, why = ns.Records.Award({ boss = model.boss.id, item = row.item, char = chosen,
-    method = "LOOT_COUNCIL", practice = ns.Practice(), noRaid = testDrop() })
+  award = award or { method = "LOOT_COUNCIL" }
+  local op, why = ns.Records.Award({ boss = model.boss.id, item = row.item, char = chosen, user = award.user,
+    method = award.method, roll = award.roll, practice = ns.Practice(), noRaid = testDrop() })
   ns.Hub.SendOwn(op, why)
   local data
   if op then
     attempt.awardKey = op.id
     if testDrop() then testKeys[#testKeys + 1] = op.id end
     data = { raid = lineRaid(activeRaid(), op.practice), key = op.id, item = row.item, link = row.link,
-      boss = model.boss.id, method = "LOOT_COUNCIL", winner = chosen, practice = op.practice }
+      boss = model.boss.id, method = award.method, roll = award.roll, winner = chosen,
+      practice = op.practice }
   end
   attempt.announced, attempt.postedIn = post("award", data, why, "Award line for " .. row.link,
     row.link .. " is being handed to " .. chosen .. ", but its {chat} line couldn't be posted.")

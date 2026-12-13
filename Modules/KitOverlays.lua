@@ -12,7 +12,7 @@ local _, ns = ...
 local Kit = ns.Kit
 
 local FLOAT_FILL, FLOAT_LINE = "ink-800", "line-strong" -- every floating part (DESIGN.md, Limits)
-local MENU_PAD, MENU_WIDTH, SEPARATOR_HEIGHT = 4, 220, 9
+local MENU_PAD, MENU_WIDTH, SEPARATOR_HEIGHT, MENU_BAR_ROOM = 4, 220, 9, 10
 local TIP_PAD_Y, TIP_PAD_X, TIP_WIDTH = 8, 10, 260
 local NOTICE_PAD, POPUP_PAD_Y, POPUP_PAD_X = 20, 12, 14
 local LOGO_DIM = 0.9
@@ -175,10 +175,10 @@ local function getCatcher()
   return catcher
 end
 
-local function newRow(menu, item, y, width, onPick)
-  local row = CreateFrame("Button", nil, menu)
+local function newRow(menu, item, y, width, onPick, holder, x)
+  local row = CreateFrame("Button", nil, holder)
   row:SetSize(width, Kit.size.menuItem)
-  row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1 + MENU_PAD, -y)
+  row:SetPoint("TOPLEFT", holder, "TOPLEFT", x, -y)
   row.fill = Kit.Box(row, Kit.radius.tag, "ink-700")
   row.tick = Kit.Image(row, "Icons\\Tick.tga", 10, 10, "fg")
   row.tick:SetPoint("LEFT", row, "LEFT", 9, 0)
@@ -204,9 +204,34 @@ local function newRow(menu, item, y, width, onPick)
   return row
 end
 
+-- A menu taller than its most scrolls its items inside it, with Kit.ScrollList's thumb on no track (design
+-- B's award menu): the items go in menu.content, under menu.scroll, 10 short of the right.
+local function scrolling(menu, width, tall, most)
+  local bar = Kit.size.scrollBar
+  local view = most - 2 - 2 * MENU_PAD
+  menu.scroll = CreateFrame("ScrollFrame", nil, menu)
+  menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -(1 + MENU_PAD))
+  menu.scroll:SetSize(width - 2, view)
+  menu.content = CreateFrame("Frame", nil, menu.scroll)
+  menu.content:SetSize(width - 2 - MENU_BAR_ROOM, tall)
+  menu.scroll:SetScrollChild(menu.content)
+  menu.scroll:EnableMouseWheel(true)
+  menu.scroll:SetScript("OnMouseWheel", function(self, delta)
+    Kit.ScrollTo(menu, self:GetVerticalScroll() - delta * Kit.size.menuItem)
+  end)
+  menu.track = CreateFrame("Frame", nil, menu)
+  menu.track:SetSize(bar.width, view)
+  menu.track:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -bar.inset, -(1 + MENU_PAD))
+  menu.thumb = CreateFrame("Frame", nil, menu.track)
+  menu.thumb:SetWidth(bar.width)
+  menu.thumb.box = Kit.Box(menu.thumb, Kit.radius.full, "line-strong", "OVERLAY")
+  return most
+end
+
 -- A menu of items, each { words, sub, selected, disabled } or Kit.SEPARATOR; onPick(item) runs when
 -- one is clicked, after the menu closes. Hidden until Kit.OpenMenu; Esc or a click outside closes it.
-function Kit.Menu(parent, items, onPick, width)
+-- most: the menu's greatest height; a longer list scrolls inside it.
+function Kit.Menu(parent, items, onPick, width, most)
   menus = menus + 1
   local name = "BureaucracyForeverMenu" .. menus
   local menu = CreateFrame("Frame", name, parent)
@@ -216,19 +241,28 @@ function Kit.Menu(parent, items, onPick, width)
   menu:EnableMouse(true)
   menu.box = Kit.BorderedBox(menu, Kit.radius.control, FLOAT_LINE, FLOAT_FILL)
   menu.rows, menu.separators = {}, {}
-  local y = 1 + MENU_PAD
+  local tall = 0
+  for _, item in ipairs(items) do
+    tall = tall + (item == Kit.SEPARATOR and SEPARATOR_HEIGHT or Kit.size.menuItem)
+  end
+  local holder, x, y, inner, height = menu, 1 + MENU_PAD, 1 + MENU_PAD, width - 2 - 2 * MENU_PAD, nil
+  if most and tall + 2 * (1 + MENU_PAD) > most then
+    height = scrolling(menu, width, tall, most)
+    holder, x, y, inner = menu.content, MENU_PAD, 0, width - 2 - MENU_PAD - MENU_BAR_ROOM
+  end
   for _, item in ipairs(items) do
     if item == Kit.SEPARATOR then
-      local line = Kit.Line(menu, "line", width - 2 - 2 * MENU_PAD, 1, "ARTWORK")
-      line:SetPoint("TOPLEFT", menu, "TOPLEFT", 1 + MENU_PAD, -(y + 4))
+      local line = Kit.Line(holder, "line", inner, 1, "ARTWORK")
+      line:SetPoint("TOPLEFT", holder, "TOPLEFT", x, -(y + 4))
       menu.separators[#menu.separators + 1] = line
       y = y + SEPARATOR_HEIGHT
     else
-      menu.rows[#menu.rows + 1] = newRow(menu, item, y, width - 2 - 2 * MENU_PAD, onPick)
+      menu.rows[#menu.rows + 1] = newRow(menu, item, y, inner, onPick, holder, x)
       y = y + Kit.size.menuItem
     end
   end
-  menu:SetSize(width, y + MENU_PAD + 1)
+  menu:SetSize(width, height or (y + MENU_PAD + 1))
+  if menu.scroll then Kit.ScrollTo(menu, 0) end
   menu:SetScript("OnHide", function(self)
     if catcher and catcher.menu == self then
       catcher.menu = nil
