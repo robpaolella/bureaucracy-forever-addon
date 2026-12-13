@@ -910,8 +910,7 @@ describe("Session kinds", function()
       end
 
       local function answered(name)
-        local answers = Store.Get(DEE, "s7k2m4").items[2].answers[1792001130]
-        return answers ~= nil and answers[name] ~= nil
+        return Store.Answers(DEE, "s7k2m4", 2, 1792001130)[name] ~= nil
       end
 
       it("is taken whispered from a group member the call names", function()
@@ -1010,7 +1009,10 @@ describe("Session kinds", function()
         receive(body)
       end
       assert.are.equal(1792001190, stage(RAE, 2))
-      assert.are.same(saved, ns.db)
+      -- Only the session's own saved field changes (spec 10.14): no award, operation or record.
+      local now = copy(ns.db)
+      now.session = nil
+      assert.are.same(saved, now)
     end)
   end)
   it("keeps only the newest waiting message per 10.6's keys in a boss fight", function()
@@ -1337,6 +1339,511 @@ describe("The loot session (#242)", function()
       end)
   end)
 
+  -- A /reload (or logout and login): a new session of the game with this one's saved data, its bags,
+  -- group and clock, then the login event.
+  local function reload(change)
+    local saved, state = BureaucracyForeverDB, wow.state
+    ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
+    Session, Store = ns.Session, ns.SessionStore
+    for _, field in ipairs({ "bags", "player", "group", "groupIsRaid", "lootMethod", "time" }) do
+      wow.state[field] = state[field]
+    end
+    if change then change() end
+    wow.fire("PLAYER_ENTERING_WORLD", false, true)
+  end
+
+  -- The messages sent to whom: the group (nil) or a whisper's target.
+  local function sentTo()
+    local list = {}
+    for _, m in ipairs(wow.addonMessages) do
+      if m.prefix == "BFSESS1" then list[#list + 1] = { m.text, m.target } end
+    end
+    return list
+  end
+
+  describe("saved, on the loot master's copy (#316)", function()
+    before_each(asLootMaster)
+
+    it("rebuilds its sessions and stamps after a /reload, sending nothing again", function()
+      local hr = hold({ HR_ITEM, SR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+      tick(5)
+      local before, digest = #bodies(), Store.Digest(RAE, sid)
+      local rev = Store.Get(RAE, sid).items[1].stage.rev
+      reload()
+      tick(10)
+      assert.equal(0, #bodies())
+      assert.same({ digest, false }, { Store.Digest(RAE, sid), Store.Ended(RAE, sid) })
+      assert.equal(rev, Session.LastStamp("copy:" .. sid .. ":1"))
+      -- The next message about a copy goes on in its session with a later rev, even with the clock
+      -- turned back.
+      wow.state.time = wow.state.time - 30
+      assert(click(ns.Owed.Undo, hr))
+      tick(40)
+      assert.truthy(bodies()[1]:find("^R;" .. sid .. ";1;%d+;N;;;;$"))
+      assert.is_true(tonumber(bodies()[1]:match("^R;%w+;1;(%d+);")) > rev)
+      assert.equal(3, before)
+      assert.equal(1, #bodies())
+    end)
+
+    it("saves no string longer than the helper's 1,000 bytes, even with 40 holders", function()
+      local many = tree()
+      many.reserves[SR_ITEM] = {}
+      -- The raid: Rae and 39 holders of 25 bytes each, whose names joined pass 1,000 bytes.
+      wow.state.group = { RAE }
+      for i = 1, 39 do
+        local name = "Aaaaaaaaaa" .. string.char(96 + math.ceil(i / 26), 96 + (i - 1) % 26 + 1)
+          .. " Bbbbbbbbbbbb"
+        many.reserves[SR_ITEM][i] = holder(name, "SR")
+        wow.state.group[i + 1] = name
+      end
+      wow.state.lootMethod = { "master", 0, 1 }
+      local valid, why = ns.Snapshot.Validate(many, "0.1.0")
+      assert(valid, why)
+      assert(ns.Raids.Load(valid, "pasted"))
+      hold({ SR_ITEM })
+      tick(30)
+      assert.truthy(bodies()[1]:find("^K;"))
+      local function longest(value)
+        if type(value) == "string" then return #value end
+        if type(value) ~= "table" then return 0 end
+        local most = 0
+        for key, each in pairs(value) do most = math.max(most, longest(key), longest(each)) end
+        return most
+      end
+      assert.is_true(longest(BureaucracyForeverDB.session) <= 1000)
+    end)
+
+    it("sends after a /reload what it had queued but not sent", function()
+      wow.bossFight(true)
+      hold({ HR_ITEM })
+      tick(5)
+      assert.equal(0, #bodies())
+      reload()
+      tick(5)
+      assert.equal(1, #bodies())
+      assert.truthy(bodies()[1]:find("^B;%w+;1/1;"))
+    end)
+
+    it("carries on an interrupted roll-off with the rolls counted, and says rolls may be missing", function()
+      local _, sr = hold({ HR_ITEM, SR_ITEM })
+      tick(5)
+      click(ns.Rolls.StartCopy, sr)
+      tick(3)
+      wow.fire("CHAT_MSG_SYSTEM", BO .. " rolls 40 (1-100)")
+      local x = ("X;%s;2;%s;%d"):format(sidOf(), bodies()[3]:match("^L;%w+;2;(%d+);"), wow.state.time)
+      wow.fire("CHAT_MSG_ADDON", "BFSESS1", x, "WHISPER", ZOE)
+      reload()
+      local result = ns.Rolls.Result(sr)
+      assert.same({ { name = BO, roll = 40 }, { name = ZOE, passed = true } }, result.entries)
+      assert.is_true(result.interrupted)
+      local told = wow.printed[#wow.printed]
+      assert.truthy(told:find("Rolls made in between may be missing: call it again if anyone's is.", 1, true))
+      -- It still reads rolls, and its call isn't sent again.
+      wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 90 (1-100)")
+      assert.equal(ZOE, ns.Rolls.Result(sr).winner)
+      tick(5)
+      assert.same({}, bodies())
+      -- The saved file stays within the helper's limits (spec 8.3): no table deeper than 8.
+      local function depth(value)
+        if type(value) ~= "table" then return 0 end
+        local most = 0
+        for _, each in pairs(value) do most = math.max(most, depth(each)) end
+        return most + 1
+      end
+      assert.is_true(depth(BureaucracyForeverDB) <= 8)
+      -- Calling it again starts afresh.
+      assert.truthy(click(ns.Rolls.StartCopy, sr))
+      assert.is_false(ns.Rolls.Result(sr).interrupted)
+      assert.equal(0, ns.Rolls.Result(sr).rolled)
+    end)
+
+    it("ends its own sessions at a /reload once another is the loot master", function()
+      hold({ HR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      reload(function() wow.state.lootMethod = { "master", 1, 2 } end)
+      assert.is_true(Store.Ended(RAE, sid))
+      tick(5)
+      assert.same({ { "C", ANA } }, sentTo()) -- it asks the new loot master, and sends nothing of its own
+    end)
+
+    describe("answering a catch-up", function()
+      local function ask(who)
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", "C", "WHISPER", who)
+      end
+
+      it("answers to the group in 10.12's order, every message as it was last sent, then an E", function()
+        local hr, sr, open = hold({ HR_ITEM, SR_ITEM, OPEN_ITEM })
+        tick(5)
+        assert(click(ns.Owed.Award, hr, { char = ANA, user = "anavale", method = "HR" }))
+        click(ns.Rolls.StartCopy, sr)
+        tick(5)
+        local second = hold({ HR_ITEM }, "c2")
+        tick(5)
+        assert(click(ns.Owed.Award, second, { char = ANA, user = "anavale", method = "HR" }))
+        tick(5)
+        local first = bodies()
+        -- B1 B2 B3, R1, L2, then the second session's B and R.
+        assert.equal(7, #first)
+        local ops = #ns.Records.Ops(RAID_ID)
+        wow.addonMessages = {}
+        ask(CY)
+        tick(15)
+        local answer = bodies()
+        local older, newer = sidOf(first), sidOf({ first[6] })
+        local digests = ("%s:%s,%s:%s"):format(newer, Store.Digest(RAE, newer), older,
+          Store.Digest(RAE, older))
+        assert.same({ first[2], first[5], first[6], first[7], first[1], first[4], first[3] },
+          { unpack(answer, 1, 7) })
+        assert.truthy(answer[8]:find("^E;%d+;;" .. digests:gsub("%p", "%%%0") .. "$"))
+        assert.equal(8, #answer)
+        for _, m in ipairs(wow.addonMessages) do assert.is_nil(m.target) end
+        assert.equal(ops, #ns.Records.Ops(RAID_ID)) -- a catch-up is never an award operation
+        assert.truthy(open)
+      end)
+
+      it("answers one at a time, at most 50 of it waiting; a request during one queues one more", function()
+        wow.state.bags[0].size = 100
+        local items = {}
+        for i = 1, 60 do items[i] = 200000 + i end
+        hold({ unpack(items, 1, 30) })
+        hold({ unpack(items, 31, 60) }, "c2")
+        tick(70)
+        assert.equal(60, #bodies())
+        wow.addonMessages = {}
+        local queue, waiting, most = ns.Hub.QueueSession, 0, 0
+        -- Counts the answer's messages (the unkeyed ones) queued and not yet built to leave.
+        ns.Hub.QueueSession = function(message)
+          if message.key then return queue(message) end
+          local build = message.build
+          message.build = function()
+            local built = build()
+            if built then waiting = waiting - 1 end
+            return built
+          end
+          waiting = waiting + 1
+          most = math.max(most, waiting)
+          local ok, why = queue(message)
+          if not ok then waiting = waiting - 1 end
+          return ok, why
+        end
+        ask(CY)
+        tick(5)
+        ask(BO)
+        ask(ANA) -- covered by the one more Bo's asks for
+        tick(200)
+        -- Two answers of 60 B and an E each; the E every 2 minutes goes among them.
+        local list, others, ends = bodies(), 0, {}
+        for _, body in ipairs(list) do
+          if body:find("^E;") then ends[#ends + 1] = others else others = others + 1 end
+        end
+        assert.equal(120, others)
+        assert.is_true(ends[#ends] == 120 and list[#list]:find("^E;") ~= nil)
+        local closes = false
+        for _, at in ipairs(ends) do closes = closes or at == 60 end
+        assert.is_true(closes)
+        assert.equal(50, most)
+      end)
+
+      it("starts an answer asked for in a boss fight once it ends", function()
+        hold({ HR_ITEM })
+        tick(5)
+        wow.addonMessages = {}
+        wow.bossFight(true)
+        ask(CY)
+        tick(5)
+        assert.same({}, bodies())
+        wow.bossFight(false)
+        tick(5)
+        assert.equal(2, #bodies())
+        assert.truthy(bodies()[2]:find("^E;"))
+      end)
+
+      it("sends nothing in practice mode, or while another is the loot master", function()
+        hold({ HR_ITEM })
+        tick(5)
+        wow.addonMessages = {}
+        wow.slash("/bf practice")
+        ask(CY)
+        tick(130)
+        assert.same({}, bodies())
+      end)
+    end)
+
+    it("sends an E every 2 minutes while it holds a live session", function()
+      tick(130)
+      assert.same({}, bodies())
+      hold({ HR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      wow.addonMessages = {}
+      tick(120)
+      assert.equal(1, #bodies())
+      assert.truthy(bodies()[1]:find("^E;%d+;;" .. sid .. ":" .. Store.Digest(RAE, sid) .. "$"))
+    end)
+  end)
+
+  describe("the catch-up, on a member's copy (#316)", function()
+    local B1 = "B;s7k2m4;1/2;1792001100;SA0001;1792001100;Lucifron;16805;HR;Ana Vale"
+    local B2 = "B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"
+    local R1 = "R;s7k2m4;1;1792001200;A;HR;;Ana Vale;aw-7f3k2m9q"
+    local R2 = "R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z"
+    local UNDO2 = "R;s7k2m4;2;1792001260;N;;;;"
+    local E = "E;1792001305;;s7k2m4:ab3f1235"
+
+    local function receive(body, sender, channel)
+      wow.fire("CHAT_MSG_ADDON", "BFSESS1", body, channel or "RAID", sender or RAE)
+    end
+    local function asks()
+      local n = 0
+      for _, m in ipairs(sentTo()) do
+        if m[1] == "C" and m[2] == RAE then n = n + 1 end
+      end
+      return n
+    end
+
+    -- Cy, in Rae's raid, Rae the loot master.
+    before_each(function()
+      ns = wow.start()
+      Session, Store = ns.Session, ns.SessionStore
+      wow.state.player = CY
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.state.lootMethod = { "master", 1, 1 }
+    end)
+
+    it("asks at login in a group, at most once every 30 seconds", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(2)
+      assert.same({ { "C", RAE } }, sentTo())
+      Session.onIncomplete(RAE, "abc123")
+      Session.onIncomplete(RAE, "abc124")
+      tick(20)
+      assert.equal(1, asks())
+      tick(10)
+      assert.equal(2, asks())
+      tick(60)
+      assert.equal(2, asks())
+      -- Only the loot master's dropped message asks.
+      Session.onIncomplete(ANA, "abc125")
+      tick(40)
+      assert.equal(2, asks())
+    end)
+
+    it("asks on joining a group, and never as the loot master or with none", function()
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(2)
+      assert.equal(0, asks())
+      wow.state.group = { CY, RAE }
+      wow.state.lootMethod = { "master", 1, 0 }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(2)
+      assert.equal(1, asks())
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(40)
+      assert.equal(1, asks())
+      wow.state.lootMethod = { "group", 0, 0 }
+      Session.onIncomplete(RAE, "abc123")
+      tick(40)
+      assert.equal(1, asks())
+    end)
+
+    it("catches up from 10.13's answer, and its sum then matches the E", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(31)
+      for _, body in ipairs({ B1, B2, R1, UNDO2, E }) do receive(body) end
+      tick(20)
+      assert.equal("ab3f1235", Store.Digest(RAE, "s7k2m4"))
+      assert.equal(1, asks())
+    end)
+
+    -- Whispers of X sent, as { body, target }.
+    local function passesSent()
+      local x = {}
+      for _, m in ipairs(sentTo()) do
+        if m[1]:find("^X;") then x[#x + 1] = m end
+      end
+      return x
+    end
+
+    for _, case in ipairs({
+      { "held in a boss fight", function() wow.bossFight(true) end, function() wow.bossFight(false) end },
+      { "refused by the game", function()
+        wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+      end, function() wow.state.sendResult = nil end },
+    }) do
+      it("whispers a Pass again after a /reload while its call is open: one " .. case[1], function()
+        wow.fire("PLAYER_ENTERING_WORLD", true, false)
+        receive(B2)
+        receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
+        tick(3)
+        case[2]()
+        assert.is_true(Session.Pass("s7k2m4", 2))
+        tick(3)
+        reload(case[3])
+        tick(3)
+        assert.is_true(Session.View()[1].copies[1].passed)
+        assert.equal(1, #passesSent())
+        assert.truthy(passesSent()[1][1]:find("^X;s7k2m4;2;1792001130;%d+$"))
+        assert.equal(RAE, passesSent()[1][2])
+        -- Once the call has closed, nothing goes again.
+        receive("R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z")
+        reload()
+        tick(3)
+        assert.same({}, passesSent())
+      end)
+    end
+
+    it("whispers no saved Pass again in practice mode, keeping it for a later /reload", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      receive(B2)
+      receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
+      assert.is_true(Session.Pass("s7k2m4", 2))
+      tick(3)
+      wow.slash("/bf practice")
+      reload()
+      tick(3)
+      assert.same({}, passesSent())
+      -- One waiting in a boss fight when practice mode is turned on is dropped.
+      wow.slash("/bf practice")
+      reload(function() wow.bossFight(true) end)
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(3)
+      assert.same({}, passesSent())
+      wow.slash("/bf practice")
+      reload()
+      tick(3)
+      assert.equal(1, #passesSent())
+    end)
+
+    it("asks again after leaving and rejoining while a C waited in a boss fight", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(40)
+      assert.equal(1, asks())
+      wow.bossFight(true)
+      Session.onIncomplete(RAE, "abc123")
+      wow.disband()
+      wow.bossFight(false)
+      tick(2)
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(40)
+      assert.equal(2, asks())
+    end)
+
+    it("asks nothing in practice mode, dropping a request that waited when it was turned on", function()
+      wow.bossFight(true)
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(5)
+      Session.onIncomplete(RAE, "abc123")
+      tick(60)
+      assert.equal(0, asks())
+      wow.slash("/bf practice")
+      Session.onIncomplete(RAE, "abc124")
+      tick(2)
+      assert.equal(1, asks())
+    end)
+
+    it("asks once the sending queue has room when it was full", function()
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(12)
+      assert.equal(0, asks())
+      ns.Hub.QueueSession = queue
+      tick(6)
+      assert.equal(1, asks())
+    end)
+
+    it("never sends two C less than 30 seconds apart, even when the game refused the first", function()
+      local times = {}
+      wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      for second = 1, 120 do
+        tick()
+        if second == 31 then Session.onIncomplete(RAE, "abc123") end
+        if second == 35 then wow.state.sendResult = nil end
+        if #sentTo() > #times then times[#times + 1] = second end
+      end
+      assert.equal(2, #times)
+      assert.is_true(times[2] - times[1] >= 30)
+    end)
+
+    it("asks after the 10-second second look when an E's digest still differs", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(31)
+      for _, body in ipairs({ B1, B2, R1, R2, E }) do receive(body) end -- the undo was lost
+      tick(9)
+      assert.equal(1, asks())
+      tick(2)
+      assert.equal(2, asks())
+    end)
+
+    it("doesn't ask when what differed arrives within the second look", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(31)
+      for _, body in ipairs({ B1, B2, R1, E }) do receive(body) end
+      tick(3)
+      receive(UNDO2)
+      tick(30)
+      assert.equal(1, asks())
+    end)
+
+    it("asks once the messages stop when a session lacks a copy", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(31)
+      receive(B2)
+      tick(5)
+      receive(R2)
+      tick(9)
+      assert.equal(1, asks())
+      tick(2)
+      assert.equal(2, asks())
+    end)
+
+    it("ends the sessions an E doesn't list opened at or before it, and ignores their late B", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      receive(B1)
+      receive("B;q2w8e5;1/1;1792001400;SA0001;1792001400;Lucifron;16805;HR;Ana Vale")
+      receive(E)
+      assert.is_false(Store.Ended(RAE, "s7k2m4"))
+      assert.is_false(Store.Ended(RAE, "q2w8e5")) -- opened after the E
+      receive("E;1792001500;;q2w8e5:" .. Store.Digest(RAE, "q2w8e5"))
+      assert.is_true(Store.Ended(RAE, "s7k2m4"))
+      -- A delayed B of a session opened before that E, which it doesn't list, is ignored.
+      receive("B;p9x3c1;1/1;1792001000;SA0001;1792001000;Lucifron;16805;HR;Ana Vale")
+      assert.is_true(Store.Ended(RAE, "p9x3c1"))
+      assert.is_nil(Store.Get(RAE, "p9x3c1").items[1])
+      -- An older E changes nothing.
+      receive("E;1792001450;;s7k2m4:ab3f1235,q2w8e5:00000000")
+      assert.is_false(Store.Ended(RAE, "q2w8e5"))
+    end)
+
+    it("keeps its sessions and Passes through a /reload, and ends a previous loot master's", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      receive(B2)
+      receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
+      assert.is_true(Session.Pass("s7k2m4", 2))
+      tick(3)
+      reload()
+      assert.same({ true, "already" }, { Session.Pass("s7k2m4", 2) })
+      assert.is_true(Session.View()[1].copies[1].passed)
+      assert.is_false(Store.Ended(RAE, "s7k2m4"))
+      reload(function() wow.state.lootMethod = { "master", 2, 2 } end)
+      assert.is_true(Store.Ended(RAE, "s7k2m4"))
+      assert.equal("SR", Session.View()[1].copies[1].listing.answer)
+      -- Logged in out of a group, it starts with none.
+      reload(function() wow.state.group, wow.state.groupIsRaid = nil, false end)
+      assert.same({}, Session.View())
+    end)
+  end)
+
   describe("on a member's copy", function()
     local SID = "s7k2m4"
     local B2 = "B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"
@@ -1353,6 +1860,7 @@ describe("The loot session (#242)", function()
       wow.state.group, wow.state.groupIsRaid = GROUP, true
       wow.state.lootMethod = { "master", 1, 1 }
       wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      wow.addonMessages = {} -- the catch-up asked for at login (#316's tests)
     end)
 
     it("keeps the loot master's session and shows it, with Pass offered on an open call it is in", function()

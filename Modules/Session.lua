@@ -4,8 +4,9 @@
 -- queue, giving its stamps as it leaves and cutting a long one into K chunks; Session.Receive takes
 -- BFSESS1 in officer and members' mode alike (the officers list plays no part, 10.9), rebuilds K
 -- chunks from the game-named loot master and hands each whole message, decoded, to its kind's
--- sender rule with the sender and channel the game reports. It sends nothing by itself, keeps
--- nothing across /reload, and never touches award records: awards travel as operations (Hub).
+-- sender rule with the sender and channel the game reports. The transport sends nothing by itself
+-- and never touches award records: awards travel as operations (Hub). The loot session below keeps
+-- its sessions, stamps and Passes through /reload and logout and runs the catch-up (#316).
 local _, ns = ...
 
 local Session = {}
@@ -45,9 +46,23 @@ function Session.Kind(kind)
   return kinds[kind]
 end
 
+-- BureaucracyForeverDB.session, the loot session's saved data (10.14): read at ADDON_LOADED, and put
+-- into the saved data only once something is kept in it (Session.Keep), so a copy that never sees a
+-- session saves nothing. Session, SessionStore and Rolls each keep their own fields in it.
+Session.saved = {}
+
+function Session.Keep()
+  if ns.db and ns.db.session ~= Session.saved then ns.db.session = Session.saved end
+end
+
+ns.On("ADDON_LOADED", function(addon)
+  if addon ~= ns.name then return end
+  Session.saved = type(ns.db.session) == "table" and ns.db.session or {}
+end)
+
 -- Stamps (spec 10.7): Unix seconds, strictly increasing within a sequence, given when a message
 -- leaves the queue. A sequence is named by its key (such as one item copy's, or a player's per call);
--- last holds each one's last stamp, for #242 to save and restore.
+-- last holds each one's last stamp, saved (the loot session's, below, binds it to the saved data).
 local last = {}
 
 function Session.LastStamp(seq)
@@ -56,6 +71,7 @@ end
 
 -- Restores a sequence's last stamp from saved data; never moves one back.
 function Session.SetLastStamp(seq, stamp)
+  Session.Keep()
   if not last[seq] or stamp > last[seq] then last[seq] = stamp end
 end
 
@@ -63,6 +79,7 @@ end
 -- sequence with no last stamp gives the clock plus 2, later than any it gave before its data was
 -- lost; that start is pinned at the first look, so waiting for it lets the clock catch up.
 function Session.NextStamp(seq)
+  Session.Keep()
   if not last[seq] then last[seq] = time() + 1 end
   return math.max(time(), last[seq] + 1)
 end
@@ -115,8 +132,9 @@ end
 -- longer than 247 bytes goes as K chunks, for the kinds that may be chunked. Held through a boss
 -- fight, where a newer message with the same key replaces a waiting one. options.still(), when
 -- given, is asked before each try to send it, retries and chunks included: false drops the rest
--- unsent. options.sent(values) is told its stamps once it is built to go. Returns true once
--- queued; otherwise logs and returns false and why.
+-- unsent. options.sent(values) is told its stamps once it is built to go, before it is encoded.
+-- options.unkeyed: it neither replaces nor is replaced while held (a catch-up answer's message,
+-- counted until it leaves). Returns true once queued; otherwise logs and returns false and why.
 function Session.Send(kind, fields, options)
   options = options or {}
   local def = kinds[kind]
@@ -152,7 +170,7 @@ function Session.Send(kind, fields, options)
   if not why then
     local queued
     queued, why = ns.Hub.QueueSession({ prefix = Session.PREFIX, kind = kind, size = size,
-      key = def.key and def.key(fields, to),
+      key = not options.unkeyed and def.key and def.key(fields, to) or nil,
       target = to ~= "GUILD" and to or nil, channel = to == "GUILD" and "GUILD" or nil,
       still = options.still and function()
         if options.still() then return true end
@@ -618,8 +636,9 @@ end
 -- dropped unsent. What it sends is applied to its own store as it leaves, with its stamps, so a Pass
 -- is checked against the call as sent. Every copy offers Pass (Session.Pass), shows the sessions it
 -- holds (Session.View), and ends the previous loot master's sessions when the game names another.
--- In memory only: saving, rebuilding after /reload and the catch-up are #316's, so after a /reload
--- the copies still waiting for an award open new sessions.
+-- Saved (#316): the loot master's own sessions, the stamps and the player's Passes are kept in
+-- BureaucracyForeverDB.session with the session store, so a /reload or logout loses nothing; and the
+-- catch-up (10.12): members ask with C, the loot master's copy answers and sends E every 2 minutes.
 local MAX_COPIES = 40
 local MAX_LIVE = 100
 local UPPER = { hr = "HR", sr = "SR", open = "OPEN" }
@@ -628,11 +647,32 @@ local ANSWER = { hr = "HR", hrroll = "HR", sr = "SR", srroll = "SR", open = "OPE
 -- The loot master's own sessions: sessions[sid] = { sid, corpse, count (its copies), at, order };
 -- corpse[corpse] = the sid of that corpse's live session; copies[dropId] = { sid, copy, answer =
 -- { answer, names }, listing (what its last B said), stage (what its last L or R said), calls (the
--- roll-off's call number for each L's rev), retired (its session ended) }.
-local own = { sessions = {}, corpse = {}, copies = {} }
-local opened = 0
--- The player's own Passes, by owner;sid;copy;call.
+-- roll-off's call number for each L's rev), retired (its session ended), went = { listing, stage }
+-- (what its last B and last L or R that left the queue said) }; opened counts the sessions opened.
+local own = { sessions = {}, corpse = {}, copies = {}, opened = 0 }
+-- The player's own Passes, by owner;sid;copy;call. Saved; the add-on can't tell when the game has
+-- sent one, so after a /reload or logout each is whispered again while its call is open (a repeat
+-- changes nothing on the loot master's copy).
 local passes = {}
+
+-- Binds own, passes and the stamps to the saved data. What a copy last queued but never sent is
+-- forgotten, so the next look sends it again: a /reload empties the queue.
+ns.On("ADDON_LOADED", function(addon)
+  if addon ~= ns.name then return end
+  local db = Session.saved
+  for _, field in ipairs({ "own", "passes", "stamps" }) do
+    if type(db[field]) ~= "table" then db[field] = {} end
+  end
+  for _, field in ipairs({ "sessions", "corpse", "copies" }) do
+    if type(db.own[field]) ~= "table" then db.own[field] = {} end
+  end
+  db.own.opened = tonumber(db.own.opened) or 0
+  own, passes, last = db.own, db.passes, db.stamps
+  for _, entry in pairs(own.copies) do
+    local went = entry.went or {}
+    entry.listing, entry.stage = went.listing, went.stage
+  end
+end)
 
 local function me() return bare(ns.PlayerName() or "") end
 
@@ -678,8 +718,9 @@ local function openSession(corpse)
   local sessionId
   repeat sessionId = ns.Sync.NewMsgId()
   until not own.sessions[sessionId] and not ns.SessionStore.Get(me(), sessionId)
-  opened = opened + 1
-  own.sessions[sessionId] = { sid = sessionId, corpse = corpse, count = 0, order = opened }
+  Session.Keep()
+  own.opened = own.opened + 1
+  own.sessions[sessionId] = { sid = sessionId, corpse = corpse, count = 0, order = own.opened }
   own.corpse[corpse] = sessionId
   return own.sessions[sessionId]
 end
@@ -720,6 +761,8 @@ local function sendOwn(kind, entry, field, what, fields, stamps, sent)
       for key, value in pairs(fields) do applied[key] = value end
       for key, value in pairs(values) do applied[key] = value end
       ns.SessionStore.Apply(me(), applied)
+      entry.went = entry.went or {}
+      entry.went[field] = what
       if sent then sent(values) end
     end })
   if not ok and why ~= "it is malformed" and not why:find("too long") then
@@ -743,8 +786,11 @@ local function listing(drop, entry, row)
   local info = drop.raid and ns.Raids.Info(drop.raid)
   local fields = { copies = session.count, raid = info and info.code, boss = bossName(drop),
     item = drop.item, answer = entry.answer[1], names = entry.answer[2] }
-  local what = table.concat({ fields.copies, tostring(fields.raid), tostring(fields.boss), fields.item,
+  -- Kept as its CRC-32 and length: saved, and 40 holders' names would pass the helper's 1,000-byte
+  -- limit for a saved string (spec 8.3).
+  local text = table.concat({ fields.copies, tostring(fields.raid), tostring(fields.boss), fields.item,
     fields.answer, table.concat(fields.names, ",") }, ";")
+  local what = ns.Digest.Crc32(text) .. ":" .. #text
   if entry.listing == what then return end
   sendOwn("B", entry, "listing", what, fields, { at = function() return session.at or "sessions" end },
     function(values) session.at = session.at or values.at end)
@@ -862,6 +908,7 @@ function Session.Pass(sessionId, copy)
       { to = master, stamps = { at = "answer:" .. key } })
     if not ok then return nil, why end
   end
+  Session.Keep()
   passes[key] = true
   return true
 end
@@ -890,14 +937,262 @@ function Session.View()
   return list
 end
 
+-- The catch-up (10.12; #316) ---------------------------------------------------------------------------
+-- A member's copy asks the game-named loot master with a whispered C, at most once every 30 seconds:
+-- at login or /reload in a group, on joining a group, on dropping the loot master's incomplete
+-- chunked message, and after a second look 10 seconds on, when it lacks a session's copy or an E's
+-- digest differs. The loot master's copy answers on the group channel, one answer at a time: each
+-- held copy of its live sessions (its B, then its newest L or R, each with the rev it was last sent
+-- with), open calls first, then the rest newest session first, then an E, built as it leaves. It
+-- sends an E every 2 minutes too while it holds a live session. The council's part of an answer (a
+-- U first, and each open council request's A and newest T after its L) and E's council are #225's.
+local ASK_EVERY = 30
+local SECOND_LOOK = 10
+local SUMMARY_EVERY = 120
+local ANSWER_WAITING = 50
+
+-- askedAt: when a C was last tried; later: a look waits for the 30 seconds to pass.
+local askedAt, later = nil, false
+
+-- Whispers C to the game-named loot master, or once 30 seconds have passed since the last one.
+local ask
+local function askLater(wait)
+  if later then return end
+  later = true
+  C_Timer.After(wait, function()
+    later = false
+    ask()
+  end)
+end
+
+ask = function()
+  local lootMaster = ns.Roles.LootMaster()
+  -- Practice mode sends no loot session message.
+  if not IsInGroup() or not lootMaster or ns.IsPlayer(lootMaster) or ns.Practice() then return end
+  local wait = askedAt and askedAt + ASK_EVERY - GetTime() or 0
+  if wait > 0 then return askLater(wait) end
+  -- Each try counts as the last C, so two never leave less than 30 seconds apart, even after the
+  -- queue held one or the game refused it: one whose first try comes too soon (another queued
+  -- before it went first) is dropped and asks again once its time comes.
+  local tried = false
+  local ok, why = Session.Send("C", {}, { to = lootMaster, still = function()
+    if ns.Practice() then return false end
+    if not tried and askedAt and GetTime() - askedAt < ASK_EVERY then
+      askLater(askedAt + ASK_EVERY - GetTime())
+      return false
+    end
+    tried, askedAt = true, GetTime()
+    return true
+  end })
+  -- A full queue drains: it asks again then. Out of the group, joining again asks.
+  if not ok and why == "the sending queue is full" then askLater(RETRY) end
+end
+
+-- The second look (10.12): 10 seconds after a session or copy was found lacking or an E differed,
+-- and once the loot master's messages have stopped arriving for 10 seconds (one may still be on its
+-- way), it asks if this copy still differs.
+local heardAt, looking = -math.huge, false
+local function secondLook(wait)
+  if looking then return end
+  looking = true
+  C_Timer.After(wait or SECOND_LOOK, function()
+    looking = false
+    local quiet = GetTime() - heardAt
+    if quiet < SECOND_LOOK then return secondLook(SECOND_LOOK - quiet) end
+    local lootMaster = ns.Roles.LootMaster()
+    if lootMaster and ns.SessionStore.Differs(lootMaster) then ask() end
+  end)
+end
+
+-- An accepted B, L or R from the loot master: a copy it now lacks is looked at again.
+local function heard(owner)
+  heardAt = GetTime()
+  if ns.SessionStore.Lacking(owner) then secondLook() end
+end
+for _, kind in ipairs({ "B", "L", "R" }) do
+  local apply = kinds[kind].apply
+  kinds[kind].apply = function(f, sender, channel)
+    apply(f, sender, channel)
+    heard(sender)
+  end
+end
+
+Session.onIncomplete = function(sender)
+  if sender == ns.Roles.LootMaster() then ask() end
+end
+
+Session.onSummary = function(f, owner)
+  local ended = ns.SessionStore.Summarize(owner, f)
+  if not ended then return end
+  if #ended > 0 then
+    log("ended " .. owner .. "'s sessions " .. table.concat(ended, ", ") .. ": their E doesn't list them.")
+  end
+  if ns.SessionStore.Differs(owner) then secondLook() end
+end
+
+-- The loot master's live sessions, newest first, that members can hold (their first B has left).
+local function liveSessions()
+  local list = {}
+  for _, session in ipairs(ns.SessionStore.List()) do
+    if session.owner == me() and not session.ended and session.at and live(session.sid) then
+      list[#list + 1] = session
+    end
+  end
+  return list
+end
+
+-- Sends a message of the answer, unkeyed, while the player runs the session (and sessionId, when
+-- given, is live); left() is told once, when it has left the queue or been dropped from it.
+local function sendAnswer(kind, fields, sessionId, left, stamps)
+  local gone = false
+  local function once()
+    if not gone then
+      gone = true
+      left()
+    end
+  end
+  return Session.Send(kind, fields, { unkeyed = left ~= nil, stamps = stamps,
+    still = function()
+      local still = running() and (not sessionId or live(sessionId))
+      if not still and left then once() end
+      return still
+    end,
+    sent = function()
+      if kind == "E" then
+        -- An E is built as it leaves: its digests are those of the moment.
+        for i, session in ipairs(liveSessions()) do
+          fields.sessions[i] = { sid = session.sid, digest = ns.SessionStore.Digest(me(), session.sid) }
+        end
+      end
+      if left then once() end
+    end })
+end
+
+-- An E of the live sessions; keyed, so a newer one replaces it while held, unless it ends an answer.
+local function sendSummary(left)
+  return sendAnswer("E", { sessions = {} }, nil, left, { at = "sessions" })
+end
+
+-- The answer under way: { list = { { kind, fields, sid } }, next, waiting (queued, not yet left) };
+-- again: a request came while it was under way; due: one waits to start (held in a boss fight).
+local answer, again, due, fighting = nil, false, false, false
+
+-- The answer's messages in 10.12's order, its E last.
+local function answerList()
+  local calls, rest = {}, {}
+  for _, session in ipairs(liveSessions()) do
+    local numbers = {}
+    for copy, held in pairs(session.items) do
+      if held.listing then numbers[#numbers + 1] = copy end
+    end
+    table.sort(numbers)
+    for _, copy in ipairs(numbers) do
+      local held = session.items[copy]
+      local into = held.stage and held.stage.kind == "L" and calls or rest
+      into[#into + 1] = { "B", held.listing, session.sid }
+      if held.stage then into[#into + 1] = { held.stage.kind, held.stage, session.sid } end
+      -- #225: an open council request's A and newest T go here, after its L.
+    end
+  end
+  -- #225: the council's U goes first.
+  local list = calls
+  for _, item in ipairs(rest) do list[#list + 1] = item end
+  list[#list + 1] = { "E" }
+  return list
+end
+
+local feed
+local function feedSoon() C_Timer.After(0, function() feed() end) end
+
+local function start()
+  if not due or answer or fighting then return end
+  due = false
+  answer = { list = answerList(), next = 1, waiting = 0 }
+  feed()
+end
+
+-- Puts the answer into the queue as room frees, at most 50 of it waiting; once all of it has left,
+-- starts the one more asked for while it was sent.
+feed = function()
+  if answer and not running() then answer, again, due = nil, false, false end
+  if not answer or fighting then return end
+  local current = answer
+  local function left()
+    current.waiting = current.waiting - 1
+    feedSoon()
+  end
+  while current.waiting < ANSWER_WAITING and current.next <= #current.list do
+    local item = current.list[current.next]
+    -- Built once the rest has left, so its digests are what was sent.
+    if item[1] == "E" and current.waiting > 0 then return end
+    -- Counted before it is queued: the queue may send it at once.
+    current.waiting = current.waiting + 1
+    local ok, why
+    if item[1] == "E" then
+      ok, why = sendSummary(left)
+    else
+      ok, why = sendAnswer(item[1], item[2], item[3], left)
+    end
+    if ok then
+      current.next = current.next + 1
+    else
+      current.waiting = current.waiting - 1
+      if why == "it is malformed" or why:find("too long") then
+        current.next = current.next + 1
+      else
+        return C_Timer.After(RETRY, function() feed() end)
+      end
+    end
+  end
+  if current.next > #current.list and current.waiting == 0 then
+    answer = nil
+    if again then
+      again, due = false, true
+      start()
+    end
+  end
+end
+
+Session.onCatchUp = function()
+  if not running() then return end
+  if answer then
+    again = true
+  else
+    due = true
+    start()
+  end
+end
+
+ns.On("ENCOUNTER_START", function() fighting = true end)
+ns.On("ENCOUNTER_END", function()
+  fighting = false
+  start()
+  feed()
+end)
+
+local function everyTwoMinutes()
+  C_Timer.After(SUMMARY_EVERY, function()
+    everyTwoMinutes()
+    if running() and #liveSessions() > 0 then sendSummary() end
+  end)
+end
+
 -- The loot master changes (10.10): every copy ends the previous one's sessions (their open calls
 -- close, their listings and results stay, the answers held for them go), the previous loot master's
 -- own included, and the new one doesn't take them over. Leaving the group forgets every session.
+-- Joining one asks for a catch-up.
 local master
+local grouped = false
 local function lootMasterChanged()
   if not IsInGroup() then
     ns.SessionStore.Clear()
-    own, passes = { sessions = {}, corpse = {}, copies = {} }, {}
+    local db = Session.saved
+    db.own, db.passes = { sessions = {}, corpse = {}, copies = {}, opened = 0 }, {}
+    own, passes = db.own, db.passes
+    for seq in pairs(last) do
+      if seq ~= "sessions" then last[seq] = nil end
+    end
+    answer, again, due = nil, false, false
   end
   local now = ns.Roles.LootMaster()
   if master and now ~= master then
@@ -909,15 +1204,48 @@ local function lootMasterChanged()
     end
   end
   master = now
+  if IsInGroup() and not grouped then ask() end
+  grouped = IsInGroup()
   schedule()
 end
 
+-- At login or /reload: a loot master change missed while away ends every saved session whose owner
+-- isn't the game-named loot master, this player's own included (10.10); then, in a group, it asks.
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+  if (isLogin or isReload) and IsInGroup() then
+    local now = ns.Roles.LootMaster()
+    if now ~= me() then
+      for sessionId in pairs(own.sessions) do endOwn(sessionId) end
+    end
+    for _, session in ipairs(ns.SessionStore.List()) do
+      if session.owner ~= now and not session.ended then
+        ns.SessionStore.End(session.owner, session.sid)
+        log("ended " .. session.owner .. "'s session " .. session.sid
+          .. ": they are no longer the loot master.")
+      end
+    end
+    -- A Pass the /reload may have caught in the queue goes again while its call is open, out of
+    -- practice mode (it stays saved for a later /reload).
+    for key in pairs(ns.Practice() and {} or passes) do
+      local owner, sessionId, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
+      local open = owner == now and not ns.IsPlayer(now)
+        and ns.SessionStore.OpenCall(owner, sessionId, tonumber(copy))
+      if open and open.rev == tonumber(call) then
+        Session.Send("X", { sid = sessionId, copy = open.copy, call = open.rev },
+          { to = now, stamps = { at = "answer:" .. key }, still = function() return not ns.Practice() end })
+      end
+    end
+    grouped = false
+  end
+  lootMasterChanged()
+end)
 ns.On("PARTY_LOOT_METHOD_CHANGED", lootMasterChanged)
 ns.On("GROUP_ROSTER_UPDATE", lootMasterChanged)
-ns.On("PLAYER_ENTERING_WORLD", lootMasterChanged)
 ns.Drops.OnChange(schedule)
 ns.Raids.OnLoad(schedule)
 -- Rolls loads after this file.
 ns.On("ADDON_LOADED", function(addon)
-  if addon == ns.name then ns.Rolls.OnChange(schedule) end
+  if addon ~= ns.name then return end
+  ns.Rolls.OnChange(schedule)
+  everyTwoMinutes()
 end)
