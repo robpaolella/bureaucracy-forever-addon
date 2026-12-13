@@ -58,6 +58,7 @@ function SessionStore.End(owner, sid)
   for key in pairs(saved.answers) do
     if key:sub(1, #prefix) == prefix then saved.answers[key] = nil end
   end
+  ns.Session.Changed()
 end
 
 -- Ends every session the owner holds here (the loot master changed, 10.10). Returns their sids.
@@ -87,6 +88,7 @@ end
 -- Forgets every session: the player left the group (10.7).
 function SessionStore.Clear()
   saved.sessions, saved.answers, saved.summaries = {}, {}, {}
+  ns.Session.Changed()
 end
 
 -- Whether the owner's newest E (10.12) ends a session opened at at that it doesn't list.
@@ -118,6 +120,7 @@ function SessionStore.Apply(owner, fields)
     if copy.stage and fields.rev <= copy.stage.rev then return false end
     copy.stage = fields
   end
+  ns.Session.Changed()
   return true
 end
 

@@ -1921,5 +1921,24 @@ describe("The loot session (#242)", function()
       wow.disband()
       assert.same({}, Session.View())
     end)
+
+    it("tells Session.OnChange when what it holds changes, and not when nothing did", function()
+      local changes = 0
+      Session.OnChange(function() changes = changes + 1 end)
+      receive(B2)
+      assert.equal(1, changes)
+      receive(B2) -- a repeat changes nothing
+      assert.equal(1, changes)
+      receive(L2)
+      assert.equal(2, changes)
+      assert.is_true(Session.Pass(SID, 2))
+      assert.equal(3, changes)
+      wow.state.lootMethod = { "master", 2, 3 } -- the previous loot master's sessions end
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      assert.is_true(changes > 3)
+      local ended = changes
+      wow.disband()
+      assert.is_true(changes > ended)
+    end)
   end)
 end)

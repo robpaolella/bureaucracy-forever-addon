@@ -34,6 +34,14 @@ local CHUNKED = { B = true, L = true, A = true, T = true, U = true, E = true }
 -- on the GUILD channel (only P) }.
 local kinds = {}
 
+-- Session.OnChange(fn): fn runs after what this copy holds changes: a listing, call or result kept, a
+-- session ended or forgotten, a Pass made (#232: the members' requests redraw on it).
+local changeHooks = {}
+function Session.OnChange(fn) changeHooks[#changeHooks + 1] = fn end
+function Session.Changed()
+  for _, fn in ipairs(changeHooks) do fn() end
+end
+
 -- Registers kind (one capital letter, never K, which is the transport's own) and its definition.
 function Session.Register(kind, def)
   assert(type(kind) == "string" and kind:find("^%u$") and kind ~= "K", "Session: bad kind " .. tostring(kind))
@@ -910,6 +918,7 @@ function Session.Pass(sessionId, copy)
   end
   Session.Keep()
   passes[key] = true
+  Session.Changed()
   return true
 end
 

@@ -26,6 +26,7 @@ Modules\Roles.lua
 Modules\Hub.lua
 Modules\Session.lua
 Modules\SessionStore.lua
+Modules\Requests.lua
 Modules\Inbox.lua
 Modules\Practice.lua
 Modules\Popup.lua
@@ -43,4 +44,5 @@ Modules\Invites.lua
 Modules\Loot.lua
 Modules\Settings.lua
 Modules\Window.lua
+Modules\RollPopup.lua
 Inbox.lua
