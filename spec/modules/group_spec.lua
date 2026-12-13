@@ -542,6 +542,12 @@ describe("the Group section", function()
       open()
     end
 
+    -- Runs a button's own script, then the hooks on it.
+    local function hover(piece, script)
+      piece.scripts[script](piece)
+      for _, fn in ipairs(piece.hooks and piece.hooks[script] or {}) do fn(piece) end
+    end
+
     local function click(piece) wow.click(function() piece.scripts.OnClick(piece) end) end
 
     local function wait(seconds)
@@ -731,6 +737,20 @@ describe("the Group section", function()
         assert.is_true(invite().disabled)
         assert.are.equal("No one is on the roster.", invite().reasonText:GetText())
         assert.is_true(invite().reasonText:IsShown())
+      end)
+
+      it("says the reason in its tooltip too, only while greyed", function()
+        roster(2)
+        local button = invite()
+        hover(button, "OnEnter")
+        assert.is_false(GameTooltip:IsShown())
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = { ME, "Member 1" }, false, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        hover(button, "OnEnter")
+        assert.is_true(GameTooltip:IsShown())
+        assert.same({ "Invite roster", "Only the party leader can invite." }, GameTooltip.lines)
+        hover(button, "OnLeave")
+        assert.is_false(GameTooltip:IsShown())
       end)
 
       it("greys it when nothing is left to invite", function()

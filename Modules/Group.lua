@@ -591,6 +591,15 @@ function Group.Build(section)
   end })
   page.invite:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -(ROW_HEIGHT + ROW_GAP))
   page.inviteWords = Group.INVITE_ROSTER
+  -- Greyed, it says why under it and in its tooltip, as the row buttons do.
+  page.invite:HookScript("OnEnter", function(self)
+    if not page.reason then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(Group.INVITE_ROSTER)
+    GameTooltip:AddLine(page.reason)
+    GameTooltip:Show()
+  end)
+  page.invite:HookScript("OnLeave", function() GameTooltip:Hide() end)
   page.skip = KitControls.Checkbox(body, Group.SKIP, ns.Invites.SkipDeclined(), function(ticked)
     ns.Invites.SetSkipDeclined(ticked)
   end)
