@@ -168,8 +168,7 @@ end
 --   pasted }, tip (lines) }; off, the Not a guild run row: { choice = "off", selected, text, tip }.
 --   With no raid loaded, rows is empty and off is nil.
 -- Sync.HelperLine(), Sync.WhereLine(): the helper's line and where the player is, as text.
--- Sync.RaidLine(): the tooltip's raid line. Sync.TooltipLines(): { { text, kind }, ... }, kind
---   "title", "text", "warning" or "hint".
+-- Sync.RaidLine(): the minimap tooltip's raid line (Minimap.TooltipLines).
 -- Pieces the other drawing code shares: Sync.Plain(text) (shows "|" as typed), Sync.Clock(at),
 --   Sync.Plural(count, one, many), Sync.RaidName(raid), Sync.GoneName(gone), Sync.When(raid),
 --   Sync.ReserveCounts(snapshot) (players, reserves) and Sync.LootMaster() (a name, or nil when
@@ -353,21 +352,6 @@ function Sync.RaidLine()
   if status.activeBy == "off" then return "Not a guild run." end
   if #raids == 0 then return "No raids loaded." end
   return "No raid chosen yet."
-end
-
-function Sync.TooltipLines()
-  local lines = {
-    { "Bureaucracy Forever", "title" },
-    { Sync.RaidLine(), "text" },
-  }
-  local count = #ns.Tracking.Pending()
-  if count > 0 then
-    local noun = count == 1 and " hand-out" or " hand-outs"
-    lines[#lines + 1] = { count .. noun .. " not confirmed", "warning" }
-  end
-  lines[#lines + 1] = { "Click: open the window", "hint" }
-  lines[#lines + 1] = { "Drag: move the button", "hint" }
-  return lines
 end
 
 -- The paste result for one outcome: a refused text keeps the box; a newer add-on's text links.

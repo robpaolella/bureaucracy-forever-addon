@@ -1,6 +1,6 @@
 local wow = require("spec.support.wow")
 
--- The Sync tab's status and raid list, and the minimap tooltip, as data (#218): called as
+-- The Sync tab's status and raid list, and the minimap tooltip's raid line, as data (#218): called as
 -- functions, no frame read.
 local NOW = 1792000000
 local DAY = os.date("%a %d %b", NOW)
@@ -229,28 +229,18 @@ describe("the Sync tab's data", function()
     assert.are.equal("You're in Molten Core (instance 409).", Sync.WhereLine())
   end)
 
-  describe("the minimap tooltip", function()
+  describe("the minimap tooltip's raid line", function()
     before_each(function() start() end)
 
-    local function raidLine() return Sync.TooltipLines()[2] end
-
-    it("gives the raid line for each selection", function()
-      assert.are.same({ "No raids loaded.", "text" }, raidLine())
+    it("gives the raid line for each selection, as the tooltip's fourth line", function()
+      assert.are.equal("No raids loaded.", Sync.RaidLine())
       load(MC)
-      assert.are.same({ "No raid chosen yet.", "text" }, raidLine())
+      assert.are.equal("No raid chosen yet.", Sync.RaidLine())
       ns.Selection.ChooseRaid("raid00001")
-      assert.are.same({ "Molten Core · " .. DAY, "text" }, raidLine())
+      assert.are.equal("Molten Core · " .. DAY, Sync.RaidLine())
       ns.Selection.ChooseOff()
-      assert.are.same({ "Not a guild run.", "text" }, raidLine())
-      assert.are.equal(ns.UI.RaidLine(), Sync.RaidLine())
-    end)
-
-    it("gives the title and hints, and no warning with nothing to confirm", function()
-      assert.are.same({
-        { "Bureaucracy Forever", "title" }, { "No raids loaded.", "text" },
-        { "Click: open the window", "hint" }, { "Drag: move the button", "hint" },
-      }, Sync.TooltipLines())
-      assert.are.same(Sync.TooltipLines(), ns.UI.TooltipLines())
+      assert.are.equal("Not a guild run.", Sync.RaidLine())
+      assert.are.equal(Sync.RaidLine(), ns.Minimap.TooltipLines()[4])
     end)
   end)
 

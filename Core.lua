@@ -131,7 +131,7 @@ SlashCmdList.BUREAUCRACYFOREVER = function(input)
   elseif command == "version" then
     ns.Print("version " .. tostring(ns.version) .. ".")
   elseif command == "minimap" then
-    ns.UI.ShowMinimapButton(not ns.UI.button:IsShown())
+    ns.Minimap.Show(not ns.Minimap.IsShown())
     ns.Window.Refresh() -- Settings' toggle follows it
   elseif command == "log" then
     printLog()
