@@ -556,36 +556,40 @@ end
 -- (returned with "boss"): the boss list carries on only if who gets it hasn't changed meanwhile. Returns
 -- the award operation or hand-out, or nil and why: "boss" (ask for the boss first, then expect),
 -- "changed" (no such row now), "not ready" (the button is greyed or not shown, or a name is needed),
--- "not listed" (the name isn't in the menu, or wasn't at the kill), "answer changed", "pick changed" or
+-- "not listed" (the name isn't in the menu, or wasn't at the kill), "answer changed", "pick changed"
+-- (a menu's expect: the raid, or for Disenchant/bank the pick, changed while it was open) or
 -- the refusals of Owed.Award, Popup.SetDBPick, Popup.PickBoss, Popup.Give, Popup.GiveDB and
 -- Popup.GiveCouncil. A refusal records nothing and leaves its note in the row (Loot.Note).
 function Loot.Act(key, action, boss, expect, char)
   ns.Owed.PostWaiting()
   local row = rowOf(key)
   if not row then return nil, "changed" end
+  local function refuse(why)
+    notes[key] = refusal(why)
+    ns.Log("Loot: " .. action .. " on " .. tostring(row.link) .. " refused: " .. tostring(why))
+    ns.Window.Refresh()
+    return nil, why
+  end
   local button
   for _, b in ipairs(Loot.Actions(row, ns.Popup.IsLootMaster())) do
     if b.key == (action == "else" and "more" or action) and action ~= "pick" then button = b end
   end
-  if not button or button.reason or (action == "else" and row.unresolved) then return nil, "not ready" end
+  if not button or button.reason or (action == "else" and row.unresolved) then return refuse("not ready") end
   local entry
-  if action == "else" or (action == "db" and not button.pick) then
-    if not char then return nil, "not ready" end
+  if char and action ~= "award" then
     entry = chosen(row, action, char)
-    if not entry then return nil, "not listed" end
+    if not entry then return refuse("not listed") end
+  elseif action == "else" or (action == "db" and not button.pick) or char then
+    return refuse("not ready")
   end
   local pick = action == "db" and (button.pick or entry.char) or nil
   local meant = table.concat({ tostring(row.raid), action, tostring(pick
     or (action == "else" and entry.char) or (row.kind .. ":" .. row.names[1])) }, ";")
+  if expect and expect ~= meant then return refuse(action == "db" and "pick changed" or "answer changed") end
   if not boss and needsBoss(row) then return nil, "boss", meant end
-  local done, why
   local award = awardOf(row, action, entry)
-  if expect and expect ~= meant then
-    why = action == "db" and "pick changed" or "answer changed"
-  else
-    done = true
-    if action == "db" and not button.pick then done, why = ns.Popup.SetDBPick(pick, row.raid) end
-  end
+  local done, why = true, nil
+  if action == "db" and not button.pick then done, why = ns.Popup.SetDBPick(pick, row.raid) end
   if done and row.drop then
     award.boss = boss
     done, why = ns.Owed.Award(row.drop, award)
@@ -600,10 +604,8 @@ function Loot.Act(key, action, boss, expect, char)
       done, why = ns.Popup.Give(row.slot, row.item, row.names[1])
     end
   end
-  notes[key] = not done and refusal(why) or nil
-  if not done then
-    ns.Log("Loot: " .. action .. " on " .. tostring(row.link) .. " refused: " .. tostring(why))
-  end
+  if not done then return refuse(why) end
+  notes[key] = nil
   ns.Window.Refresh()
   return done, why
 end
@@ -847,6 +849,19 @@ local function nameWords(name) return ns.Window.ClassColour(name) .. plain(name)
 -- the row whose menu is open, so it closes once that row leaves the list.
 local menuOf
 local made = {} -- kind -> { menu, sig }
+
+-- Whether a drawn row's menus open upward: from the last two rows, as design B's do, so the list's
+-- foot doesn't cut them off.
+function Loot.OpensUp(row)
+  local shown, index = 0, nil
+  for _, r in ipairs(list.rows) do
+    if r:IsShown() then
+      shown = shown + 1
+      if r == row then index = shown end
+    end
+  end
+  return index ~= nil and index >= shown - 1
+end
 local function openMenu(kind, anchor, key, items, onPick, width, most)
   local sig = { key, tostring(width) }
   for _, item in ipairs(items) do
@@ -862,7 +877,11 @@ local function openMenu(kind, anchor, key, items, onPick, width, most)
   end
   Kit.OpenMenu(cached.menu, anchor)
   cached.menu:ClearAllPoints()
-  cached.menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Kit.space.group)
+  if Loot.OpensUp(anchor:GetParent()) then
+    cached.menu:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, Kit.space.group)
+  else
+    cached.menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Kit.space.group)
+  end
   menuOf = key
   return cached.menu
 end
@@ -881,10 +900,12 @@ local function openAward(anchor, key, action)
   for _, entry in ipairs(names.away) do
     items[#items + 1] = { words = plain(entry.char), sub = Loot.AWAY, disabled = true }
   end
+  -- A choice made after the raid, or the disenchant/bank pick, changed is refused (Loot.Act's expect).
+  local raid = tostring(anchor:GetParent().model.raid)
   Loot.awardMenu = openMenu("award", anchor, key, items, function(item)
     local char = choices[item.id]
     if not char then return end
-    local _, why, meant = Loot.Act(key, action, nil, nil, char)
+    local _, why, meant = Loot.Act(key, action, nil, table.concat({ raid, action, char }, ";"), char)
     if why == "boss" then askBoss(anchor, key, action, meant, char) end
   end, action == "db" and DB_MENU or AWARD_MENU, AWARD_MOST)
 end

@@ -976,8 +976,9 @@ describe("the loot list", function()
         assert.same({ "Award to someone else", "Leave it for now | stays in Drops" }, menuWords(menu))
         assert.equal(1, #menu.separators)
         assert.equal(240, menu:GetWidth())
-        assert.same({ "TOPRIGHT", row.more, "BOTTOMRIGHT" }, { menu.points[1].point,
-          menu.points[1].relativeTo, menu.points[1].relativePoint })
+        -- From the last two rows a menu opens upward.
+        assert.same({ "BOTTOMRIGHT", row.more, "TOPRIGHT", 4 }, { menu.points[1].point,
+          menu.points[1].relativeTo, menu.points[1].relativePoint, menu.points[1].y })
         -- Leave it for now closes the menu and changes nothing.
         choose(menu, "Leave it for now")
         assert.is_false(menu:IsShown())
@@ -985,6 +986,75 @@ describe("the loot list", function()
         assert.equal(1, #lines())
         assert.equal(1, #drawn())
         assert.equal("held", ns.Drops.Get(ns.Loot.Rows()[1].drop).state)
+      end)
+
+      it("opens a menu downward from a row above the last two, and upward from the last two", function()
+        load()
+        for _, item in ipairs({ 2, 3, 4, 6 }) do hold(item) end
+        open()
+        local rows = drawn()
+        press(rows[2].more)
+        local menu = ns.Loot.moreMenu
+        assert.same({ "TOPRIGHT", rows[2].more, "BOTTOMRIGHT", -4 }, { menu.points[1].point,
+          menu.points[1].relativeTo, menu.points[1].relativePoint, menu.points[1].y })
+        menu = someone(rows[3])
+        assert.same({ "BOTTOMRIGHT", rows[3].more, "TOPRIGHT" }, { menu.points[1].point,
+          menu.points[1].relativeTo, menu.points[1].relativePoint })
+        press(rows[1].db)
+        assert.same({ "TOPRIGHT", rows[1].db }, { ns.Loot.awardMenu.points[1].point,
+          ns.Loot.awardMenu.points[1].relativeTo })
+      end)
+
+      it("hands nothing out from a chooser left open while the raid or the pick changed", function()
+        load()
+        corpse({ { id = 6 } })
+        open()
+        press(drawn()[1].db)
+        local menu = ns.Loot.awardMenu
+        -- A disenchant/bank pick is remembered elsewhere before a name is chosen.
+        assert(ns.Popup.SetDBPick(CORWIN))
+        local row = menu.rows[2] -- the first name, Ashla Brightwater
+        wow.click(function() row.scripts.OnClick(row) end)
+        wow.advance(1)
+        assert.same({}, wow.gives)
+        assert.equal(0, #ops())
+        assert.equal(CORWIN, ns.Popup.DBPick("raid00001"))
+        assert.equal("The disenchant/bank character changed. Check the list and choose again.",
+          drawn()[1].note:GetText())
+        -- Award to someone else after the raid changed.
+        local other = tree({ raid = "raid00002", code = "SHY002" })
+        ns.Raids.Load(assert(ns.Snapshot.Validate(other, "0.1.0")), "pasted")
+        menu = someone(drawn()[1])
+        assert(ns.Selection.ChooseRaid("raid00002"))
+        wow.advance(1)
+        row = menu.rows[3]
+        wow.click(function() row.scripts.OnClick(row) end)
+        wow.advance(1)
+        assert.same({}, wow.gives)
+        assert.equal(0, #ops())
+        assert.equal(0, #ns.Records.Ops("raid00002"))
+        assert.equal("It couldn't be done.", drawn()[1].note:GetText())
+      end)
+
+      it("says why when a name chosen can't be given it any more", function()
+        load()
+        hold(2)
+        open()
+        local menu = someone(drawn()[1])
+        -- Maelis leaves the group while the menu is open.
+        local group = {}
+        for _, name in ipairs(wow.state.group) do
+          if name ~= MAELIS then group[#group + 1] = name end
+        end
+        wow.state.group = group
+        local row
+        for _, r in ipairs(menu.rows) do
+          if strip(r.text:GetText()) == MAELIS then row = r end
+        end
+        wow.click(function() row.scripts.OnClick(row) end)
+        wow.advance(1)
+        assert.equal(0, #ops())
+        assert.equal("It couldn't be done.", drawn()[1].note:GetText())
       end)
 
       it("lists who was at the kill by name, with their reserve, then those who weren't, greyed", function()
@@ -1129,7 +1199,7 @@ describe("the loot list", function()
         press(drawn()[1].db)
         local menu = ns.Loot.awardMenu
         assert.is_true(menu:IsShown())
-        assert.same({ "TOPRIGHT", drawn()[1].db, "BOTTOMRIGHT" }, { menu.points[1].point,
+        assert.same({ "BOTTOMRIGHT", drawn()[1].db, "TOPRIGHT" }, { menu.points[1].point,
           menu.points[1].relativeTo, menu.points[1].relativePoint })
         local list = menuWords(menu)
         assert.equal("Disenchant/bank: choose the character to give to.", list[1])
