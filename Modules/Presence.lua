@@ -3,10 +3,10 @@
 -- login or /reload while grouped and on joining a group, answered after 2 to 5 seconds, at most one
 -- every 10 seconds; and on the GUILD channel 10 seconds after login or /reload, answered after 5 to
 -- 30 seconds, at most one every 60 seconds (kept across a /reload, so repeated ones never send
--- more). One answer covers every ask heard before it goes. Sending on GUILD is `sendGuild` below, the
--- one place a failed Forever check removes. Each copy keeps, for this session only, who in the group
--- and who in the guild has the add-on and their version, from the sender the game reports (never a
--- name inside a message). A group name leaves with the group; a guild name leaves when the guild
+-- more). One answer covers every ask heard before it goes. Sending on GUILD is `send` below with the
+-- guild channel, the one place a failed Forever check removes. Each copy keeps, for this session
+-- only, who in the group and who in the guild has the add-on and their version, from the sender the game
+-- reports (never a name inside a message). A group name leaves with the group; a guild name leaves when the guild
 -- roster shows the person offline or out of the guild. Only online add-on users are seen: online
 -- without the add-on looks the same as offline. A member's copy raises the update notice when the
 -- game-named loot master's version, heard on the group channel, is newer than its own. The loot
@@ -26,10 +26,13 @@ local GUILD_LOGIN = 10      -- seconds after login or /reload before the guild a
 local ROSTER_EVERY = 60     -- seconds between looks at the guild roster while someone is listed
 local FRESH = 30            -- seconds a name just heard from is kept whatever the roster says
 
--- Each channel: its limits, what waits to be sent ({ reply }), when it last sent (GetTime), and who
+-- Each channel: its limits, who may be sent to (eligible), what waits for its time ({ reply }),
+-- the message in the sending queue not yet sent (its fields), when one last left (GetTime), and who
 -- has the add-on there ({ [name] = { version, at } }).
-local group = { min = 10, from = 2, to = 5, seen = {} }
-local guild = { min = 60, from = 5, to = 30, seen = {}, target = "GUILD" }
+local group = { min = 10, from = 2, to = 5, seen = {}, eligible = function() return IsInGroup() end }
+local guild = { min = 60, from = 5, to = 30, seen = {}, target = "GUILD",
+  eligible = function() return IsInGuild() end }
+local RETRY = 5             -- seconds before a presence the queue refused is tried again
 
 local hooks = {}
 function Presence.OnChange(fn) hooks[#hooks + 1] = fn end
@@ -37,29 +40,38 @@ local function changed()
   for _, fn in ipairs(hooks) do fn() end
 end
 
--- Sends P on a channel, now, if the player may: in a group (or the guild) and out of the 10 or 60
--- seconds since the last. Returns true once queued. A test sets Presence.muted to count a queue's
--- messages without it.
+-- Queues P on a channel; the time it leaves, not the time it was queued, starts the 10 or 60 seconds
+-- (a boss fight or a refusal may hold it), and one never waits behind another: a later reply of 1
+-- joins the one waiting. This is the only place presence is sent, on GUILD included (the one place a
+-- failed Forever check removes). Returns false when the queue refused it. A test sets Presence.muted
+-- to count a queue's messages without it.
 local function send(channel, reply)
-  if Presence.muted then return false end
-  local ok = ns.Session.Send("P", { reply = reply, version = ns.version },
-    { to = channel.target })
-  if ok then channel.lastAt = GetTime() end
-  return ok
-end
-
-local sendGroup = function(reply) return send(group, reply) end
--- The only place presence goes on the GUILD channel, and the only one that remembers the time.
-local sendGuild = function(reply)
-  if not IsInGuild() then return false end
-  local ok = send(guild, reply)
-  if ok and ns.db then ns.db.presenceGuildAt = time() end
+  if Presence.muted then return true end
+  if channel.queued then
+    channel.queued.reply = math.max(channel.queued.reply, reply)
+    return true
+  end
+  local fields = { reply = reply, version = ns.version }
+  -- Set first: the queue may send it before Session.Send returns.
+  channel.queued = fields
+  local ok = ns.Session.Send("P", fields, { to = channel.target,
+    still = function()
+      if channel.eligible() then return true end
+      channel.queued = nil
+      return false
+    end,
+    sent = function()
+      channel.queued, channel.lastAt = nil, GetTime()
+      if channel == guild and ns.db then ns.db.presenceGuildAt = time() end
+    end })
+  if not ok and channel.queued == fields then channel.queued = nil end
   return ok
 end
 
 -- Asks (reply 1) or answers (reply 0) on a channel after delay seconds, never sooner than its limit
 -- allows. A waiting one is joined by a later one: an ask also answers, so a waiting ask stays one.
-local function queue(channel, reply, delay, sender)
+-- A send the queue refuses is tried again.
+local function queue(channel, reply, delay)
   if channel.waiting then
     channel.waiting.reply = math.max(channel.waiting.reply, reply)
     return
@@ -68,29 +80,21 @@ local function queue(channel, reply, delay, sender)
   local function go()
     local wait = channel.lastAt and channel.lastAt + channel.min - GetTime() or 0
     if wait > 0 then return C_Timer.After(wait, go) end
-    local waiting = channel.waiting
-    channel.waiting = nil
-    sender(waiting.reply)
+    if not channel.eligible() then
+      channel.waiting = nil
+      return
+    end
+    if send(channel, channel.waiting.reply) then
+      channel.waiting = nil
+    else
+      C_Timer.After(RETRY, go)
+    end
   end
   C_Timer.After(delay, go)
 end
 
 local function between(channel)
   return channel.from + math.random() * (channel.to - channel.from)
-end
-
--- Asks the group who runs the add-on.
-local function askGroup(delay)
-  queue(group, 1, delay or SETTLE, function(reply)
-    if IsInGroup() then sendGroup(reply) end
-  end)
-end
-
--- Asks the guild, 10 seconds from now; an answer is a reply of 0.
-local function askGuild(delay)
-  queue(guild, 1, delay or GUILD_LOGIN, function(reply)
-    if IsInGuild() then sendGuild(reply) end
-  end)
 end
 
 -- What this copy keeps ------------------------------------------------------------------------------
@@ -105,7 +109,14 @@ end
 
 -- The loot master's version heard on the group channel, as a member's update notice: once per
 -- version (Notice keeps the newest raised). Officers keep the snapshot's notice and link.
+local wasMaster = false
 local function checkMaster()
+  -- Who is out of date is shown only on the loot master's copy, so the lists change with the role.
+  local isMaster = ns.IsPlayer(ns.Roles.LootMaster())
+  if isMaster ~= wasMaster then
+    wasMaster = isMaster
+    changed()
+  end
   if ns.Roles.IsOfficerMode() then return end
   local master = ns.Roles.LootMaster()
   local seen = master and not ns.IsPlayer(master) and entry(group, bare(master))
@@ -145,15 +156,7 @@ function Presence.Heard(fields, sender, channel)
   local kept = onGuild and guild or group
   kept.seen[name] = { version = fields.version, at = GetTime() }
   if fields.reply == 1 then
-    if onGuild then
-      queue(guild, 0, between(guild), function(reply)
-        if IsInGuild() then sendGuild(reply) end
-      end)
-    else
-      queue(group, 0, between(group), function(reply)
-        if IsInGroup() then sendGroup(reply) end
-      end)
-    end
+    queue(kept, 0, between(kept))
   end
   if onGuild then
     askRoster()
@@ -267,14 +270,15 @@ end)
 ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
   if not (isLogin or isReload) then return end
   grouped = IsInGroup()
-  if grouped then askGroup() end
-  if IsInGuild() then askGuild() end
+  if grouped then queue(group, 1, SETTLE) end
+  if IsInGuild() then queue(guild, 1, GUILD_LOGIN) end
 end)
 
 ns.On("GROUP_ROSTER_UPDATE", function()
   if grouped == nil then return end
   local now = IsInGroup()
-  if now and not grouped then askGroup() end
+  if now and not grouped then queue(group, 1, SETTLE) end
+  if not now then group.queued = nil end
   grouped = now
   pruneGroup()
   checkMaster()

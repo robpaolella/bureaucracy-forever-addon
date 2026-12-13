@@ -252,7 +252,7 @@ describe("Presence (#243)", function()
       tick(5)
       -- 2 to 5 seconds on, but the 10 seconds since the first are not up.
       assert.equal(1, #sent())
-      tick(5)
+      tick(6)
       assert.equal(2, #sent())
       assert.equal("P;0;" .. ns.version, sent()[2][1])
     end)
@@ -316,8 +316,9 @@ describe("Presence (#243)", function()
       receive("P;1;1.0.0", CY, "GUILD")
       tick(49)
       assert.equal(1, #sent())
-      -- The answer was due within 30 seconds of the ask, and goes at the 60 seconds' end.
-      tick(11)
+      -- The answer was due within 30 seconds of the ask, and goes when 60 seconds have passed since
+      -- the first one left.
+      tick(12)
       assert.equal(2, #sent())
       assert.equal("P;0;" .. ns.version, sent()[2][1])
     end)
@@ -352,6 +353,58 @@ describe("Presence (#243)", function()
       wow.fire("ENCOUNTER_END", 1, "Lucifron")
       tick(5)
       assert.equal(1, #sent())
+    end)
+
+    it("counts the limit from when a held message leaves, not when it was queued", function()
+      wow.state.inGuild = true
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      wow.fire("ENCOUNTER_START", 1, "Lucifron")
+      tick(60)
+      wow.fire("ENCOUNTER_END", 1, "Lucifron")
+      tick(2)
+      assert.equal(1, #sent())
+      -- An ask heard now is answered once 60 seconds have passed since that message left.
+      receive("P;1;1.0.0", CY, "GUILD")
+      tick(55)
+      assert.equal(1, #sent())
+      tick(10)
+      assert.equal(2, #sent())
+    end)
+
+    for _, channel in ipairs({ "group", "GUILD" }) do
+      it("tries again when the sending queue was full, on " .. channel, function()
+        wow.state.inGuild = channel == "GUILD"
+        if channel == "GUILD" then wow.state.group, wow.state.groupIsRaid = nil, false end
+        wow.fire("PLAYER_ENTERING_WORLD", true, false)
+        wow.fire("ENCOUNTER_START", 1, "Lucifron")
+        if channel == "GUILD" then wow.state.group, wow.state.groupIsRaid = { DEE, RAE }, true end
+        for _ = 1, 100 do ns.Session.Send("C", {}, { to = RAE, unkeyed = true }) end
+        tick(30)
+        wow.fire("ENCOUNTER_END", 1, "Lucifron")
+        tick(200)
+        local found = false
+        for _, m in ipairs(sent()) do found = found or (channel == "GUILD") == (m[2] == "GUILD") end
+        assert.is_true(found)
+      end)
+    end
+
+    it("tells the screens when the loot master's role changes who shows as out of date", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      ns.version = "2.1.0"
+      receive("P;0;2.0.0", ANA)
+      local told = 0
+      P.OnChange(function() told = told + 1 end)
+      wow.state.lootMethod = { "master", 0, 0 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      assert.equal(1, told)
+      assert.is_true(P.OutOfDate(ANA))
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      assert.equal(1, told)
+      wow.state.lootMethod = { "master", 2, 2 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      assert.equal(2, told)
+      assert.is_nil(P.OutOfDate(ANA))
     end)
 
     it("sends only presence: never an award operation", function()
