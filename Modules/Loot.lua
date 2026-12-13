@@ -276,7 +276,8 @@ local function failedTakes()
 end
 
 -- The open loot window's copies to list: at or above the threshold, with master loot on, on a guild
--- run, none of a give in flight, none a Take all failed to take. { slot, item, link, quality, cands }.
+-- run, none of a give in flight, none a Take all failed to take. { slot, item, link, quality, source
+-- (the corpse), cands }.
 local function corpse()
   local list = {}
   if ns.LootWindow.fake or not masterLootOn() or ns.Selection.IsQuiet() then return list end
@@ -290,7 +291,8 @@ local function corpse()
     local item = itemOf(link)
     local quality = select(5, ns.LootWindow.SlotInfo(slot))
     if item and quality and quality >= threshold and not giving[slot] then
-      local key = tostring((ns.LootWindow.SourceInfo(slot))) .. ";" .. link
+      local source = ns.LootWindow.SourceInfo(slot)
+      local key = tostring(source) .. ";" .. link
       if (failed[key] or 0) > 0 then
         failed[key] = failed[key] - 1
       else
@@ -300,7 +302,7 @@ local function corpse()
           if not name then break end
           cands[#cands + 1] = name
         end
-        list[#list + 1] = { slot = slot, item = item, link = link, quality = quality,
+        list[#list + 1] = { slot = slot, item = item, link = link, quality = quality, source = source,
           cands = #cands > 0 and cands or nil }
       end
     end
@@ -329,12 +331,10 @@ function Loot.Rows()
     contexts[key] = contexts[key] or context(raidId, roster)
     return contexts[key]
   end
+  local later = {}
   local function add(row, raidId, cands)
-    local ctx = ctxOf(raidId)
-    local ek = tostring(raidId) .. ";" .. row.item
-    earlier[ek] = earlier[ek] or {}
-    resolve(row, ctx, earlier[ek], cands)
     rows[#rows + 1] = row
+    later[#later + 1] = { row, raidId, cands, n = #rows }
   end
   for _, d in ipairs(held()) do
     local row = { key = d.id, drop = d.id, item = d.item, link = d.link, raid = d.raid, boss = d.boss }
@@ -352,10 +352,22 @@ function Loot.Rows()
   end
   local raidId = ns.Selection.Status().activeRaid
   for _, c in ipairs(corpse()) do
-    local row = { key = "slot:" .. c.slot .. ":" .. c.link, slot = c.slot, item = c.item, link = c.link,
-      raid = raidId }
+    local row = { key = "slot:" .. c.slot .. ":" .. tostring(c.source) .. ":" .. c.link, slot = c.slot,
+      item = c.item, link = c.link, raid = raidId }
     describe(row, c.quality)
     add(row, raidId, c.cands)
+  end
+  -- The corpse's copies are answered first, as the pop-up answers them, so the hand-out it makes is
+  -- the one the row shows; the held copies then go to the holders left (#245 review).
+  table.sort(later, function(a, b)
+    if (a[1].slot ~= nil) ~= (b[1].slot ~= nil) then return a[1].slot ~= nil end
+    return a.n < b.n
+  end)
+  for _, entry in ipairs(later) do
+    local row, raid = entry[1], entry[2]
+    local ek = tostring(raid) .. ";" .. row.item
+    earlier[ek] = earlier[ek] or {}
+    resolve(row, ctxOf(raid), earlier[ek], entry[3])
   end
   local total, seen = {}, {}
   for _, row in ipairs(rows) do total[row.item] = (total[row.item] or 0) + 1 end
@@ -914,6 +926,11 @@ function Loot.Refresh(section)
   for _, model in ipairs(rows) do keys[model.key] = true end
   for key in pairs(notes) do
     if not keys[key] then notes[key] = nil end
+  end
+  -- The boss list closes once its copy has left the list (another corpse, a hand-out elsewhere).
+  if asking and not keys[asking.key] then
+    asking = nil
+    if bossMenu then Kit.CloseMenu(bossMenu) end
   end
   tabWords(loot.tabs, { drops = #rows })
   local showRows = state.lists and tab == "drops" and #rows > 0
