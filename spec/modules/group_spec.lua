@@ -315,7 +315,7 @@ describe("the Group section", function()
       assert.are.equal(ME, mine.cells[1])
       assert.are.equal("You", mine.cells[2])
       assert.are.equal("selected", mine.state)
-      assert.are.equal("", lists[1].rows[1].cells[2])
+      assert.are.equal("Not in group", lists[1].rows[1].cells[2])
       assert.are.equal("plain", lists[1].rows[1].state)
     end)
 
@@ -325,7 +325,7 @@ describe("the Group section", function()
       wow.fire("GROUP_ROSTER_UPDATE")
       local lists = drawn()
       assert.are.equal("In group", lists[1].rows[1].cells[2])
-      assert.are.equal("", lists[1].rows[2].cells[2])
+      assert.are.equal("Not in group", lists[1].rows[2].cells[2])
       assert.are.equal("In group", lists[4].rows[1].cells[3])
       -- the player counts in their list once grouped
       assert.are.same({ "Tanks 2 · 1 in group", "Healers 2 · 1 in group", "DPS 1 · 0 in group",
@@ -335,7 +335,7 @@ describe("the Group section", function()
         return out
       end)())
       wow.disband()
-      assert.are.equal("", drawn()[1].rows[1].cells[2])
+      assert.are.equal("Not in group", drawn()[1].rows[1].cells[2])
       assert.are.equal("Tanks 2 · 0 in group", drawn()[1].title .. " " .. drawn()[1].count)
     end)
 
@@ -361,7 +361,7 @@ describe("the Group section", function()
       wow.fire("GROUP_ROSTER_UPDATE")
       lists = drawn()
       assert.are.equal("In group", lists[1].rows[1].cells[2])
-      assert.are.equal("", lists[1].rows[2].cells[2])
+      assert.are.equal("Not in group", lists[1].rows[2].cells[2])
     end)
 
     it("draws the add-on column: version, out of date beside an older one, a dash for unseen", function()
@@ -379,7 +379,7 @@ describe("the Group section", function()
       assert.are.same({ ns.Kit.Color("warn") }, lists[1].rows[2].row.cells[3].textColor)
       assert.are.equal("2.1.0", lists[2].rows[1].cells[3])
       assert.are.equal("–", lists[3].rows[1].cells[3])
-      assert.are.same({ ns.Kit.Color("fg-3") }, lists[3].rows[1].row.cells[3].textColor)
+      assert.are.same({ ns.Kit.Color("fg-3") }, lists[3].rows[1].row.cells[3].text.textColor)
     end)
 
     it("shows the older version without a mark when this isn't the loot master's copy", function()
@@ -520,6 +520,445 @@ describe("the Group section", function()
       open()
       local lists = drawn()
       assert.are.same({ "Tanks", "Stand-by" }, { lists[1].title, lists[2].title })
+    end)
+  end)
+
+  -- The invites (#340) ------------------------------------------------------------------------
+
+  describe("the invites", function()
+    local function names(n)
+      local out = {}
+      for i = 1, n do out[i] = "Member " .. i end
+      return out
+    end
+
+    -- Loads a raid whose roster is the player and Member 1..n (stand-by: Gideon Ashford), shown.
+    local function roster(n, standby)
+      local list = { member(ME, "healer", "priest") }
+      for _, name in ipairs(names(n)) do list[#list + 1] = member(name, "dps", "mage") end
+      load("raidaaaaa", { roster = list,
+        standby = standby or { member("Gideon Ashford", "tank", "warrior") } })
+      assert(ns.Selection.ChooseRaid("raidaaaaa"))
+      open()
+    end
+
+    -- Runs a button's own script, then the hooks on it.
+    local function hover(piece, script)
+      piece.scripts[script](piece)
+      for _, fn in ipairs(piece.hooks and piece.hooks[script] or {}) do fn(piece) end
+    end
+
+    local function click(piece) wow.click(function() piece.scripts.OnClick(piece) end) end
+
+    local function wait(seconds)
+      for _ = 1, seconds * 4 do wow.advance(0.25) end
+    end
+
+    -- Every drawn row by name.
+    local function byName()
+      local out = {}
+      for _, list in ipairs((drawn())) do
+        for _, row in ipairs(list.rows) do out[row.cells[1]] = row end
+      end
+      return out
+    end
+
+    -- A row's Invite button, or nil.
+    local function buttonOf(name)
+      local row = byName()[name].row
+      local button = row.cells[#row.cells]
+      return type(button) == "table" and button.person and button or nil
+    end
+
+    local function notes()
+      local out = {}
+      for _, entry in ipairs(G.Drawn().dyn.pieces) do
+        if entry.piece.tone then out[#out + 1] = entry.piece end
+      end
+      return out
+    end
+
+    describe("the State column and the row buttons", function()
+      it("draws the engine's word for each state, with Invite or Invite again where it applies", function()
+        wow.state.leader = true
+        roster(6)
+        wow.state.group = { ME, "Member 1" }
+        wow.fire("GROUP_ROSTER_UPDATE")
+        wow.click(function() ns.Invites.InviteOne("Member 2") end)
+        wow.click(function() ns.Invites.InviteOne("Member 3") end)
+        wow.click(function() ns.Invites.InviteOne("Member 4") end)
+        wow.click(function() ns.Invites.InviteOne("Member 5") end)
+        wait(4)
+        wow.system("Member 3 declines your group invitation.")
+        wow.system("Cannot find player 'Member 4'.")
+        wow.system("Member 5 is already in a group.")
+        local rows = byName()
+        assert.are.equal("You", rows[ME].cells[2])
+        assert.are.equal("In group", rows["Member 1"].cells[2])
+        assert.are.equal("Invited", rows["Member 2"].cells[2])
+        assert.are.equal("Declined", rows["Member 3"].cells[2])
+        assert.are.equal("Offline or not found", rows["Member 4"].cells[2])
+        assert.are.equal("In another group", rows["Member 5"].cells[2])
+        assert.are.equal("Not in group", rows["Member 6"].cells[2])
+        assert.are.equal("Not in group", rows["Gideon Ashford"].cells[3])
+        assert.is_nil(buttonOf(ME))
+        assert.is_nil(buttonOf("Member 1"))
+        assert.is_nil(buttonOf("Member 2"))
+        assert.are.equal("Invite again", buttonOf("Member 3").label:GetText())
+        assert.are.equal("Invite again", buttonOf("Member 4").label:GetText())
+        assert.are.equal("Invite again", buttonOf("Member 5").label:GetText())
+        assert.are.equal("Invite", buttonOf("Member 6").label:GetText())
+        assert.are.equal("Invite", buttonOf("Gideon Ashford").label:GetText())
+        wait(70)
+        assert.are.equal("No answer", byName()["Member 2"].cells[2])
+        assert.are.equal("Invite again", buttonOf("Member 2").label:GetText())
+      end)
+
+      it("has a last column for the buttons in both tables, adding up to the table", function()
+        roster(2)
+        local tables = {}
+        for _, entry in ipairs(G.Drawn().dyn.pieces) do
+          if entry.piece.rows then tables[#tables + 1] = entry.piece end
+        end
+        assert.are.equal(4, #tables[1].labels)
+        assert.are.equal(5, #tables[#tables].labels)
+        assert.are.equal("", tables[1].labels[4]:GetText())
+        assert.are.equal("", tables[#tables].labels[5]:GetText())
+      end)
+
+      it("sends an invite for a row's button, in the roster and on stand-by", function()
+        wow.state.leader = true
+        roster(2)
+        local button = buttonOf("Member 2")
+        click(button)
+        assert.same({ "Member 2" }, wow.invites)
+        assert.are.equal("Invited", byName()["Member 2"].cells[2])
+        assert.is_nil(buttonOf("Member 2"))
+        click(buttonOf("Gideon Ashford"))
+        wait(2)
+        assert.same({ "Member 2", "Gideon Ashford" }, wow.invites)
+      end)
+
+      it("greys a row's button with the engine's reason in its tooltip", function()
+        roster(2)
+        wow.state.group, wow.state.groupIsRaid = { ME, "Member 1" }, true
+        wow.state.leader, wow.state.assistant = false, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        local button = buttonOf("Member 2")
+        assert.is_true(button.disabled)
+        assert.are.equal("Only the raid leader or an assistant can invite.", button.reason)
+        assert.are.equal("tooltip", button.reasonIn)
+        wow.state.leader = true
+        wow.fire("GROUP_ROSTER_UPDATE")
+        assert.is_falsy(buttonOf("Member 2").disabled)
+      end)
+
+      it("greys a party member's buttons, with the party leader's reason", function()
+        roster(2)
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = { ME, "Member 1" }, false, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        assert.are.equal("Only the party leader can invite.", buttonOf("Member 2").reason)
+      end)
+
+      it("shows each state's tooltip, Declined with its extra line, and Not seen on the dash", function()
+        wow.state.leader = true
+        roster(2)
+        click(buttonOf("Member 1"))
+        wow.system("Member 1 declines your group invitation.")
+        local row = byName()["Member 1"].row
+        local state = row.cells[2]
+        state.scripts.OnEnter(state)
+        local tip = ns.Kit.sharedTooltip
+        assert.is_true(tip:IsShown())
+        assert.are.equal("Declined", tip.lines[1]:GetText())
+        assert.are.equal("They declined the invite.", tip.lines[2]:GetText())
+        assert.are.equal("Invite again sends a new invite.", tip.lines[3]:GetText())
+        state.scripts.OnLeave(state)
+        assert.is_false(tip:IsShown())
+        local dash = byName()["Member 2"].row.cells[3]
+        assert.are.equal("–", dash.text:GetText())
+        dash.scripts.OnEnter(dash)
+        assert.are.equal("Not seen", tip.lines[1]:GetText())
+        assert.are.equal("They're offline, or don't have the add-on.", tip.lines[2]:GetText())
+        dash.scripts.OnLeave(dash)
+        -- No tooltip for a plain state.
+        local none = byName()[ME].row.cells[2]
+        assert.is_nil(none.scripts.OnEnter)
+      end)
+
+      it("redraws the lists when a state changes", function()
+        wow.state.leader = true
+        roster(2)
+        local before = G.Drawn().dyn
+        wow.click(function() ns.Invites.InviteOne("Member 1") end)
+        assert.are_not.equal(before, G.Drawn().dyn)
+      end)
+    end)
+
+    describe("Invite roster", function()
+      local function invite() return G.Drawn().invite end
+
+      it("counts who it would invite and calls the engine with them", function()
+        roster(3)
+        assert.are.equal("Invite roster (3)", invite().label:GetText())
+        assert.is_falsy(invite().disabled)
+        click(invite())
+        assert.same({ "Member 1" }, wow.invites)
+        wait(3)
+        assert.same({ "Member 1", "Member 2", "Member 3" }, wow.invites)
+        assert.are.equal("Invite roster", invite().label:GetText())
+      end)
+
+      it("changes its count with a decline and the Skip people who declined box", function()
+        wow.state.leader = true
+        roster(3)
+        click(invite())
+        wait(3)
+        wow.system("Member 1 declines your group invitation.")
+        wow.join("Member 2")
+        wow.join("Member 3")
+        assert.are.equal("Invite roster", invite().label:GetText())
+        assert.are.equal("Everyone on the roster is in the group or has an invite waiting, except 1 who"
+          .. " declined.", invite().reasonText:GetText())
+        local skip = G.Drawn().skip
+        assert.is_true(skip.ticked)
+        click(skip)
+        assert.is_false(ns.Invites.SkipDeclined())
+        assert.are.equal("Invite roster (1)", invite().label:GetText())
+        click(invite())
+        wait(1)
+        assert.are.equal("Member 1", wow.invites[#wow.invites])
+      end)
+
+      it("greys it with the reason under it when no one is on the roster", function()
+        load("raidaaaaa", { roster = {}, standby = { member(CORWIN, "tank", "warrior") } })
+        assert(ns.Selection.ChooseRaid("raidaaaaa"))
+        open()
+        assert.is_true(invite().disabled)
+        assert.are.equal("No one is on the roster.", invite().reasonText:GetText())
+        assert.is_true(invite().reasonText:IsShown())
+      end)
+
+      it("says the reason in its tooltip too, only while greyed", function()
+        roster(2)
+        local button = invite()
+        hover(button, "OnEnter")
+        assert.is_false(GameTooltip:IsShown())
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = { ME, "Member 1" }, false, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        hover(button, "OnEnter")
+        assert.is_true(GameTooltip:IsShown())
+        assert.same({ "Invite roster", "Only the party leader can invite." }, GameTooltip.lines)
+        hover(button, "OnLeave")
+        assert.is_false(GameTooltip:IsShown())
+      end)
+
+      it("greys it when nothing is left to invite", function()
+        wow.state.leader = true
+        roster(1)
+        wow.join("Member 1")
+        wow.join("Gideon Ashford")
+        assert.is_true(invite().disabled)
+        assert.are.equal("Everyone on the roster is in the group or has an invite waiting.",
+          invite().reasonText:GetText())
+      end)
+
+      it("greys it for a raid member who isn't leader or assistant, and a party member who isn't leader",
+        function()
+          roster(2)
+          wow.state.group, wow.state.groupIsRaid, wow.state.leader = { ME, "Member 1" }, true, false
+          wow.fire("GROUP_ROSTER_UPDATE")
+          assert.are.equal("Only the raid leader or an assistant can invite.", invite().reasonText:GetText())
+          wow.state.groupIsRaid = false
+          wow.fire("GROUP_ROSTER_UPDATE")
+          assert.are.equal("Only the party leader can invite.", invite().reasonText:GetText())
+          wow.state.leader = true
+          wow.fire("GROUP_ROSTER_UPDATE")
+          assert.is_falsy(invite().disabled)
+          assert.is_false(invite().reasonText:IsShown())
+        end)
+
+      it("greys it when the raid is full", function()
+        local inGroup = { ME }
+        for i = 1, 39 do inGroup[#inGroup + 1] = i <= 3 and ("Member " .. i) or ("Stranger " .. i) end
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = inGroup, true, true
+        roster(5)
+        assert.are.equal("The raid is full.", invite().reasonText:GetText())
+        assert.is_true(invite().disabled)
+      end)
+
+      it("says to choose a raid, or that the copy has no roster, with the box off", function()
+        load("raidaaaaa", { startsAt = NOW + HOUR, roster = {}, standby = {} })
+        load("raidbbbbb", { startsAt = NOW + HOUR, name = "Barrow Deeps", roster = false, standby = false })
+        open()
+        assert.are.equal("Choose a raid first.", invite().reasonText:GetText())
+        G.Pick("raidbbbbb")
+        assert.are.equal("This copy of the raid has no roster.", invite().reasonText:GetText())
+        assert.is_true(G.Drawn().skip.disabled)
+      end)
+
+      it("starts the lists lower while a reason shows", function()
+        roster(2)
+        local free = G.Drawn().dyn.points[#G.Drawn().dyn.points].y
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = { ME, "Member 1" }, false, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        assert.is_true(G.Drawn().dyn.points[#G.Drawn().dyn.points].y < free)
+      end)
+    end)
+
+    describe("the notes", function()
+      it("draws the engine's notes after the other raid's note, each with a Dismiss", function()
+        wow.state.leader = true
+        roster(7)
+        click(G.Drawn().invite)
+        wait(5)
+        local list = notes()
+        assert.are.equal(1, #list)
+        assert.are.equal("info", list[1].tone)
+        assert.are.equal("Invited 4: a party holds 5. When the first of them joins, the party becomes a raid "
+          .. "and the other 3 are invited.", list[1].text:GetText())
+        assert.are.equal("Dismiss", list[1].button.text:GetText())
+        click(list[1].button)
+        assert.are.equal(0, #notes())
+        assert.are.equal(0, #ns.Invites.Notes())
+      end)
+
+      it("puts them under the Not the group's raid note", function()
+        wow.state.leader = true
+        load("raidaaaaa", { roster = { member(ME, "dps"), member("Member 1", "dps") }, standby = {} })
+        load("raidbbbbb", { name = "Barrow Deeps", startsAt = NOW + 5 * HOUR,
+          roster = { member(ME, "dps"), member("Member 2", "dps") }, standby = {} })
+        assert(ns.Selection.ChooseRaid("raidaaaaa"))
+        open()
+        G.Pick("raidbbbbb")
+        wow.click(function() ns.Invites.InviteOne("Member 2") end)
+        wow.system("Cannot find player 'Thorn'.")
+        local list = notes()
+        assert.are.equal("warn", list[1].tone)
+        assert.are.equal("info", list[2].tone)
+        assert.are.equal("The game said \"Cannot find player 'Thorn'.\" It doesn't match anyone on"
+          .. " these lists.",
+          list[2].text:GetText())
+      end)
+
+      it("goes on by itself after the party becomes a raid, and says so", function()
+        roster(7)
+        click(G.Drawn().invite)
+        wait(5)
+        assert.are.equal("The other 3 are invited as soon as the party is a raid.",
+          G.Drawn().invite.reasonText:GetText())
+        assert.is_true(G.Drawn().invite.disabled)
+        assert.are.equal("The other 3 are invited as soon as the party is a raid.",
+          buttonOf("Member 7").reason)
+        wow.join("Member 1")
+        wow.advance(0)
+        wait(10)
+        assert.same(names(7), wow.invites)
+        local list = notes()
+        assert.are.equal("The party is now a raid. The other 3 have been invited.", list[1].text:GetText())
+        assert.are.equal("Invite roster", G.Drawn().invite.label:GetText())
+      end)
+
+      it("says why a batch stopped, in a warn note with first words", function()
+        roster(7)
+        click(G.Drawn().invite)
+        wait(5)
+        wow.join("Member 1")
+        wow.advance(0)
+        wow.state.groupIsRaid, wow.state.leader = true, false
+        wow.fire("GROUP_ROSTER_UPDATE")
+        local list = notes()
+        assert.are.equal("warn", list[1].tone)
+        assert.are.equal(WARN .. "Invites stopped.|r You're no longer the raid leader or an assistant, so 3"
+          .. " people weren't invited.", list[1].text:GetText())
+      end)
+
+      it("says in a stop note when the game didn't make the party a raid", function()
+        wow.state.convertRefused = true
+        roster(7)
+        click(G.Drawn().invite)
+        wait(5)
+        wow.join("Member 1")
+        wow.advance(0)
+        wait(5)
+        local list = notes()
+        assert.are.equal("stop", list[1].tone)
+        assert.are.equal("The game didn't turn the party into a raid, so the other 3 weren't invited. Make"
+          .. " it "
+          .. "a raid from the game's party menu, then press Invite roster again.", list[1].text:GetText())
+      end)
+
+      it("draws the raid full note and a Raid full state", function()
+        local inGroup = { ME }
+        for i = 1, 38 do inGroup[#inGroup + 1] = i <= 34 and ("Member " .. i) or ("Stranger " .. i) end
+        wow.state.group, wow.state.groupIsRaid, wow.state.leader = inGroup, true, true
+        roster(38)
+        click(G.Drawn().invite)
+        wait(5)
+        assert.are.equal("Raid full", byName()["Member 38"].cells[2])
+        assert.is_nil(buttonOf("Member 38"))
+        assert.are.equal("warn", notes()[1].tone)
+      end)
+
+      it("draws the Boss fight note last under the toolbar, and not the window's own", function()
+        wow.state.leader = true
+        roster(7)
+        click(G.Drawn().invite)
+        wait(5)
+        wow.bossFight(true)
+        local list = notes()
+        assert.are.equal(2, #list)
+        assert.are.equal(WARN .. "Boss fight.|r The game hides answers to invites until it ends. People who "
+          .. "join still show at once.", list[2].text:GetText())
+        assert.is_false(ns.Window.sections.group.fight:IsShown())
+        wow.bossFight(false)
+        assert.are.equal(1, #notes())
+      end)
+
+      it("keeps the buttons available in a boss fight", function()
+        wow.state.leader = true
+        roster(2)
+        wow.bossFight(true)
+        assert.is_falsy(buttonOf("Member 2").disabled)
+        assert.is_falsy(G.Drawn().invite.disabled)
+      end)
+
+      it("keeps the Boss fight note over the empty states too", function()
+        load("raidaaaaa", { startsAt = NOW + HOUR, roster = {}, standby = {} })
+        load("raidbbbbb", { startsAt = NOW + HOUR, name = "Barrow Deeps", roster = {}, standby = {} })
+        open()
+        wow.bossFight(true)
+        assert.are.equal(1, #notes())
+      end)
+    end)
+
+    describe("refreshing", function()
+      it("redraws on the engine's changes", function()
+        wow.state.leader = true
+        roster(2)
+        local count = 0
+        local refresh = ns.Window.Refresh
+        ns.Window.Refresh = function() count = count + 1 return refresh() end
+        wow.click(function() ns.Invites.InviteOne("Member 1") end)
+        assert.is_true(count > 0)
+        ns.Window.Refresh = refresh
+      end)
+
+      it("doesn't loop when showing another raid ends a running batch", function()
+        wow.state.leader = true
+        load("raidbbbbb", { name = "Barrow Deeps", startsAt = NOW + 5 * HOUR,
+          roster = { member(ME, "dps"), member("Other One", "dps") }, standby = {} })
+        roster(7)
+        click(G.Drawn().invite)
+        wait(1)
+        local count = 0
+        local refresh = ns.Window.Refresh
+        ns.Window.Refresh = function() count = count + 1 return refresh() end
+        G.Pick("raidbbbbb")
+        ns.Window.Refresh = refresh
+        assert.is_true(count >= 1 and count < 10)
+        assert.are.equal("stopped", ns.Invites.Batch().status)
+      end)
     end)
   end)
 

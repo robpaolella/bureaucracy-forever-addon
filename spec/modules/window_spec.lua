@@ -402,13 +402,11 @@ describe("the window", function()
       assert.is_true(ns.Window.pills.fight:IsShown())
       assert.are.equal("Boss fight", ns.Window.pills.fight.text:GetText())
       assert.is_true(s.fight:IsShown())
-      -- Loot's note says design B's words (#229); Group keeps the window's own.
+      -- Loot's note says design B's words (#229); Group draws its own among the invites' notes (#340).
       assert.are.equal(WARN .. "Boss fight.|r Awards you make now are announced in raid chat when it ends,"
         .. " and items you send to the loot council reach it then. Roll-offs wait for the end of the fight.",
         s.fight.text:GetText())
-      assert.are.equal(WARN .. "Boss fight.|r " .. ns.Window.FIGHT[2],
-        section(ns, "group").fight.text:GetText())
-      assert.is_true(section(ns, "group").fight:IsShown())
+      assert.is_false(section(ns, "group").fight:IsShown())
       assert.is_nil(s.fight.button)
       wow.slash("/bf practice")
       -- Left to right: Boss fight, Practice, Officer; the fight's note over practice mode's.
