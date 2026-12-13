@@ -1185,6 +1185,76 @@ describe("the raid question", function()
     end)
   end)
 
+  -- The line under the raids and its Reload (#291; design B's start-question and start-question-pasted).
+  describe("when the picked raid's reserves were loaded", function()
+    local at = os.date("%H:%M", NOW)
+
+    local function ask(helper, origin)
+      start({ raids = {} })
+      ns.Raids.Load(assert(ns.Snapshot.Validate(MC_RAID, "0.0.0")), origin or "inbox")
+      ns.Raids.Load(assert(ns.Snapshot.Validate(ONY_RAID, "0.0.0")), "pasted")
+      ns.Inbox.HelperPresent = function() return helper end
+      enter(MC)
+      return frame()
+    end
+
+    local function reload(notice)
+      local b = notice.reload
+      wow.click(function() b.scripts.OnClick(b) end)
+    end
+
+    it("says loaded with the helper's copy, with Reload", function()
+      local notice = ask(true)
+      assert.are.equal("Molten Core's reserves were loaded at " .. at .. ".", notice.loaded:GetText())
+      assert.is_true(notice.reload:IsShown())
+      assert.are.equal("Reload", notice.reload.label:GetText())
+    end)
+
+    it("follows the pick, says pasted for a pasted copy, and hides for Not a guild run", function()
+      ask(true)
+      pick(2)
+      local notice = frame()
+      assert.are.equal("Onyxia's Lair's reserves were pasted at " .. at .. ".", notice.loaded:GetText())
+      pick(3)
+      notice = frame()
+      assert.is_nil(notice.loaded)
+      assert.is_nil(notice.reload)
+    end)
+
+    it("has no Reload without the helper", function()
+      local notice = ask(false)
+      assert.are.equal("Molten Core's reserves were loaded at " .. at .. ".", notice.loaded:GetText())
+      assert.is_nil(notice.reload)
+    end)
+
+    it("reloads from a click when safe", function()
+      local notice = ask(true)
+      reload(notice)
+      assert.are.equal(1, wow.reloads)
+    end)
+
+    it("reloads nothing at an unsafe moment and says why in red", function()
+      local notice = ask(true)
+      wow.combat(true)
+      reload(notice)
+      assert.are.equal(0, wow.reloads)
+      assert.are.equal("Not reloaded: you're in combat. Reload once it ends.", frame().reloadNote:GetText())
+      wow.combat(false)
+      pick(2)
+      assert.is_nil(frame().reloadNote)
+    end)
+
+    it("asks to type /reload, with no button, when a click can't reload", function()
+      ask(true)
+      ns.Reload.button = false
+      pick(1)
+      local notice = frame()
+      assert.are.equal("Type /reload for the newest.", notice.loaded:GetText())
+      assert.is_nil(notice.reload)
+      assert.are.equal(0, wow.reloads)
+    end)
+  end)
+
   -- Changing the council later: Loot's "Council: n  Change" and the Loot council window.
   describe("changing the council from Loot", function()
     local CY = "Cy Stone"

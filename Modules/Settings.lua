@@ -21,13 +21,16 @@ ns.Settings = Settings
 Settings.CONNECTION, Settings.SYNC, Settings.ADDON = "Site connection", "Raid sync", "This add-on"
 Settings.CONNECTED, Settings.NOT_CONNECTED = "Connected as an officer", "Not connected"
 Settings.FOR_OFFICERS = "For officers: run the helper, or paste Copy reserves from the raid page."
-Settings.PASTE_LABEL, Settings.ANOTHER = "Reserves from the site", "Add another raid"
+Settings.PASTE_LABEL, Settings.PASTE_RESERVES = "Reserves from the site", "Paste reserves"
+Settings.PASTE_HINT = "A newer Copy reserves replaces that raid's reserves. Another raid is added."
 Settings.PLACEHOLDER, Settings.LOAD = "Paste Copy reserves here", "Load"
 Settings.LOAD_HINT = "Loading reserves turns on officer mode."
 Settings.NOT_RESERVES = "This isn't reserves from the site. On the raid page, choose Copy reserves and"
   .. " paste all of it here."
 Settings.HELPER = "Through the desktop helper. It read %s when you logged in at %s."
-Settings.RELOAD = "New raids on the site show here after a /reload."
+Settings.RELOAD = "Reload for the newest reserves and raids from the site."
+Settings.TYPE_RELOAD = "Type /reload for the newest reserves and raids from the site."
+Settings.RELOAD_BUTTON = "Reload"
 Settings.PASTED = "Reserves pasted at %s. "
 Settings.NO_HELPER = "The helper isn't running, so copy awards out under Raid sync when the raid ends."
 -- A pasted text that needs a newer add-on: where to get it.
@@ -309,7 +312,7 @@ local function buildConnection(body)
   local function load(field) return function() Settings.Load(field:GetText()) end end
   card.paste = KitControls.Field(card, INNER, { paste = true, label = Settings.PASTE_LABEL,
     placeholder = Settings.PLACEHOLDER })
-  card.another = KitControls.Field(card, INNER, { label = Settings.ANOTHER,
+  card.another = KitControls.Field(card, INNER, { label = Settings.PASTE_RESERVES,
     placeholder = Settings.PLACEHOLDER })
   -- The site's reserves text runs far past the game's default limit; Enter loads it.
   for _, field in ipairs({ card.paste, card.another }) do
@@ -317,6 +320,14 @@ local function buildConnection(body)
     field.onLoad = load(field)
     field:SetScript("OnEnterPressed", field.onLoad)
   end
+  -- Reload (the helper present): the red note under it says why a click reloaded nothing (#291).
+  card.reload = KitControls.Button(card, "secondary", Settings.RELOAD_BUTTON, { ground = "ink-850",
+    onClick = function()
+      local refused = ns.Reload.Click()
+      card.refused = refused ~= ns.Reload.TYPE and refused or nil
+      ns.Window.Refresh()
+    end })
+  card.reloadNote = newText(card, "help", "stop")
   card.load = KitControls.Button(card, "secondary", Settings.LOAD, { ground = "ink-850",
     onClick = function() card.field.onLoad() end })
   card.link = KitControls.Field(card, INNER, { label = Settings.DOWNLOAD, copy = Settings.RELEASES })
@@ -351,12 +362,23 @@ local function fillConnection(card, officer)
     local readAt = ns.Inbox.Status().readAt
     Kit.SetText(card.text, Settings.HELPER:format(plural(inbox, "raid", "raids"),
       readAt and clock(readAt) or "?"))
-    Kit.SetText(card.small, Settings.RELOAD)
+    local typeIt = not ns.Reload.button
+    Kit.SetText(card.small, typeIt and Settings.TYPE_RELOAD or Settings.RELOAD)
+    -- A refusal shows only while its reason still holds.
+    if card.refused and ns.Reload.Check() ~= card.refused then card.refused = nil end
+    card.reload:SetShown(not typeIt)
+    card.reloadNote:SetShown(not typeIt and card.refused ~= nil)
+    if card.refused then Kit.SetText(card.reloadNote, ns.Reload.Note(card.refused)) end
   else
     local _, pastedAt = sources(raids)
     Kit.SetText(card.text, (pastedAt and Settings.PASTED:format(clock(pastedAt)) or "") .. Settings.NO_HELPER)
   end
   card.small:SetShown(card.mode == "helper")
+  if card.mode ~= "helper" then
+    card.reload:Hide()
+    card.reloadNote:Hide()
+  end
+  card.another.hint = Settings.PASTE_HINT
   card.field = card.mode == "member" and card.paste or card.another
   for _, field in ipairs({ card.paste, card.another }) do
     local shown = field == card.field and card.mode ~= "helper"
@@ -379,6 +401,15 @@ local function layConnection(card)
   if card.mode == "helper" then
     y = y + HELP_GAP
     y = y + putText(card.small, card, y)
+    if card.reload:IsShown() then
+      if card.reload:GetWidth() <= 2 * Kit.size.button.sides then return false end
+      y = y + 12
+      put(card.reload, card, y)
+      y = y + card.reload:GetHeight()
+      if card.reloadNote:IsShown() then
+        y = y + 8 + putText(card.reloadNote, card, y + 8)
+      end
+    end
     return y + PAD
   end
   local load = card.load:GetWidth()

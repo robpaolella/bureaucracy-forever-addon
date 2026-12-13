@@ -89,6 +89,25 @@ function Q.Choices(view, pick)
   return choices
 end
 
+-- When the picked raid's reserves came, for the line under the raids (#291, design B's start-question
+-- and start-question-pasted): nil with no list of raids or no raid picked (Not a guild run included).
+-- `text` is "<raid>'s reserves were loaded at 18:12." (the helper's copy) or "... were pasted at ..."; with
+-- the helper present `reload` is true (a Reload button), and with Reload.button off `text` asks to type
+-- /reload instead of naming the time and there is no button.
+function Q.Loaded(view, pick)
+  if not view.rows or not pick or pick == "off" then return nil end
+  for _, raid in ipairs((ns.Raids.Status())) do
+    if raid.id == pick then
+      local at = raid.loadedAt and ns.Sync.Clock(raid.loadedAt) or "?"
+      local helper = ns.Inbox.HelperPresent()
+      local text = ("%s's reserves were %s at %s."):format(plain(raid.name),
+        raid.origin == "pasted" and "pasted" or "loaded", at)
+      if helper and not ns.Reload.button then text = "Type /reload for the newest." end
+      return { text = text, reload = helper and ns.Reload.button or false }
+    end
+  end
+end
+
 -- The view's buttons with whether each is enabled given the pick; Start (needsPick) waits for one.
 function Q.Buttons(view, pick)
   local list = {}
@@ -310,6 +329,27 @@ local function body(notice, width)
     end
     notice.optionRows[i] = row
     add(row, #stack > 0 and (i == 1 and 12 or Kit.OPTION_GAP) or 0, function() return Kit.OPTION_HEIGHT end)
+  end
+  local loaded = Q.Loaded(view, shown.pick)
+  if loaded then
+    notice.loaded = words(loaded.text)
+    add(notice.loaded, 12, function() return notice.loaded:GetStringHeight() end, true)
+    if loaded.reload then
+      notice.reload = KitControls.Button(content, "quiet", "Reload", { small = true, ground = "ink-850",
+        onClick = function()
+          local refused = ns.Reload.Click()
+          shown.reloadWhy = refused ~= ns.Reload.TYPE and refused or nil
+          draw()
+        end })
+      add(notice.reload, 6, function() return notice.reload:GetHeight() end)
+    end
+    -- A refusal shows only while its reason still holds.
+    if shown.reloadWhy and ns.Reload.Check() ~= shown.reloadWhy then shown.reloadWhy = nil end
+    if loaded.reload and shown.reloadWhy then
+      notice.reloadNote = words(ns.Reload.Note(shown.reloadWhy))
+      notice.reloadNote:SetTextColor(Kit.Color("stop"))
+      add(notice.reloadNote, 6, function() return notice.reloadNote:GetStringHeight() end, true)
+    end
   end
   if shown.pick == "off" then
     notice.offNote = words(OFF_NOTE)
