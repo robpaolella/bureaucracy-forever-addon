@@ -30,7 +30,7 @@ A raid's officers are its snapshot's `officers` list. The sender of a message is
 | Officer's copy (officer mode) | The window, the pop-up, the Awards, Reserves and Sync tabs for its loaded raids; the loot master's status when they aren't on the list | `P;1` and `H` at login, `/reload` and on joining a group; `O` for its own operations; `C`, `D`, `Q`, `P;0`, `H` and `S` in answer to accepted messages; `S` for its own choice | Each message only from a sender the raid's list names (below) |
 | Member's copy (members' mode) | What it shows with no raid loaded; never the raid question: it is never the chooser (`Hub.Chooser()` gives nil), as it takes no `P` of `BFLOOT1` (Robert's decision on #220; a "load a raid first" prompt for officers is #248); the update notice when the game-named loot master's session `P` names a newer version | Nothing of `BFLOOT1`: no `O`, `H`, `C`, `D`, `P`, `Q` or `S`; the session's `P` (presence, below) | Nothing: every sync message is ignored, logged once until a snapshot loads |
 | Loot master | Their copy's mode, plus handing out loot (see Overlaps) | As their copy's mode | As their copy's mode |
-| Council member | What their copy's mode shows, plus the council requests' relays and the votes the loot master's tally shows (screens: #233) | As their copy's mode, plus `V` votes, whispered to the loot master (#253 sends them) | As their copy's mode; their votes count only while they are on the loot master's council and in the group (below) |
+| Council member | What their copy's mode shows, plus the council requests' relays and the votes the loot master's tally shows (screens: #233) | As their copy's mode, plus `V` votes, whispered to the loot master (`Council.Vote`) | As their copy's mode; their votes count only while they are on the loot master's council and in the group (below) |
 
 **Overlaps.** The loot master and council roles add to a copy's mode, never replace it:
 - An officer who is loot master is an officer's copy that also hands out loot.
@@ -82,10 +82,19 @@ before its call is kept until the call arrives, and one for a call that has clos
 result drops the earlier calls' answers, relays and tally. The votes a copy shows are worked out afresh from the
 newest `T` and the newest `U`: a vote shows only if its voter is on that `U` and was last added at or before the
 `T`'s council, so `U` and `T` may arrive in any order. The loot master's copy applies its own `U`, `A` and `T` to
-its store as they leave, and checks each `V` against them; what an accepted `V` does (counting it) is #253's. When
-the game names another loot master, or master loot goes off, every copy forgets the previous one's council with
-their sessions. Choosing the council, sending a copy to it, Want it and the relays are `Modules/Council.lua`'s
-(#342, below); votes and the tally are #253's.
+its store as they leave, and checks each `V` against them. When the game names another loot master, or master loot
+goes off, every copy forgets the previous one's council with their sessions. Choosing the council, sending a copy to
+it, Want it, the relays, the votes and the tally are `Modules/Council.lua`'s (#342, #253, below).
+
+**Votes** (#253; ADDON-SPEC 10.9, 10.10). The loot master's copy counts an accepted `V` for the sender the game
+names, never a name inside it: each council member's newest vote per council request, by its `at` (a lower or equal
+one changes nothing); a vote with no `for` withdraws theirs. A vote stops counting, for good, when its voter is taken
+off the council (a newer `U` without them, their earlier votes included), when they leave the group, or when the
+person it is for is no longer listed (`A` of `-`: they passed, or the loot master took them off); the voter may vote
+again, and put back on the council or back in the group they vote again: no old vote returns. The loot master's own
+vote is counted on its copy and never sent. Votes are advice: the loot master awards (`LOOT_COUNCIL`, no roll), and
+once that `R` has left the call's votes are dropped; votes, Want it and Pass are never in an award operation or
+Awards out.
 
 **What each copy sends** (#242; ADDON-SPEC 10.7). Only the game-named loot master's copy sends a session's own
 messages, and only while it is in officer mode, in a guild run and out of practice mode: a loot master in members'
@@ -99,6 +108,8 @@ is the held copies of one corpse.
 | `R` result | The loot master's copy, to the group | Each award, reassignment and undo of a listed copy; a result of none when a call ends without an award (a council request ended with `Council.EndRequest` included) |
 | `U` council | The loot master's copy, to the group | Each time the loot master sets the council (`Council.Set`): the loot master always first, then the group members chosen; each member keeps the `since` they had on the council held when it leaves, and one added gets its `rev`. The last council set is remembered for the next raid and offered ticked for those still in the group (`Council.Remembered`). One lost in the queue to a `/reload` is sent again |
 | `A` who wants it | The loot master's copy, to the group | For an open council request: `W` for each accepted Want it, `-` for a Pass after it, `H` for someone the loot master adds by hand (`Council.Add`) and `-` when it takes them off (`Council.Remove`), each with the person's class from the snapshot (empty when it has none), their reserve on the item, what they wear (from their Want it) and the item ids they've won this raid (the selected raid's awards, voided and practice ones left out, the latest 20). One lost in the queue to a `/reload`, or refused when the queue is full, is sent again |
+| `T` tally | The loot master's copy, to the group | For each open council request, whenever what it would say differs from the tally sent last: when the request opens, after a counted vote changes, after an answer or a relay changes the counts or who wants it, after each `U` (built under that `U`), and when the group or who has the add-on changes. `council` is the `U` held; `passed` counts the group's Passes, `waiting` those with no answer who weren't added by hand, `noaddon` those of them whose add-on hasn't been heard (presence); `votes` the votes that count, in the council's order. It is built as it leaves, so only one per request waits in the queue, and one the queue lost to a `/reload` is sent again |
+| `V` vote | A council member's copy, whispered to the loot master | When its player votes for someone who wants it, changes it or withdraws it (`Council.Vote`), with `council` the `U` that last added them; the loot master's own vote is counted on its copy and never sent. Whispered again after a `/reload` while its call is open and they are still on the council that vote was given under |
 | `W` Want it | Any copy, whispered to the loot master | When its player answers Want it on an open council request (`Council.Want`), with the item links worn in the item's slot or slots; the loot master's own is applied on its copy and never sent. A Pass after it, or a Want it after a Pass, is the newer answer, and each is whispered again after a `/reload` while its call is open |
 | `X` Pass | Any copy, whispered to the loot master | When its player passes on an open call that names them (anyone in the group for an open roll or a council request); the loot master's own Pass is applied on its copy and never sent |
 | `C` catch-up request | Any copy in a group, whispered to the game-named loot master (never by the loot master's own copy, nor with master loot off or in practice mode) | At login or `/reload` in a group; on joining a group; when a chunked message from the loot master stays incomplete for 10 seconds; 10 seconds after it finds a session lacking a copy (a call or result with no listing, or fewer listings than the session's count) or an `E` whose digest differs from its own, once the loot master's messages have stopped for 10 seconds and it still differs. At most one every 30 seconds: a later reason waits for the 30 seconds to pass |
@@ -112,8 +123,8 @@ still counts). Like the catch-up, the loot master's copy sends none of this in m
 outside a guild run.
 
 **Kept through `/reload` and logout** (#316; ADDON-SPEC 10.7, 10.14). Every copy saves the sessions it holds, the
-answers held on the loot master's copy, the newest `E` of each loot master, its player's Passes (each whispered
-again after a `/reload` or logout while its call is open, in case the queue lost it) and each stamp sequence's
+answers and votes held on the loot master's copy, the newest `E` of each loot master, its player's Passes, Want its
+and vote (each whispered again after a `/reload` or logout while its call is open, in case the queue lost it) and each stamp sequence's
 last stamp in `BureaucracyForeverDB.session`; the loot master's copy also saves its own sessions and the
 roll-offs of its held copies, with the rolls counted so far. A message it had queued but not sent goes after the
 `/reload`. At login or `/reload` a copy ends every saved session whose owner isn't the game-named loot master (a
@@ -144,7 +155,8 @@ result is marked interrupted, and the loot master may call it again, which start
   `P` and `S` by the rule above.
 - **A council member removed while voting** (a newer `U` without them): a vote from them is refused, and one made
   under a council from before they were last added stays refused once they are put back; a copy no longer shows
-  their votes from the newest `T`. A member who leaves the group has their votes refused until they rejoin.
+  their votes from the newest `T`, and the loot master's copy sends a fresh `T` straight after that `U`. A member who
+  leaves the group has their votes refused, and their counted vote dropped, until they rejoin and vote again.
 - **The loot master changes, or master loot goes off** (ADDON-SPEC 10.10): every copy that sees it ends the previous
   loot master's sessions: their open calls close, their listings and results stay on show, and the answers held for
   them are dropped. The previous loot master's copy ends its own and sends nothing more for them; its copies still
