@@ -26,8 +26,8 @@ ns.MembersLoot = MembersLoot
 local CONTENT = Kit.size.window.width - 2 - 2 * Kit.space.padSides
 local ROW, FY, SIDES, ICON, GAP, PILL_GAP, TIME = 54, 50, 10, 18, 6, 8, 96
 local TOP = 7
-local NOTE_SIDES, NOTE_TOP, NOTE_GAP, CARD_GAP = 12, 8, 14, 14
-local CARD_SIDES, CARD_TOP, CARD_HEAD = 12, 10, 24
+local NOTE_SIDES, NOTE_TOP, NOTE_GAP = 12, 8, 14
+local CARD_SIDES, CARD_TOP, CARD_HEAD, LIST_PAD = 12, 10, 24, 8
 local EMPTY_HEIGHT = 184
 local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -208,9 +208,15 @@ local function rowOf(session, held, requests, fight)
     local tone = listing.answer == "HR" and "hr" or "sr"
     row.pills[#row.pills + 1] = { tone = tone, word = "Your " .. listing.answer }
   end
-  if listing.copies > 1 then
-    row.tag = ("Copy %d of %d"):format(held.copy, listing.copies)
+  -- A copy's place among the copies of its own item: a session's numbers run through all its drops.
+  local same, place = 0, 0
+  for _, other in ipairs(session.copies) do
+    if other.listing.item == listing.item then
+      same = same + 1
+      if other.copy <= held.copy then place = place + 1 end
+    end
   end
+  if same > 1 then row.tag = ("Copy %d of %d"):format(place, same) end
   local request = requests[session.sid .. ";" .. held.copy]
   if stage and stage.kind == "R" and stage.outcome == "A" then
     row.done, row.text = true, resultText(session.owner, stage)
@@ -246,9 +252,13 @@ local function requestsByCopy()
 end
 
 local function reservesLine(rows)
-  local words = {}
+  local words, seen = {}, {}
   for _, row in ipairs(rows) do
-    if row.mine then words[#words + 1] = (describe(row.item)) .. " (" .. row.mine .. ")" end
+    local id = row.item .. ":" .. tostring(row.mine)
+    if row.mine and not seen[id] then
+      seen[id] = true
+      words[#words + 1] = (describe(row.item)) .. " (" .. row.mine .. ")"
+    end
   end
   if #words == 0 then return nil end
   return "Your reserves tonight: " .. table.concat(words, ", ") .. "."
@@ -477,15 +487,17 @@ function MembersLoot.Build(section)
   d.welcome = Kit.NoteBar(body, "info", CONTENT, "", nil,
     { MembersLoot.OK, function() MembersLoot.Dismiss() end })
   d.notes = { d.fight, d.master, d.welcome }
-  d.card = CreateFrame("Frame", nil, body)
-  d.card:SetWidth(CONTENT)
+  -- The For you card and the rows scroll together in one list (design C's content scrolls whole).
+  d.list = Kit.ScrollList(body, CONTENT, 100)
+  d.width = d.list.content:GetWidth()
+  d.card = CreateFrame("Frame", nil, d.list.content)
+  d.card:SetWidth(d.width - 2 * LIST_PAD)
   d.card.box = Kit.BorderedBox(d.card, Kit.radius.card, "line-strong", "ink-850")
   d.card.eyebrow = Kit.Text(d.card, "eyebrow")
   Kit.SetText(d.card.eyebrow, MembersLoot.CARD.eyebrow)
   d.card.heading = Kit.Text(d.card, "help")
   d.card.reserves = Kit.Text(d.card, "help")
-  d.card.reserves:SetWidth(CONTENT - 2 * (CARD_SIDES + 1))
-  d.list = Kit.ScrollList(body, CONTENT, 100)
+  d.card.reserves:SetWidth(d.card:GetWidth() - 2 * (CARD_SIDES + 1))
   d.empty = Kit.EmptyState(body, CONTENT, EMPTY_HEIGHT, "", "")
   body:Hide()
 end
@@ -518,14 +530,15 @@ function MembersLoot.Refresh(section)
     local card = view.card
     Kit.SetText(d.card.heading, card.heading)
     for i, model in ipairs(card.entries) do
-      d.cardPieces[i] = d.cardPieces[i] or newPiece(d.card, CONTENT - 2 * (CARD_SIDES + 1), "ink-850", "line")
+      d.cardPieces[i] = d.cardPieces[i]
+        or newPiece(d.card, d.card:GetWidth() - 2 * (CARD_SIDES + 1), "ink-850", "line")
       fillPiece(d.cardPieces[i], model, i == 1)
     end
     d.card.reserves:SetShown(card.reserves ~= nil)
     if card.reserves then Kit.SetText(d.card.reserves, card.reserves) end
     for i, model in ipairs(view.rows) do
       d.pieces[i] = d.pieces[i]
-        or newPiece(d.list.content, d.list.content:GetWidth(), "ink-900", "line-faint")
+        or newPiece(d.list.content, d.width, "ink-900", "line-faint")
       fillPiece(d.pieces[i], model, i == 1)
     end
   else
@@ -591,9 +604,8 @@ function MembersLoot.Lay(section)
     end
     d.card:SetHeight(inner + CARD_TOP)
     d.card:ClearAllPoints()
-    d.card:SetPoint("TOPLEFT", d.body, "TOPLEFT", 0, -y)
-    y = y + d.card:GetHeight() + CARD_GAP
-    local content = 0
+    d.card:SetPoint("TOPLEFT", d.list.content, "TOPLEFT", LIST_PAD, -LIST_PAD)
+    local content = d.card:GetHeight() + 2 * LIST_PAD
     for i = 1, #view.rows do
       local h = layPiece(d.pieces[i], 0, content, ROW)
       if not h then return false end

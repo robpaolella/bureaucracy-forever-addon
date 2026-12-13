@@ -476,22 +476,40 @@ describe("MembersLoot", function()
   end)
 
   describe("many copies", function()
-    it("scrolls inside the add-on's own list, the card staying above it", function()
+    it("scrolls the card and the rows together inside the add-on's own list", function()
       for i = 1, 14 do
         receive(B(("s%05d"):format(i), 1, 1, 16800 + i, "OPEN", "", AT + i))
       end
       local v = view()
       assert.equal(14, #v.rows)
       local d = ns.MembersLoot.drawn
-      assert.is_true(d.list.content:GetHeight() > d.list:GetHeight())
-      assert.equal(14 * 54, d.list.content:GetHeight())
       assert.is_true(d.card:IsShown())
       assert.is_true(d.list:IsShown())
-      -- The card first, the list 14 under it, and the list no taller than the room left in the section.
-      assert.same({ d.body, 0 }, { d.card.points[1].relativeTo, d.card.points[1].y })
-      assert.equal(-(d.card:GetHeight() + 14), d.list.points[1].y)
+      -- The card first in the list's content, the rows under it.
+      assert.same({ d.list.content, 8, -8 },
+        { d.card.points[1].relativeTo, d.card.points[1].x, d.card.points[1].y })
+      assert.equal(d.card:GetHeight() + 16 + 14 * 54, d.list.content:GetHeight())
+      assert.is_true(d.list.content:GetHeight() > d.list:GetHeight())
       local room = ns.Window.sections.loot.frame:GetHeight()
-      assert.is_true(d.card:GetHeight() + 14 + d.list:GetHeight() <= room)
+      assert.is_true(d.list:GetHeight() <= room)
+      assert.equal(-(d.card:GetHeight() + 16), d.pieces[1].frame.points[1].y)
+    end)
+
+    it("keeps the rows reachable when the card is taller than the window", function()
+      for i = 1, 10 do
+        local sid = ("s%05d"):format(i)
+        receive(B(sid, 1, 1, 16800 + i, "SR", "Zoé Brûlé", AT))
+        receive(R(sid, 1, AT + 30 + i, "SR", 50 + i, ZOE))
+      end
+      wow.state.time = AT
+      local v = view()
+      assert.equal(10, #v.card.entries)
+      local d = ns.MembersLoot.drawn
+      local room = ns.Window.sections.loot.frame:GetHeight()
+      -- The card is taller than the room, yet the list is no taller than it and holds the card and rows.
+      assert.is_true(d.card:GetHeight() > room)
+      assert.is_true(d.list:GetHeight() <= room)
+      assert.equal(d.card:GetHeight() + 16 + 10 * 54, d.list.content:GetHeight())
     end)
 
     it("an empty state sits under the notes", function()
@@ -500,6 +518,24 @@ describe("MembersLoot", function()
       local d = ns.MembersLoot.drawn
       local at = d.empty.points[1]
       assert.same({ d.body, -(d.master:GetHeight() + 14) }, { at.relativeTo, at.y })
+    end)
+  end)
+
+  describe("copy tags", function()
+    it("number the copies of one item, not the session's drops", function()
+      receive(B("s1aaaa", 1, 4, 16801, "OPEN", ""))
+      receive(B("s1aaaa", 2, 4, 16802, "OPEN", ""))
+      receive(B("s1aaaa", 3, 4, 16802, "OPEN", ""))
+      receive(B("s1aaaa", 4, 4, 16803, "OPEN", ""))
+      local v = view()
+      assert.same({ false, "Copy 1 of 2", "Copy 2 of 2", false },
+        { v.rows[1].tag or false, v.rows[2].tag or false, v.rows[3].tag or false, v.rows[4].tag or false })
+    end)
+
+    it("list a reserve once for repeated copies", function()
+      receive(B("s1aaaa", 1, 2, 16800, "SR", "Zoé Brûlé"))
+      receive(B("s1aaaa", 2, 2, 16800, "SR", "Zoé Brûlé"))
+      assert.equal("Your reserves tonight: Item 16800 (SR).", view().card.reserves)
     end)
   end)
 end)

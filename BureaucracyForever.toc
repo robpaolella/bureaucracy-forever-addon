@@ -49,4 +49,5 @@ Modules\Group.lua
 Modules\Window.lua
 Modules\RollPopup.lua
 Modules\Reload.lua
+Modules\MembersLoot.lua
 Inbox.lua
