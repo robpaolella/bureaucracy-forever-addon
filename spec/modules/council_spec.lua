@@ -298,6 +298,21 @@ describe("Council", function()
       }, Council.Seen(sid, 1))
     end)
 
+    it("relays a Want it that arrives while another message is leaving, once, after it (#350)", function()
+      local sid, call = requested()
+      local calls = 0
+      -- The Want it is applied from inside the first message's sent callback, so its relay is queued
+      -- while that message is going out.
+      assert.is_true(ns.Session.Send("C", {}, { to = BO, sent = function()
+        calls = calls + 1
+        want(sid, call, BO, "")
+      end }))
+      tick(10)
+      assert.equal(1, calls)
+      assert.equal(1, #of("C"))
+      assert.equal(1, #of("A"))
+    end)
+
     it("counts an answer only for the sender the game names", function()
       local sid, call = requested()
       -- Cy's Want it is Cy's, whatever it says; one from outside the group, or not whispered, is refused.

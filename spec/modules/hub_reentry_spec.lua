@@ -80,17 +80,21 @@ describe("Hub's queue when a message is queued while another is sending (#350)",
     assert.are.same({ "session", "op" }, order)
   end)
 
-  it("sends every chunk of a multi-piece message in order, each once, with another queued between", function()
-    local sentOrder = {}
-    local function piece(name) return function() return { name .. "1", name .. "2", name .. "3" } end end
-    Hub.QueueSession({ prefix = "BFSESS1", kind = "B", size = 3, build = piece("a") })
-    -- A second, queued while the first is mid-way.
-    tick(1)
-    Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1, build = function() return { "b1" } end })
-    tick(10)
-    for _, message in ipairs(wow.addonMessages) do sentOrder[#sentOrder + 1] = message.text end
-    assert.are.same({ "a1", "a2", "a3", "b1" }, sentOrder)
-  end)
+  it("sends every chunk of a multi-piece message in order, each once, when another is queued as it leaves",
+    function()
+      local built = 0
+      Hub.QueueSession({ prefix = "BFSESS1", kind = "B", size = 3, build = function()
+        built = built + 1
+        -- Queued while the first message is being built, as its first chunk leaves.
+        Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1, build = function() return { "b1" } end })
+        return { "a1", "a2", "a3" }
+      end })
+      tick(10)
+      local order = {}
+      for _, message in ipairs(wow.addonMessages) do order[#order + 1] = message.text end
+      assert.are.same({ "a1", "a2", "a3", "b1" }, order)
+      assert.are.equal(1, built)
+    end)
 
   it("makes a message queued from a left callback wait the usual pace", function()
     Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1, build = function() return { "a" } end,
