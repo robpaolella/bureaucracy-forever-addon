@@ -738,6 +738,16 @@ describe("Session kinds", function()
       { "C", 9 }, { "E;1792001305;1792000900;s7k2m4:ab3f1235", 47 },
       { "L;p9x3c1;1;1792002010;LC;1;", 35 },
       { "R;p9x3c1;1;1792002060;A;LOOT_COUNCIL;;Bo Marsh;aw-2h6j9z4b", 66 }, { "P;1;2.0.0", 17 },
+      -- The council's (#225).
+      { "U;1792000900;Rae Quill=1792000900,Ana Vale=1792000900,Dee Holt=1792000900", 81 },
+      { "W;p9x3c1;1;1792002010;1792002016;item:16812::::::::60:::::::", 68 },
+      { "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;warrior;;item:16812::::::::60:::::::;16800", 94 },
+      { "V;p9x3c1;1;1792002010;1792000900;1792002030;Bo Marsh", 60 },
+      { "V;p9x3c1;1;1792002010;1792000900;1792002031;Zoé Brûlé", 64 },
+      { "T;p9x3c1;1;1792002010;1792002033;1792000900;6;9;2;Ana Vale=Bo Marsh,Dee Holt=Zoé Brûlé", 97 },
+      { "U;1792002040;Rae Quill=1792000900,Ana Vale=1792000900", 61 },
+      { "T;p9x3c1;1;1792002010;1792002041;1792002040;6;9;2;Ana Vale=Bo Marsh", 75 },
+      { "U;1792002050;Rae Quill=1792000900,Ana Vale=1792000900,Dee Holt=1792002050", 81 },
     }
     for _, example in ipairs(examples) do
       it("decode and encode 10.13's " .. example[1], function()
@@ -758,6 +768,70 @@ describe("Session kinds", function()
       assert.are.same({ kind = "R", sid = "s7k2m4", copy = 2, rev = 1792001190, outcome = "A", method = "SR",
         roll = 77, winner = BO, key = "aw-6k1m4v8z" }, Session.Kind("R").decode(R2))
       assert.are.same({ kind = "P", reply = 1, version = "2.0.0" }, Session.Kind("P").decode("P;1;2.0.0"))
+      assert.are.same({ kind = "U", rev = 1792002040, members = { { name = RAE, since = 1792000900 },
+        { name = ANA, since = 1792000900 } } }, Session.Kind("U").decode("U;1792002040;Rae Quill=1792000900,"
+        .. "Ana Vale=1792000900"))
+      assert.are.same({ kind = "A", sid = "p9x3c1", copy = 1, call = 1792002010, rev = 1792002017, name = BO,
+        answer = "W", class = "warrior", worn = { "item:16812::::::::60:::::::" }, won = { 16800 } },
+        Session.Kind("A").decode("A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;warrior;;"
+          .. "item:16812::::::::60:::::::;16800"))
+      assert.are.same({ kind = "V", sid = "p9x3c1", copy = 1, call = 1792002010, council = 1792000900,
+        at = 1792002030 }, Session.Kind("V").decode("V;p9x3c1;1;1792002010;1792000900;1792002030;"))
+      assert.are.same({ kind = "T", sid = "p9x3c1", copy = 1, call = 1792002010, rev = 1792002041,
+        council = 1792002040, passed = 6, waiting = 9, noaddon = 2,
+        votes = { { voter = ANA, person = BO } } },
+        Session.Kind("T").decode("T;p9x3c1;1;1792002010;1792002041;1792002040;6;9;2;Ana Vale=Bo Marsh"))
+    end)
+
+    it("give a U's members added by it its own rev, as it leaves", function()
+      local members = { { name = RAE, since = 1792000900 }, { name = ANA } }
+      local body = Session.Kind("U").encode({ members = members }, { rev = 1792002050 })
+      assert.are.equal("U;1792002050;Rae Quill=1792000900,Ana Vale=1792002050", body)
+    end)
+
+    it("send a worn item past 100 bytes as item:<id> alone", function()
+      local long = "item:16812:" .. string.rep("1:", 60)
+      local body = Session.Kind("W").encode({ sid = "p9x3c1", copy = 1, call = 1792002010, at = 1792002016,
+        worn = { long, "item:16813::::::::60:::::::" } })
+      assert.are.equal("W;p9x3c1;1;1792002010;1792002016;item:16812,item:16813::::::::60:::::::", body)
+      assert.are.same({ "item:16812", "item:16813::::::::60:::::::" }, Session.Kind("W").decode(body).worn)
+    end)
+
+    -- 10.8's worst cases for the council: V 102 and W 243 whole; U of 40 and T of 40 votes chunked
+    -- within 40 chunks.
+    it("fit the council's worst cases: V 102, W 243, and a council or tally of 40 in K chunks", function()
+      local longest = string.rep("é", 12) .. " " .. string.rep("ü", 12)
+      local item = "item:" .. string.rep("1", 95)
+      local whole = {
+        V = { { sid = "s7k2m4", copy = 40, call = 1792002010, council = 1792000900, at = 1792002030,
+          ["for"] = longest }, 102 },
+        W = { { sid = "s7k2m4", copy = 40, call = 1792002010, at = 1792002016, worn = { item, item } }, 243 },
+      }
+      for kind, case in pairs(whole) do
+        local body = Session.Kind(kind).encode(case[1])
+        assert.is_table(Session.Kind(kind).decode(body), kind)
+        assert.are.equal(case[2], #"BFSESS1\t" + #body, kind)
+      end
+      -- Forty distinct longest names: 12 + 1 + 12 two-byte letters each.
+      local people, members, votes = {}, {}, {}
+      local letters = { "à", "á", "â", "ã", "ä", "å", "æ", "ç", "è", "é" }
+      for i = 1, 40 do
+        people[i] = string.rep("é", 10) .. letters[math.floor((i - 1) / 10) + 1] .. letters[(i - 1) % 10 + 1]
+          .. " " .. string.rep("ü", 12)
+        members[i] = { name = people[i], since = 1792000900 }
+      end
+      for i = 1, 40 do votes[i] = { voter = people[i], person = people[41 - i] } end
+      masterIs(1)
+      for kind, fields in pairs({ U = { rev = 1792002050, members = members },
+        T = { sid = "s7k2m4", copy = 40, call = 1792002010, rev = 1792002033, council = 1792000900,
+          passed = 40, waiting = 40, noaddon = 40, votes = votes } }) do
+        wow.addonMessages = {}
+        assert.is_true(Session.Send(kind, fields), kind)
+        for _ = 1, 40 do wow.advance(1) end
+        local chunks = texts()
+        assert.is_true(#chunks > 1 and #chunks <= 40, kind)
+        for _, chunk in ipairs(chunks) do assert.is_true(#"BFSESS1\t" + #chunk <= 255) end
+      end
     end)
 
     -- R's 127 counts a 15-character method with a roll and a winner; the longest that may have both
@@ -822,6 +896,32 @@ describe("Session kinds", function()
       { "a P version with an empty suffix", "P;1;2.0+" },
       { "a P version over 32 bytes", "P;1;2." .. string.rep("0", 31) },
       { "a P reply of 2", "P;2;2.0.0" },
+      { "a U naming no one", "U;1792000900;" },
+      { "a U member added after it", "U;1792000900;Rae Quill=1792000901" },
+      { "a U naming one twice", "U;1792000900;Rae Quill=1792000900,Rae Quill=1792000900" },
+      { "a U member with no since", "U;1792000900;Rae Quill" },
+      { "a W with three worn items", "W;p9x3c1;1;1792002010;1792002016;item:1,item:2,item:3" },
+      { "a W worn item that isn't an item", "W;p9x3c1;1;1792002010;1792002016;spell:16812" },
+      { "a W worn item over 100 bytes", "W;p9x3c1;1;1792002010;1792002016;item:1" .. string.rep(":", 95) },
+      { "an A answer that isn't W, H or -", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;X;;;;" },
+      { "an A class not of 3.1", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;monk;;;" },
+      { "an A reserve that isn't HR or SR", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;LC;;" },
+      { "an A added by hand wearing something", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;H;;;item:1;" },
+      { "an A with 21 won", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;"
+        .. string.rep("16800,", 20) .. "16800" },
+      { "an A won that isn't an item id", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;x" },
+      { "an A won with a bad id after a good one", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,x" },
+      { "an A won with an empty id last", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800," },
+      { "an A won with an 8-digit id after a good one",
+        "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,99999999" },
+      { "an A won with a bad id in the middle",
+        "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,x,16801" },
+      { "a V for a name with =", "V;p9x3c1;1;1792002010;1792000900;1792002030;Bo=Marsh" },
+      { "a T with more without the add-on than waiting",
+        "T;p9x3c1;1;1792002010;1792002033;1792000900;6;1;2;" },
+      { "a T count of 41", "T;p9x3c1;1;1792002010;1792002033;1792000900;41;9;2;" },
+      { "a T voter twice", "T;p9x3c1;1;1792002010;1792002033;1792000900;6;9;2;Ana Vale=Bo Marsh,"
+        .. "Ana Vale=Zoé Brûlé" },
     }
     for _, case in ipairs(malformed) do
       it("drop and log a message with " .. case[1], function()
@@ -961,6 +1061,144 @@ describe("Session kinds", function()
       end)
     end)
 
+    describe("the council's kinds (#225)", function()
+      local U = "U;1792000900;Rae Quill=1792000900,Ana Vale=1792000900,Dee Holt=1792000900"
+      local BC = "B;p9x3c1;1/1;1792002000;SA0001;1792002000;Magmadar;16796;OPEN;"
+      local LC = "L;p9x3c1;1;1792002010;LC;1;"
+      local A = "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;warrior;;item:16812::::::::60:::::::;16800"
+      local T = "T;p9x3c1;1;1792002010;1792002033;1792000900;6;9;2;Ana Vale=Bo Marsh"
+      local W = "W;p9x3c1;1;1792002010;1792002016;item:16812::::::::60:::::::"
+      local VOTE = "V;p9x3c1;1;1792002010;1792000900;1792002030;Bo Marsh"
+
+      it("takes U, A and T on the group channel from the game-named loot master only", function()
+        for _, body in ipairs({ U, BC, LC, A, T }) do receive(body) end
+        assert.are.equal(1792000900, Store.Council(RAE).rev)
+        assert.are.equal("W", Store.Relays(RAE, "p9x3c1", 1, 1792002010)[BO].answer)
+        assert.are.equal(1792002033, Store.Tally(RAE, "p9x3c1", 1, 1792002010).rev)
+        receive("U;1792000950;Bo Marsh=1792000950", BO)
+        receive("U;1792000950;Rae Quill=1792000900", RAE, "WHISPER")
+        receive("A;p9x3c1;1;1792002010;1792002020;Bo Marsh;-;;;;", ANA)
+        receive("T;p9x3c1;1;1792002010;1792002040;1792000900;6;9;2;", ANA)
+        assert.is_nil(Store.Council(BO))
+        assert.are.equal(1792000900, Store.Council(RAE).rev)
+        assert.are.equal("W", Store.Relays(RAE, "p9x3c1", 1, 1792002010)[BO].answer)
+        assert.are.equal(1792002033, Store.Tally(RAE, "p9x3c1", 1, 1792002010).rev)
+        assert.is_true(logged("refused Bo Marsh's U message: they aren't the loot master."))
+        assert.is_true(logged("refused Rae Quill's U message: it didn't come on the group channel."))
+        assert.is_true(logged("refused Ana Vale's A message: they aren't the loot master."))
+        assert.is_true(logged("refused Ana Vale's T message: they aren't the loot master."))
+      end)
+
+      it("ignores A and T for a session that has ended", function()
+        receive(BC)
+        receive(LC)
+        Store.End(RAE, "p9x3c1")
+        receive(A)
+        receive(T)
+        assert.same({}, Store.Relays(RAE, "p9x3c1", 1, 1792002010))
+        assert.is_true(logged("refused Rae Quill's A message: session p9x3c1 has ended."))
+      end)
+
+      -- On Dee's copy as the loot master: copy 1 of p9x3c1 listed and the call given, Dee's council
+      -- the first U above, and Bo relayed as wanting it.
+      local function councilRequest(mode)
+        masterIs(1)
+        local call = mode == "LC" and LC or "L;p9x3c1;1;1792002010;" .. mode .. ";1;Bo Marsh"
+        for _, body in ipairs({ U, BC, call, A }) do
+          Store.Apply(DEE, Session.Kind(body:sub(1, 1)).decode(body))
+        end
+      end
+
+      it("takes W whispered to the loot master's copy for its open council request, from anyone in the group",
+        function()
+          councilRequest("LC")
+          receive(W, BO, "WHISPER")
+          receive(W, CY, "WHISPER")
+          assert.are.equal("W", Store.Answers(DEE, "p9x3c1", 1, 1792002010)[BO].kind)
+          assert.are.same({ "item:16812::::::::60:::::::" },
+            Store.Answers(DEE, "p9x3c1", 1, 1792002010)[CY].worn)
+        end)
+
+      it("refuses W on the group channel, for a call that isn't open, or for a roll call", function()
+        councilRequest("LC")
+        receive(W, BO, "RAID")
+        receive("W;p9x3c1;1;1792002009;1792002016;", BO, "WHISPER")
+        assert.same({}, Store.Answers(DEE, "p9x3c1", 1, 1792002010))
+        assert.is_true(logged("refused Bo Marsh's W message: it wasn't whispered."))
+        assert.is_true(logged("refused Bo Marsh's W message: call 1792002009 isn't open."))
+        Store.Apply(DEE, Session.Kind("L").decode("L;p9x3c1;1;1792002020;OPEN;1;"))
+        receive("W;p9x3c1;1;1792002020;1792002021;", BO, "WHISPER")
+        assert.same({}, Store.Answers(DEE, "p9x3c1", 1, 1792002020))
+        assert.is_true(logged("refused Bo Marsh's W message: call 1792002020 isn't a council request."))
+      end)
+
+      describe("V", function()
+        local votes
+        before_each(function()
+          votes = {}
+          Session.onVote = function(fields, sender) votes[#votes + 1] = { sender, fields["for"] } end
+        end)
+
+        it("is taken whispered from a council member in the group, for someone who wants it or no one",
+          function()
+            councilRequest("LC")
+            receive(VOTE, ANA, "WHISPER")
+            receive("V;p9x3c1;1;1792002010;1792000900;1792002031;", ANA, "WHISPER")
+            assert.same({ { ANA, BO }, { ANA, nil } }, votes)
+          end)
+
+        it("is refused from someone not on the council, out of the group, or not whispered", function()
+          councilRequest("LC")
+          receive(VOTE, CY, "WHISPER")
+          receive(VOTE, ANA, "RAID")
+          wow.state.group[2] = "Fen Wold"
+          receive(VOTE, RAE, "WHISPER")
+          assert.same({}, votes)
+          assert.is_true(logged("refused Cy Orchard's V message: they aren't on the council."))
+          assert.is_true(logged("refused Ana Vale's V message: it wasn't whispered."))
+        end)
+
+        it("is refused under a council from before the voter was last added (10.13)", function()
+          councilRequest("LC")
+          -- Dee is taken off, then put back: a vote naming the first council is from before.
+          Store.Apply(DEE, Session.Kind("U").decode("U;1792002040;Dee Holt=1792000900,Ana Vale=1792000900"))
+          Store.Apply(DEE, Session.Kind("U").decode("U;1792002050;Dee Holt=1792000900,Ana Vale=1792000900,"
+            .. "Zoé Brûlé=1792002050"))
+          receive("V;p9x3c1;1;1792002010;1792000900;1792002031;Bo Marsh", ZOE, "WHISPER")
+          receive("V;p9x3c1;1;1792002010;1792002050;1792002052;Bo Marsh", ZOE, "WHISPER")
+          assert.same({ { ZOE, BO } }, votes)
+          assert.is_true(logged("refused Zoé Brûlé's V message: council 1792000900 is from before they were "
+            .. "last added."))
+        end)
+
+        it("is refused for someone who doesn't want it, or once the request is closed", function()
+          councilRequest("LC")
+          receive("V;p9x3c1;1;1792002010;1792000900;1792002030;Cy Orchard", ANA, "WHISPER")
+          Store.Apply(DEE, Session.Kind("A").decode("A;p9x3c1;1;1792002010;1792002020;Bo Marsh;-;;;;"))
+          receive(VOTE, ANA, "WHISPER")
+          Store.Apply(DEE, Session.Kind("R").decode("R;p9x3c1;1;1792002060;A;LOOT_COUNCIL;;Bo Marsh;"
+            .. "aw-2h6j9z4b"))
+          receive("V;p9x3c1;1;1792002010;1792000900;1792002031;", ANA, "WHISPER")
+          assert.same({}, votes)
+          assert.is_true(logged("refused Ana Vale's V message: Cy Orchard doesn't want it."))
+          assert.is_true(logged("refused Ana Vale's V message: Bo Marsh doesn't want it."))
+          assert.is_true(logged("refused Ana Vale's V message: call 1792002010 isn't an open council "
+            .. "request."))
+        end)
+
+        it("is refused for a roll call, and when this player isn't the loot master", function()
+          councilRequest("SR")
+          receive(VOTE, ANA, "WHISPER")
+          assert.is_true(logged("refused Ana Vale's V message: call 1792002010 isn't an open council "
+            .. "request."))
+          masterIs(2)
+          receive(VOTE, ANA, "WHISPER")
+          assert.same({}, votes)
+          assert.is_true(logged("refused Ana Vale's V message: this player isn't the loot master."))
+        end)
+      end)
+    end)
+
     it("takes C whispered to the loot master's copy from a group member, once per 30 seconds each", function()
       local asks = {}
       Session.onCatchUp = function(sender) asks[#asks + 1] = sender end
@@ -1045,6 +1283,31 @@ describe("Session kinds", function()
     assert.are.same({ B2, "B;s7k2m4;1/2;1792001150;SA0001;1792001100;Lucifron;16805;HR;Ana Vale", R2,
       "X;s7k2m4;2;1;1792001135", "X;s7k2m4;2;2;1792001136", "C", "E;1792001306;;", "P;0;2.0.0", "P;1;2.0.0" },
       texts())
+  end)
+
+  it("keeps only the newest waiting council message per 10.6's keys in a boss fight (#225)", function()
+    masterIs(1)
+    local function send(body, to)
+      assert.is_true(Session.Send(body:sub(1, 1), Session.Kind(body:sub(1, 1)).decode(body), { to = to }))
+    end
+    wow.bossFight(true)
+    send("U;1792000900;Dee Holt=1792000900")
+    send("U;1792000950;Dee Holt=1792000900,Ana Vale=1792000950")
+    send("A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;")
+    send("A;p9x3c1;1;1792002010;1792002018;Zoé Brûlé;W;;;;")
+    send("A;p9x3c1;1;1792002010;1792002019;Bo Marsh;-;;;;")
+    send("T;p9x3c1;1;1792002010;1792002033;1792000900;6;9;2;")
+    send("T;p9x3c1;1;1792002010;1792002034;1792000900;7;8;2;")
+    send("X;p9x3c1;1;1792002010;1792002015", RAE)
+    send("W;p9x3c1;1;1792002010;1792002016;", RAE)
+    send("V;p9x3c1;1;1792002010;1792000900;1792002030;Bo Marsh", RAE)
+    send("V;p9x3c1;1;1792002010;1792000900;1792002031;", RAE)
+    wow.bossFight(false)
+    for _ = 1, 10 do wow.advance(1) end
+    assert.are.same({ "U;1792000950;Dee Holt=1792000900,Ana Vale=1792000950",
+      "A;p9x3c1;1;1792002010;1792002018;Zoé Brûlé;W;;;;", "A;p9x3c1;1;1792002010;1792002019;Bo Marsh;-;;;;",
+      "T;p9x3c1;1;1792002010;1792002034;1792000900;7;8;2;", "W;p9x3c1;1;1792002010;1792002016;",
+      "V;p9x3c1;1;1792002010;1792000900;1792002031;" }, texts())
   end)
 end)
 
@@ -1508,6 +1771,31 @@ describe("The loot session (#242)", function()
         assert.truthy(open)
       end)
 
+      it("puts the council first, and an open council request's relays and tally after its L (#225)",
+        function()
+        local first, second = hold({ OPEN_ITEM, HR_ITEM })
+        tick(5)
+        local sid = sidOf()
+        local listings = bodies()
+        -- The council and a council request on copy 1, as the loot master's copy holds them once sent.
+        local U = "U;1792000900;Rae Quill=1792000900,Ana Vale=1792000900"
+        local L = ("L;%s;1;%d;LC;1;"):format(sid, wow.state.time + 10)
+        local A = ("A;%s;1;%d;%d;Bo Marsh;W;;;;"):format(sid, wow.state.time + 10, wow.state.time + 11)
+        local T = ("T;%s;1;%d;%d;1792000900;0;3;0;Ana Vale=Bo Marsh"):format(sid, wow.state.time + 10,
+          wow.state.time + 12)
+        for _, body in ipairs({ U, L, A, T }) do
+          Store.Apply(RAE, Session.Kind(body:sub(1, 1)).decode(body))
+        end
+        wow.addonMessages = {}
+        ask(CY)
+        tick(15)
+        local answer = bodies()
+        assert.same({ U, listings[1], L, A, T, listings[2] }, { unpack(answer, 1, 6) })
+        assert.truthy(answer[7]:find("^E;%d+;1792000900;" .. sid .. ":" .. Store.Digest(RAE, sid) .. "$"))
+        assert.equal(7, #answer)
+        assert.truthy(first and second)
+      end)
+
       it("answers one at a time, at most 50 of it waiting; a request during one queues one more", function()
         wow.state.bags[0].size = 100
         local items = {}
@@ -1787,6 +2075,21 @@ describe("The loot session (#242)", function()
       tick(2)
       assert.equal(2, asks())
     end)
+
+    it("asks after the second look when an E names a council it doesn't hold, not once the U arrives (#225)",
+      function()
+        local U = "U;1792000900;Rae Quill=1792000900,Ana Vale=1792000900"
+        wow.fire("PLAYER_ENTERING_WORLD", true, false)
+        tick(31)
+        for _, body in ipairs({ B1, B2, R1, UNDO2, "E;1792001305;1792000900;s7k2m4:ab3f1235" }) do
+          receive(body)
+        end
+        tick(11)
+        assert.equal(2, asks())
+        receive(U)
+        tick(40)
+        assert.equal(2, asks())
+      end)
 
     it("doesn't ask when what differed arrives within the second look", function()
       wow.fire("PLAYER_ENTERING_WORLD", true, false)
