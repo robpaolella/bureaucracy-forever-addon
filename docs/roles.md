@@ -96,9 +96,9 @@ still counts). Like the catch-up, the loot master's copy sends none of this in m
 outside a guild run.
 
 **Kept through `/reload` and logout** (#316; ADDON-SPEC 10.7, 10.14). Every copy saves the sessions it holds, the
-answers held on the loot master's copy, the newest `E` of each loot master, its player's Passes that have been sent
-(one still waiting when the `/reload` empties the queue can be made again) and each stamp sequence's last stamp
-in `BureaucracyForeverDB.session`; the loot master's copy also saves its own sessions and the
+answers held on the loot master's copy, the newest `E` of each loot master, its player's Passes (each whispered
+again after a `/reload` or logout while its call is open, in case the queue lost it) and each stamp sequence's
+last stamp in `BureaucracyForeverDB.session`; the loot master's copy also saves its own sessions and the
 roll-offs of its held copies, with the rolls counted so far. A message it had queued but not sent goes after the
 `/reload`. At login or `/reload` a copy ends every saved session whose owner isn't the game-named loot master (a
 change it missed while away), its player's own included; one logged in out of a group starts with none. An `E`

@@ -1632,25 +1632,56 @@ describe("The loot session (#242)", function()
       assert.equal(1, asks())
     end)
 
-    it("lets the player pass again after a /reload when their Pass was still waiting to be sent", function()
-      wow.fire("PLAYER_ENTERING_WORLD", true, false)
-      receive(B2)
-      receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
-      tick(3)
-      wow.bossFight(true)
-      assert.is_true(Session.Pass("s7k2m4", 2))
-      assert.is_true(Session.View()[1].copies[1].passed)
-      reload(function() wow.bossFight(false) end)
-      assert.is_false(Session.View()[1].copies[1].passed)
-      wow.addonMessages = {}
-      assert.same({ true }, { Session.Pass("s7k2m4", 2) })
-      tick(3)
+    -- Whispers of X sent, as { body, target }.
+    local function passesSent()
       local x = {}
       for _, m in ipairs(sentTo()) do
         if m[1]:find("^X;") then x[#x + 1] = m end
       end
-      assert.equal(1, #x)
-      assert.equal(RAE, x[1][2])
+      return x
+    end
+
+    for _, case in ipairs({
+      { "held in a boss fight", function() wow.bossFight(true) end, function() wow.bossFight(false) end },
+      { "refused by the game", function()
+        wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+      end, function() wow.state.sendResult = nil end },
+    }) do
+      it("whispers a Pass again after a /reload while its call is open: one " .. case[1], function()
+        wow.fire("PLAYER_ENTERING_WORLD", true, false)
+        receive(B2)
+        receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
+        tick(3)
+        case[2]()
+        assert.is_true(Session.Pass("s7k2m4", 2))
+        tick(3)
+        reload(case[3])
+        tick(3)
+        assert.is_true(Session.View()[1].copies[1].passed)
+        assert.equal(1, #passesSent())
+        assert.truthy(passesSent()[1][1]:find("^X;s7k2m4;2;1792001130;%d+$"))
+        assert.equal(RAE, passesSent()[1][2])
+        -- Once the call has closed, nothing goes again.
+        receive("R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z")
+        reload()
+        tick(3)
+        assert.same({}, passesSent())
+      end)
+    end
+
+    it("asks again after leaving and rejoining while a C waited in a boss fight", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(40)
+      assert.equal(1, asks())
+      wow.bossFight(true)
+      Session.onIncomplete(RAE, "abc123")
+      wow.disband()
+      wow.bossFight(false)
+      tick(2)
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(40)
+      assert.equal(2, asks())
     end)
 
     it("never sends two C less than 30 seconds apart, even when the game refused the first", function()

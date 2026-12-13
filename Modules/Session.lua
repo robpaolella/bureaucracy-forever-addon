@@ -650,9 +650,10 @@ local ANSWER = { hr = "HR", hrroll = "HR", sr = "SR", srroll = "SR", open = "OPE
 -- roll-off's call number for each L's rev), retired (its session ended), went = { listing, stage }
 -- (what its last B and last L or R that left the queue said) }; opened counts the sessions opened.
 local own = { sessions = {}, corpse = {}, copies = {}, opened = 0 }
--- The player's own Passes, by owner;sid;copy;call: saved once each has left the queue; one still
--- waiting is in passing only, so a /reload, which empties the queue, lets the player pass again.
-local passes, passing = {}, {}
+-- The player's own Passes, by owner;sid;copy;call. Saved; the add-on can't tell when the game has
+-- sent one, so after a /reload or logout each is whispered again while its call is open (a repeat
+-- changes nothing on the loot master's copy).
+local passes = {}
 
 -- Binds own, passes and the stamps to the saved data. What a copy last queued but never sent is
 -- forgotten, so the next look sends it again: a /reload empties the queue.
@@ -895,21 +896,17 @@ function Session.Pass(sessionId, copy)
   local player = me()
   if not mayPass(call, player) then return nil, "not in it" end
   local key = table.concat({ master, sessionId, copy, call.rev }, ";")
-  if passes[key] or passing[key] then return true, "already" end
-  local function went()
-    Session.Keep()
-    passes[key], passing[key] = true, nil
-  end
+  if passes[key] then return true, "already" end
   if ns.IsPlayer(master) then
     local f = { kind = "X", sid = sessionId, copy = copy, call = call.rev, at = time() }
     if ns.SessionStore.Answer(master, f, player) then passedOn(f, player) end
-    went()
   else
     local ok, why = Session.Send("X", { sid = sessionId, copy = copy, call = call.rev },
-      { to = master, stamps = { at = "answer:" .. key }, sent = went })
+      { to = master, stamps = { at = "answer:" .. key } })
     if not ok then return nil, why end
-    if not passes[key] then passing[key] = true end
   end
+  Session.Keep()
+  passes[key] = true
   return true
 end
 
@@ -924,8 +921,7 @@ function Session.View()
     for copy, held in pairs(session.items) do
       if held.listing then
         local call = ns.SessionStore.OpenCall(session.owner, session.sid, copy)
-        local key = call and table.concat({ session.owner, session.sid, copy, call.rev }, ";")
-        local passed = key and (passes[key] or passing[key])
+        local passed = call and passes[table.concat({ session.owner, session.sid, copy, call.rev }, ";")]
         copies[#copies + 1] = { copy = copy, listing = held.listing, stage = held.stage, call = call,
           canPass = call ~= nil and session.owner == ns.Roles.LootMaster() and mayPass(call, player),
           passed = passed == true }
@@ -952,9 +948,8 @@ local SECOND_LOOK = 10
 local SUMMARY_EVERY = 120
 local ANSWER_WAITING = 50
 
--- askedAt: when a C was last tried; asking: a C waits in the queue, not tried yet; later: a look
--- waits for the 30 seconds to pass.
-local askedAt, asking, later = nil, false, false
+-- askedAt: when a C was last tried; later: a look waits for the 30 seconds to pass.
+local askedAt, later = nil, false
 
 -- Whispers C to the game-named loot master, or once 30 seconds have passed since the last one.
 local ask
@@ -969,25 +964,21 @@ end
 
 ask = function()
   local lootMaster = ns.Roles.LootMaster()
-  if not IsInGroup() or not lootMaster or ns.IsPlayer(lootMaster) or asking then return end
+  if not IsInGroup() or not lootMaster or ns.IsPlayer(lootMaster) then return end
   local wait = askedAt and askedAt + ASK_EVERY - GetTime() or 0
   if wait > 0 then return askLater(wait) end
   -- Each try counts as the last C, so two never leave less than 30 seconds apart, even after the
-  -- queue held one or the game refused it: one whose first try comes too soon waits for its time.
+  -- queue held one or the game refused it: one whose first try comes too soon (another queued
+  -- before it went first) is dropped and asks again once its time comes.
   local tried = false
-  -- Set first: the queue may try it at once.
-  asking = true
-  if not Session.Send("C", {}, { to = lootMaster, still = function()
-    if not tried then
-      asking = false
-      if askedAt and GetTime() - askedAt < ASK_EVERY then
-        askLater(askedAt + ASK_EVERY - GetTime())
-        return false
-      end
+  Session.Send("C", {}, { to = lootMaster, still = function()
+    if not tried and askedAt and GetTime() - askedAt < ASK_EVERY then
+      askLater(askedAt + ASK_EVERY - GetTime())
+      return false
     end
     tried, askedAt = true, GetTime()
     return true
-  end }) then asking = false end
+  end })
 end
 
 -- The second look (10.12): 10 seconds after a session or copy was found lacking or an E differed,
@@ -1190,7 +1181,7 @@ local function lootMasterChanged()
     ns.SessionStore.Clear()
     local db = Session.saved
     db.own, db.passes = { sessions = {}, corpse = {}, copies = {}, opened = 0 }, {}
-    own, passes, passing = db.own, db.passes, {}
+    own, passes = db.own, db.passes
     for seq in pairs(last) do
       if seq ~= "sessions" then last[seq] = nil end
     end
@@ -1224,6 +1215,16 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
         ns.SessionStore.End(session.owner, session.sid)
         log("ended " .. session.owner .. "'s session " .. session.sid
           .. ": they are no longer the loot master.")
+      end
+    end
+    -- A Pass the /reload may have caught in the queue goes again while its call is open.
+    for key in pairs(passes) do
+      local owner, sessionId, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
+      local open = owner == now and not ns.IsPlayer(now)
+        and ns.SessionStore.OpenCall(owner, sessionId, tonumber(copy))
+      if open and open.rev == tonumber(call) then
+        Session.Send("X", { sid = sessionId, copy = open.copy, call = open.rev },
+          { to = now, stamps = { at = "answer:" .. key } })
       end
     end
     grouped = false
