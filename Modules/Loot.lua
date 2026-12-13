@@ -845,7 +845,8 @@ end
 local function nameWords(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
 
 -- A row's menus, drawn under its button's right edge: More's, and the award menu (Award to someone
--- else, or Disenchant/bank with no pick). Each is made again only when its items change; menuOf is
+-- else, or Disenchant/bank with no pick). Each is made again only when its items or context (what its
+-- choices act on) change; menuOf is
 -- the row whose menu is open, so it closes once that row leaves the list.
 local menuOf
 local made = {} -- kind -> { menu, sig }
@@ -862,8 +863,8 @@ function Loot.OpensUp(row)
   end
   return index ~= nil and index >= shown - 1
 end
-local function openMenu(kind, anchor, key, items, onPick, width, most)
-  local sig = { key, tostring(width) }
+local function openMenu(kind, anchor, key, items, onPick, width, most, about)
+  local sig = { key, tostring(width), tostring(about) }
   for _, item in ipairs(items) do
     sig[#sig + 1] = item == Kit.SEPARATOR and "-" or (tostring(item.words) .. "=" .. tostring(item.sub)
       .. "=" .. tostring(item.disabled))
@@ -907,7 +908,7 @@ local function openAward(anchor, key, action)
     if not char then return end
     local _, why, meant = Loot.Act(key, action, nil, table.concat({ raid, action, char }, ";"), char)
     if why == "boss" then askBoss(anchor, key, action, meant, char) end
-  end, action == "db" and DB_MENU or AWARD_MENU, AWARD_MOST)
+  end, action == "db" and DB_MENU or AWARD_MENU, AWARD_MOST, raid .. ";" .. action)
 end
 
 -- More's menu for a row: Award to someone else opens the award menu; Leave it for now changes nothing.

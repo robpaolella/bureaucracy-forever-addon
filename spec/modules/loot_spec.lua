@@ -1034,6 +1034,12 @@ describe("the loot list", function()
         assert.equal(0, #ops())
         assert.equal(0, #ns.Records.Ops("raid00002"))
         assert.equal("It couldn't be done.", drawn()[1].note:GetText())
+        -- Opened again, the menu acts for the raid now chosen.
+        local fresh = someone(drawn()[1])
+        assert.are_not.equal(menu, fresh)
+        choose(fresh, BRANNOC)
+        assert.same({ { slot = 1, candidate = 4 } }, wow.gives)
+        assert.same({ 1, BRANNOC }, { #ns.Records.Ops("raid00002"), ns.Records.Ops("raid00002")[1].char })
       end)
 
       it("says why when a name chosen can't be given it any more", function()
