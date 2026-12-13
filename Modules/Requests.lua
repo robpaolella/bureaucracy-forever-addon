@@ -261,12 +261,12 @@ local function wonSeen(make)
   return ns.db.wonSeen or wonSeenNow
 end
 
--- "1 h 58 min", "12 min" or "under 1 min".
+-- "1 h 58 min", "1 h 05 min" (as design C writes it), "12 min" or "under 1 min".
 function Requests.TimeWords(seconds)
   local minutes = math.floor(seconds / 60)
   if minutes < 1 then return "under 1 min" end
   if minutes < 60 then return minutes .. " min" end
-  return math.floor(minutes / 60) .. " h " .. minutes % 60 .. " min"
+  return ("%d h %02d min"):format(math.floor(minutes / 60), minutes % 60)
 end
 
 local function collectWon()

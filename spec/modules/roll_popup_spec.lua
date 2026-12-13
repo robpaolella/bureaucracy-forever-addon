@@ -312,6 +312,14 @@ describe("RollPopup", function()
       assert.is_false(Popup.IsShown())
     end)
 
+    it("writes the minutes as two digits past the hour, and under an hour as minutes alone", function()
+      local words = ns.Requests.TimeWords
+      assert.equal("1 h 01 min", words(3660))
+      assert.equal("2 h 00 min", words(7200))
+      assert.equal("59 min", words(3599))
+      assert.equal("under 1 min", words(59))
+    end)
+
     it("has no time line without the session's at", function()
       -- A copy whose session has no start time: the codec needs one, so take it away from the store.
       award("HR")

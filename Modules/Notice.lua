@@ -73,6 +73,16 @@ local function draw()
     frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
     y = y + frame.hint:GetStringHeight() + 10
   end
+  frame.linkLabel:Hide()
+  frame.linkHint:Hide()
+  frame.close:SetShown(view.close == true)
+  if view.link and view.linkLabel then
+    frame.linkLabel:Show()
+    frame.linkLabel:SetText(view.linkLabel)
+    frame.linkLabel:ClearAllPoints()
+    frame.linkLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
+    y = y + frame.linkLabel:GetStringHeight() + 4
+  end
   frame.link:Hide()
   if view.link then
     frame.link:Show()
@@ -81,6 +91,13 @@ local function draw()
     frame.link:ClearAllPoints()
     frame.link:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
     y = y + 30
+    if view.linkHint then
+      frame.linkHint:Show()
+      frame.linkHint:SetText(view.linkHint)
+      frame.linkHint:ClearAllPoints()
+      frame.linkHint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -(y - 6))
+      y = y + frame.linkHint:GetStringHeight() + 4
+    end
   end
   local buttons = view.buttons
   local width = 0
@@ -155,6 +172,9 @@ function Notice.CheckMasterUpdate(master, version, url)
       .. " of the add-on; you have " .. plain(ns.version)
       .. ". Download it from the page below and install it after the raid.",
     link = url,
+    linkLabel = "Download page",
+    linkHint = "Press Ctrl+C to copy the address.",
+    close = true,
     buttons = { { label = "OK" } },
   })
 end
@@ -227,6 +247,12 @@ local function build()
     end
   end)
   frame.link:SetScript("OnEscapePressed", frame.link.ClearFocus)
+  -- The link's label and the line under it, and a close mark, for a view that asks (the update notice).
+  frame.linkLabel = p.newText(frame, "GameFontHighlightSmall")
+  frame.linkHint = p.newText(frame, "GameFontHighlightSmall")
+  frame.close = p.newButton(frame, "×", 22)
+  frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
+  frame.close:SetScript("OnClick", hide)
   frame.buttons = {}
   for i = 1, 2 do
     local b = p.newButton(frame, "", 90)
