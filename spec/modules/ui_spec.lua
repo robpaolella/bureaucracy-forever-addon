@@ -1585,21 +1585,14 @@ describe("the Sync tab", function()
       wow.state.player = "Konvett"
     end
 
-    it("clears the selection with a notice that names the raid, and keeps its awards", function()
+    -- The notice itself is Notice's, in the new look (#231, spec/modules/notice_spec.lua); this window
+    -- no longer shows its own.
+    it("clears the selection, keeps its awards and leaves the notice to Notice", function()
       relog(saved(12))
       assert.are.same({ "none", nil, nil }, { ns.db.activeBy, ns.db.activeRaid, ns.db.chosenBy })
-      assert.is_true(ns.UI.dialog:IsShown())
-      assert.are.same({ "|cffffffffMolten Core · " .. DAY ..
-        "|r has left the helper's list: it was cancelled "
-        .. "or has ended.",
-        "Its 12 awards are kept and still sent to the site. You'll be asked which raid it is when you next "
-          .. "enter a raid instance.",
-        "Choose a raid now", "OK" }, dialog())
-      assert.is_true(ns.UI.dialog.yes:IsShown())
-      assert.is_true(ns.UI.dialog.yes:IsEnabled())
-      assert.is_true(ns.UI.dialog.no:IsEnabled())
-      wow.click(function() ns.UI.dialog.no.scripts.OnClick() end)
       assert.is_false(ns.UI.dialog:IsShown())
+      assert.are.equal("gone", ns.Notice.Shown().key)
+      assert.matches("Its 12 awards stay saved", ns.Notice.notice.text:GetText(), 1, true)
       assert.are.equal(12, #ns.db.awards.raid00001)
       open()
       assert.are.same({ "warn", "No raid chosen. Molten Core · " .. DAY .. " has left the helper's list. "
@@ -1609,21 +1602,12 @@ describe("the Sync tab", function()
       assert.is_true(sync.offPick:IsShown())
     end)
 
-    it("says an award in the singular, and none", function()
-      relog(saved(1))
-      assert.are.equal("Its 1 award is kept and still sent to the site. You'll be asked which raid it is "
-        .. "when you next enter a raid instance.",
-        dialog()[2])
-      relog(saved(0))
-      assert.are.equal("It had no awards. You'll be asked which raid it is when you next enter a raid "
-        .. "instance.", dialog()[2])
-    end)
-
     it("shows the notice once, keeps the status until a raid is chosen, then drops it", function()
       relog(saved(0))
       local db = copy(ns.db)
       relog(db)
       assert.is_false(ns.UI.dialog:IsShown())
+      assert.is_nil(ns.Notice.Shown())
       open()
       assert.is_truthy(select(2, status()):find("has left the helper's list", 1, true))
       wow.click(function() sync.rows[1].pick.scripts.OnClick(sync.rows[1].pick) end)
