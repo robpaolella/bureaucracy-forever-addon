@@ -227,18 +227,22 @@ end
 local function relay(sid, copy, call, name)
   local key = table.concat({ sid, copy, call }, ";")
   local answer = (relaying[key] or {})[name]
+  if not answer then return end
   local slot = key .. ";" .. name
   local held = ns.SessionStore.Relays(me(), sid, copy, call)[name]
-  if not answer or answer == (pending[slot] or (held and held.answer)) then return end
+  local want = answer == "W" and ns.SessionStore.Answers(me(), sid, copy, call)[name]
+  local worn = want and want.worn or {}
+  -- The relay as compared: its answer and worn items, so a newer Want it wearing other items goes too.
+  local meant = answer .. ";" .. table.concat(worn, ",")
+  if meant == (pending[slot] or (held and held.answer .. ";" .. table.concat(held.worn, ","))) then return end
   local listing = ns.SessionStore.Get(me(), sid).items[copy].listing
   local class, reserve, won = about(name, listing.item)
-  local want = answer == "W" and ns.SessionStore.Answers(me(), sid, copy, call)[name]
   local fields = { kind = "A", sid = sid, copy = copy, call = call, name = name, answer = answer,
-    class = class, reserve = reserve, worn = want and want.worn or {}, won = won }
+    class = class, reserve = reserve, worn = worn, won = won }
   local function forget()
-    if pending[slot] == answer then pending[slot] = nil end
+    if pending[slot] == meant then pending[slot] = nil end
   end
-  pending[slot] = answer
+  pending[slot] = meant
   local ok, why = ns.Session.Send("A", fields, { stamps = { rev = "copy:" .. sid .. ":" .. copy },
     still = function()
       local still = ns.Session.Running() and openRequest(sid, copy, call) ~= nil

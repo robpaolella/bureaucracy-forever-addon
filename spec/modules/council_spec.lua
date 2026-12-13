@@ -351,6 +351,20 @@ describe("Council", function()
       assert.same({ CY }, { Council.Seen(sid, 1)[1].name })
     end)
 
+    it("relays a newer Want it wearing other items, even after a refused Pass relay", function()
+      local sid, call = requested()
+      want(sid, call, BO, WORN_1)
+      tick(6)
+      local queue = ns.Hub.QueueSession
+      ns.Hub.QueueSession = function() return false, "the sending queue is full" end
+      pass(sid, call, BO)
+      tick(2)
+      want(sid, call, BO, WORN_2)
+      ns.Hub.QueueSession = queue
+      tick(10)
+      assert.same({ WORN_2 }, Council.Seen(sid, 1)[1].worn)
+    end)
+
     it("lists someone added by hand like one who answered, and takes them off", function()
       local sid, call = requested()
       want(sid, call, BO, "")
