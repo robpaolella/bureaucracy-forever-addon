@@ -834,9 +834,6 @@ end
 
 -- This add-on ------------------------------------------------------------------------------------
 
--- Whether the minimap button shows (#275 moves it to ns.Minimap; the later build adjusts this and
--- the toggle's call).
-local function minimapShown() return ns.UI.button ~= nil and ns.UI.button:IsShown() end
 
 -- The rows only officers see: practice mode and the two Take all toggles.
 local OFFICER_ROWS = { "practice", "takeAuto", "takeOpen" }
@@ -860,7 +857,7 @@ local function buildAddon(body)
   newRow(card, "takeAuto", KitControls.Toggle(card, true, function(on) ns.TakeAll.SetAuto(on) end))
   newRow(card, "takeOpen", KitControls.Toggle(card, true, function(on) ns.TakeAll.SetOpenAfter(on) end))
   newRow(card, "minimap", KitControls.Toggle(card, true, function(on)
-    ns.UI.ShowMinimapButton(on)
+    ns.Minimap.Show(on)
     ns.Window.Refresh()
   end))
   local sizes = {}
@@ -884,7 +881,7 @@ local function fillAddon(card, officer)
   KitControls.SetToggle(rows.practice.control, ns.Practice())
   KitControls.SetToggle(rows.takeAuto.control, ns.TakeAll.Auto())
   KitControls.SetToggle(rows.takeOpen.control, ns.TakeAll.OpenAfter())
-  KitControls.SetToggle(rows.minimap.control, minimapShown())
+  KitControls.SetToggle(rows.minimap.control, ns.Minimap.IsShown())
   KitControls.SelectSegment(rows.size.control, ns.Window.WindowSize() .. "%")
   Kit.SetText(rows.version.control, tostring(ns.version))
   card.officer = officer

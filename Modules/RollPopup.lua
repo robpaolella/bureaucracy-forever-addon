@@ -263,7 +263,7 @@ function RollPopup.Refresh()
   if #list > 0 and not frame then build() end
   if #list == 0 then
     if frame then hide() end
-    if ns.UI.RefreshBadge then ns.UI.RefreshBadge() end
+    ns.Minimap.RefreshBadge()
     return
   end
   local stacked = #list > 1
@@ -302,7 +302,7 @@ function RollPopup.Refresh()
   for i = #list + 1, #blocks do blocks[i].frame:Hide() end
   frame:Show()
   Kit.AfterFonts(function() layout(used, stacked) end)
-  ns.UI.RefreshBadge()
+  ns.Minimap.RefreshBadge()
 end
 
 -- The close mark (or Esc): hides what is showing. The requests keep waiting, counted by the minimap

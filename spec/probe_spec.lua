@@ -523,7 +523,15 @@ describe("BF Probe v7 /bfprobe look", function()
     assert.matches("moved; position kept: TOPLEFT", logged())
     -- After /reload: the saved data survives, the window is built again.
     local saved = BFProbeDB
+    -- The add-on, loaded again, draws its minimap button with the stand-in's own calls, changed above.
+    local probeMethods = {}
+    for i = #added, 1, -1 do
+      local name = added[i][1]
+      if probeMethods[name] == nil then probeMethods[name] = methods[name] or false end
+      methods[name] = added[i][2]
+    end
     wow.start({ saved = { BFProbeDB = saved } })
+    for name, fn in pairs(probeMethods) do methods[name] = fn or nil end
     _G.CreateFrame = (function(original) return function(...)
       local frame = original(...)
       made[#made + 1] = frame

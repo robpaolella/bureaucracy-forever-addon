@@ -2,7 +2,7 @@
 -- DESIGN.md Components and its kit-overlays state): the picker and its menu, the tooltip, the
 -- minimap button's look, the notice and the small pop-up outside the window, each built from Kit's
 -- values and helpers alone, and the kit-overlays page of /bf toolkit drawing each in its states.
--- Today's screens don't use these yet: Notice.Raise and the old minimap button are unchanged.
+-- The minimap button (Minimap) is drawn with these; Notice.Raise is unchanged.
 -- Assumptions, not yet seen in WoW Forever (#227 checks): Esc closes a frame named in UIMenus
 -- before any in UISpecialFrames, as the game's own menus close (UISpecialFrames where there is no
 -- UIMenus); a frame covering the screen under an open menu takes the click outside it; with no
@@ -369,10 +369,11 @@ end
 -- Minimap button --------------------------------------------------------------------------------
 
 -- The minimap button's look: the round logo at 30 in a 32 circle with a line-strong ring. Hover
--- shows its tooltip. Placing, clicking and dragging it are the real button's (#275).
-function Kit.MinimapButton(parent)
+-- shows its tooltip. Placing, clicking and dragging it are the real button's (Minimap, #275), which
+-- passes its frame name.
+function Kit.MinimapButton(parent, name)
   local size, logo = Kit.size.minimap.button, Kit.size.minimap.logo
-  local button = CreateFrame("Button", nil, parent)
+  local button = CreateFrame("Button", name, parent)
   button:SetSize(size, size)
   button.ring = Kit.Image(button, "Circle.tga", size, size, "line-strong", "BACKGROUND")
   button.ring:SetPoint("CENTER", button, "CENTER", 0, 0)

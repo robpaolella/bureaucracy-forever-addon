@@ -2,10 +2,6 @@ local wow = require("spec.support.wow")
 
 local VERSION_LINE = "|cff33ff99Bureaucracy:|r version "
 
-local function item(name)
-  return { link = "[" .. name .. "]", name = name, quality = 4, quantity = 1, candidates = { "Alice" } }
-end
-
 describe("the officers' window", function()
   local ns
 
@@ -112,102 +108,6 @@ describe("the officers' window", function()
   end)
 end)
 
-describe("the minimap button", function()
-  local ns
-
-  before_each(function() ns = wow.start() end)
-
-  it("draws the guild logo from the add-on's own Media folder, and that file ships", function()
-    assert.are.equal("Interface\\AddOns\\BureaucracyForever\\Media\\Logo", ns.UI.icon.texture)
-    local file = io.open("Media/Logo.tga", "rb")
-    assert.is_truthy(file)
-    local header = file:read(18)
-    file:close()
-    assert.are.equal(2, header:byte(3)) -- uncompressed true-colour
-    assert.are.equal(64, header:byte(13)) -- width 64 (low byte)
-    assert.are.equal(64, header:byte(15)) -- height 64
-    assert.are.equal(32, header:byte(17)) -- 32 bits: alpha
-  end)
-
-
-  local function hover()
-    ns.UI.button.scripts.OnEnter(ns.UI.button)
-    return _G.GameTooltip.lines
-  end
-
-  it("says no raid is loaded and how to use it", function()
-    assert.are.same({
-      "Bureaucracy Forever", "No raids loaded.", "Click: open the window", "Drag: move the button",
-    }, hover())
-    ns.UI.button.scripts.OnLeave()
-  end)
-
-  it("counts hand-outs not confirmed, in singular and plural", function()
-    wow.openLoot({ item("Choker"), item("Ring") })
-    wow.click(function() ns.Tracking.Give(1, 1) end)
-    assert.are.same({
-      "Bureaucracy Forever", "No raids loaded.", "1 hand-out not confirmed",
-      "Click: open the window", "Drag: move the button",
-    }, hover())
-    assert.is_true(ns.UI.badge:IsShown())
-    assert.are.equal(1, ns.UI.badge.text:GetText())
-    wow.click(function() ns.Tracking.Give(2, 1) end)
-    assert.are.equal("2 hand-outs not confirmed", hover()[3])
-  end)
-
-  it("keeps counting a hand-out that timed out", function()
-    wow.openLoot({ item("Choker") })
-    wow.click(function() ns.Tracking.Give(1, 1) end)
-    wow.advance(ns.Tracking.confirmWait)
-    assert.are.equal("1 hand-out not confirmed", hover()[3])
-    assert.is_true(ns.UI.badge:IsShown())
-    assert.are.equal(1, ns.UI.badge.text:GetText())
-  end)
-
-  it("hides the badge when nothing is waiting", function()
-    assert.is_false(ns.UI.badge:IsShown())
-    wow.openLoot({ item("Choker") })
-    wow.click(function() ns.Tracking.Give(1, 1) end)
-    hover()
-    assert.is_true(ns.UI.badge:IsShown())
-    wow.fire("LOOT_SLOT_CLEARED", 1)
-    wow.fire("CHAT_MSG_LOOT", "Alice receives loot: [Choker].")
-    assert.is_false(ns.UI.badge:IsShown())
-  end)
-
-  it("opens and closes the new window on a click, not the old one (#228)", function()
-    ns.UI.button.scripts.OnClick()
-    assert.is_true(ns.Window.frame:IsShown())
-    assert.is_false(ns.UI.window:IsShown())
-    ns.UI.button.scripts.OnClick()
-    assert.is_false(ns.Window.frame:IsShown())
-  end)
-
-  it("follows the cursor while dragged, and keeps the spot", function()
-    local button = ns.UI.button
-    -- The minimap's centre is (1300, 800): a cursor straight above it puts the button at 90 degrees.
-    wow.state.cursor = { 1300, 900 }
-    button.scripts.OnDragStart(button)
-    button.scripts.OnUpdate()
-    local point = button.points[1]
-    assert.is_true(math.abs(point.x) < 1e-6)
-    assert.is_true(point.y > 0)
-    wow.state.cursor = { 1200, 800 }
-    button.scripts.OnDragStop(button)
-    assert.is_nil(button.scripts.OnUpdate)
-    assert.are.near(math.pi, ns.db.ui.minimap.angle, 1e-6)
-    assert.is_true(button.points[1].x < 0)
-  end)
-
-  it("shows and hides with /bf minimap", function()
-    wow.slash("/bf minimap")
-    assert.is_false(ns.UI.button:IsShown())
-    assert.is_true(ns.db.ui.minimap.hidden)
-    wow.slash("/bf minimap")
-    assert.is_true(ns.UI.button:IsShown())
-  end)
-end)
-
 describe("what the window remembers", function()
   local screen
   before_each(function() screen = nil end)
@@ -226,18 +126,6 @@ describe("what the window remembers", function()
     assert.is_false(ns.UI.window:IsShown())
     local x, y = ns.UI.window:GetCenter()
     assert.are.same({ 1000, 300 }, { x, y })
-  end)
-
-  it("keeps the button's spot and whether it was hidden", function()
-    local ns = wow.start()
-    wow.state.cursor = { 1200, 800 }
-    ns.UI.button.scripts.OnDragStart(ns.UI.button)
-    ns.UI.button.scripts.OnDragStop(ns.UI.button)
-    wow.slash("/bf minimap")
-    ns = reload(ns)
-    assert.is_false(ns.UI.button:IsShown())
-    assert.are.near(math.pi, ns.db.ui.minimap.angle, 1e-6)
-    assert.is_true(ns.UI.button.points[1].x < 0)
   end)
 
   it("puts the window back in the default spot when the saved one is off the screen", function()
@@ -262,10 +150,9 @@ describe("what the window remembers", function()
 
   it("ignores saved spots that aren't numbers", function()
     local ns = wow.start()
-    ns.db.ui = { window = { x = "left", y = 0 }, minimap = { angle = 0 / 0 } }
+    ns.db.ui = { window = { x = "left", y = 0 } }
     ns = reload(ns)
     assert.are.same({ 960, 540 }, { ns.UI.window:GetCenter() })
-    assert.is_true(ns.UI.button:IsShown())
   end)
 end)
 
@@ -923,10 +810,7 @@ describe("the Sync tab", function()
       return ns.Records.Award(f)
     end
     local function countLine() return sync.outCount:GetText() end
-    local function hover()
-      ns.UI.button.scripts.OnEnter(ns.UI.button)
-      return _G.GameTooltip.lines[2]
-    end
+    local function hover() return ns.Minimap.TooltipLines()[4] end
 
     it("says nothing to copy, with Copy disabled and no picker, with nothing loaded", function()
       assert.are.equal("Awards out", sync.outHeading:GetText())
