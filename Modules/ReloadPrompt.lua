@@ -26,8 +26,8 @@ ReloadPrompt.GRACE = 120
 -- Seconds between checks, for a lock that passes while the game runs.
 ReloadPrompt.checkEvery = 30
 
-local raised = {}     -- keys raised this session
-local pending = {}    -- keys waiting for a safe moment
+local raised = {}     -- keys shown this session
+local pending = {}    -- keys due and not yet shown: waiting for a safe moment or their turn
 local askedLock = {}  -- raid ids whose lock prompt was raised this session
 
 local function plain(text) return (tostring(text):gsub("|", "||")) end
@@ -125,25 +125,46 @@ function ReloadPrompt.View(prompt, why)
     actions = actions }
 end
 
-raise = function(prompt, why)
-  ns.Notice.Raise(prompt.key, ReloadPrompt.View(prompt, why))
+local function find(key)
+  for _, prompt in ipairs(ReloadPrompt.Due()) do
+    if prompt.key == key then return prompt end
+  end
 end
 
--- Raises a due prompt by its key, once a session, saving the lock prompt's copy for nothing newer.
+-- Raises a due prompt by its key, unless its reason has gone.
 local function raiseDue(key)
+  local prompt = find(key)
+  if prompt then return raise(prompt) end
   pending[key] = nil
-  if raised[key] then return end
-  for _, prompt in ipairs(ReloadPrompt.Due()) do
-    if prompt.key == key then
-      raised[key] = true
-      if prompt.kind == "lock" then
-        askedLock[prompt.raid] = true
-        ns.db.lockAsked = asked()
-        ns.db.lockAsked[prompt.raid] = prompt.generated
-      end
-      return raise(prompt)
-    end
+end
+
+-- Just before the notice is drawn: still due and safe now (else dropped, and raised again once safe),
+-- then shown once a session, saving the lock prompt's copy for nothing newer. A notice raised again with
+-- a refused click's note always shows.
+local function onShow(key)
+  if raised[key] then return true end
+  local prompt = find(key)
+  if not prompt then
+    pending[key] = nil
+    return false
   end
+  if ns.Reload.Check() then
+    ns.Reload.WhenSafe(function() raiseDue(key) end)
+    return false
+  end
+  pending[key], raised[key] = nil, true
+  if prompt.kind == "lock" then
+    askedLock[prompt.raid] = true
+    ns.db.lockAsked = asked()
+    ns.db.lockAsked[prompt.raid] = prompt.generated
+  end
+  return true
+end
+
+raise = function(prompt, why)
+  local view = ReloadPrompt.View(prompt, why)
+  view.onShow = function() return onShow(prompt.key) end
+  ns.Notice.Raise(prompt.key, view)
 end
 
 -- Raises what is due (each at a safe moment), takes down what no longer is, and forgets a saved
@@ -168,8 +189,13 @@ function ReloadPrompt.Check()
       ns.Reload.WhenSafe(function() raiseDue(prompt.key) end)
     end
   end
-  for key in pairs(raised) do
-    if not due[key] then ns.Notice.Withdraw(key) end
+  for _, keys in ipairs({ raised, pending }) do
+    for key in pairs(keys) do
+      if not due[key] then
+        pending[key] = nil
+        ns.Notice.Withdraw(key)
+      end
+    end
   end
 end
 

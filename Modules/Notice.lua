@@ -64,6 +64,11 @@ local function getHolder()
 end
 
 local function draw(notice)
+  -- A notice may decline at the moment it would show (view.onShow returns false): it is dropped.
+  if notice.view.onShow and notice.view.onShow() == false then
+    shown = nil
+    return showNext()
+  end
   local view = Notice.Drawable(notice.view)
   local parent = getHolder()
   shown = notice
@@ -95,7 +100,8 @@ end
 
 -- Shows a notice, or keeps it waiting (see the header). view: Kit.Notice's view ({ title, text, small,
 -- note, copy, actions = { { words, primary, onClick } }, width }); with no actions there is an OK. Any
--- action, or the close mark, closes the notice, then runs its onClick.
+-- action, or the close mark, closes the notice, then runs its onClick. view.onShow, when given, runs
+-- just before it is drawn; returning false drops it instead.
 function Notice.Raise(key, view)
   if shown and shown.key == key and not fighting and ready then
     local old = shown
