@@ -7,4 +7,3 @@
 - A copy that removes its last raid mid-group stays on other officers' rosters (and may be named chooser) until it leaves the group: no message says it stopped (#220).
 - Link the add-on download from the guild site (from the no-CurseForge decision on #238).
 - Desktop helper installs and updates the add-on (from the no-CurseForge decision on #238).
-- The officers' read-only view of the Drops list (design B's officer-view) needs the loot master's drop records sent to the other officers; no message carries them yet, and a new one is agreed in the site repo's ADDON-SPEC.md first (from #229).
