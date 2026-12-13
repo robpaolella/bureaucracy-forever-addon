@@ -74,6 +74,8 @@ function ReloadPrompt.Due()
 end
 
 local PASTE = "On %s's raid page, choose Copy reserves and paste it in Settings, under Site connection."
+local UNNAMED_PASTE = "On that raid's page on the site, choose Copy reserves and paste it in Settings, "
+  .. "under Site connection."
 
 local raise
 
@@ -105,11 +107,13 @@ function ReloadPrompt.View(prompt, why)
       .. ". Check that the helper is running on your computer."
     small = "Once it is, Reload from Settings, under Site connection."
   else
+    -- With only the raid's code known, words that don't show the code (the conductor's decision on
+    -- #290: https://github.com/robpaolella/bureaucracy-forever-addon/issues/290#issuecomment-7672436292).
     local name = prompt.name and plain(prompt.name)
-    title = (name or "Raid " .. plain(prompt.code)) .. " isn't loaded here"
+    title = (name or "Their raid") .. " isn't loaded here"
     text = ns.Window.ClassColour(prompt.by) .. plain(prompt.by) .. "|r set this group to "
-      .. (name or "raid " .. plain(prompt.code)) .. ", but its reserves aren't in your add-on. "
-      .. (not reload and PASTE:format(name or "the raid") or typeIt
+      .. (name and name .. ", but its" or "a raid whose") .. " reserves aren't in your add-on. "
+      .. (not reload and (name and PASTE:format(name) or UNNAMED_PASTE) or typeIt
         and "Type /reload in chat to load them from the helper." or "Reload to load them from the helper.")
   end
   local actions = { { words = "Later" } }
