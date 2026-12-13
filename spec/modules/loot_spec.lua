@@ -304,8 +304,7 @@ describe("the loot list", function()
       assert.equal("0", ns.Loot.drawn.tabs.segments[1].count:GetText())
     end)
 
-    it("shows Awards with no awards, and Reserves until its build, as empty", function()
-      load()
+    it("shows Awards with no awards as empty, and Reserves when no raid is chosen", function()
       hold(1)
       local section = open()
       for _, key in ipairs({ "awards", "reserves" }) do

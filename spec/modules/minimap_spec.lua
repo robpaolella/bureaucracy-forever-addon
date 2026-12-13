@@ -1,6 +1,7 @@
 -- The minimap button (#275): design A's look and tooltip (design/212-addon-look, DESIGN.md
 -- Components: Minimap button), the click and drag, the place and shown state kept where the old
--- button kept them, the not-confirmed badge and tooltip lines kept from it, and /bf minimap.
+-- button kept them, design B's count badge and tooltip counts (#247), the not-confirmed tooltip line
+-- kept from it, and /bf minimap.
 local wow = require("spec.support.wow")
 
 local function item(name)
@@ -9,6 +10,7 @@ end
 
 describe("the minimap button (#275)", function()
   local ns, Kit, button
+  local slots = 0
 
   local function start(options)
     ns = wow.start(options)
@@ -19,7 +21,10 @@ describe("the minimap button (#275)", function()
 
   local function reload() start({ saved = { BureaucracyForeverDB = ns.db } }) end
 
-  before_each(function() start() end)
+  before_each(function()
+    slots = 0
+    start()
+  end)
 
   -- The Kit colour a texture or text is tinted, by name.
   local function nameOf(rgb)
@@ -94,53 +99,146 @@ describe("the minimap button (#275)", function()
     end)
   end)
 
+  -- A copy the loot master holds, its trade line saying `left` ("6 minutes"; nil for none), and awarded to
+  -- `char` when given, which makes it owed.
+  local TRADE = "You may trade this item with players that were also eligible to loot this item"
+    .. " for the next %s."
+  local function raid()
+    ns.Raids.Load(assert(ns.Snapshot.Validate({
+      formatVersion = 1, raid = "raid00001", code = "SMC001", env = "staging", name = "Molten Core",
+      startsAt = 1792000000, durationMin = 240, generated = 1791990000,
+      addon = { version = "0.1.0", url = "https://example.invalid/addon" },
+      bosses = { { id = "lb_lucifron", name = "Lucifron", trash = false, items = { 1, 2, 3, 4, 5, 6, 7, 8, 9,
+        10, 11 } } }, reserves = {}, awards = {},
+    }, "0.1.0")), "pasted")
+    assert(ns.Selection.ChooseRaid("raid00001", true))
+  end
+  local function hold(number, left, char)
+    if not ns.Raids.Get("raid00001") then raid() end
+    slots = slots + 1
+    local link = "|cffa335ee|Hitem:" .. number .. "::::::::60:::::|h[Item " .. number .. "]|h|r"
+    local id = assert(ns.Drops.Record({ item = number, link = link, corpse = "c" .. slots,
+      boss = "lb_lucifron" }))
+    assert(ns.Drops.Take(id))
+    wow.setBag(0, slots, { id = number, link = link, guid = "g" .. slots,
+      trade = left and TRADE:format(left) or nil })
+    wow.advance(1)
+    assert.equal("held", ns.Drops.Get(id).state)
+    if char then
+      wow.click(function()
+        assert(ns.Owed.Award(id, { char = char, user = char:lower(), method = "HR" }))
+      end)
+    end
+    return id
+  end
+
   describe("its tooltip", function()
-    it("names the raid after design A's lines, with nothing loaded", function()
+    it("says design B's counts after design A's lines, then the raid, with nothing waiting", function()
       assert.same({ "Bureaucracy Forever", "Click to open or close the window.", "Drag to move this button.",
-        "No raids loaded." }, hover())
+        "0 to award · 0 to trade.", "No raids loaded." }, hover())
+    end)
+
+    it("counts items to award and to trade, the first with its time left", function()
+      hold(1)
+      hold(2)
+      hold(3, "24 minutes", "Alice")
+      hold(4, "6 minutes", "Bob")
+      assert.equal("2 to award · 2 to trade, the first with 6 min left.", hover()[4])
+    end)
+
+    it("leaves the time out when no owed copy is counting down", function()
+      hold(1, nil, "Alice")
+      assert.equal("0 to award · 1 to trade.", hover()[4])
     end)
 
     it("names the selected raid, or why there is none", function()
       ns.Selection.ChooseOff()
-      assert.equal("Not a guild run.", hover()[4])
+      assert.equal("Not a guild run.", hover()[5])
     end)
 
     it("counts hand-outs not confirmed, in singular and plural, and one that timed out", function()
       wow.openLoot({ item("Choker"), item("Ring") })
       give(1)
-      assert.equal("1 hand-out not confirmed", hover()[5])
+      assert.equal("1 hand-out not confirmed", hover()[6])
       give(2)
-      assert.equal("2 hand-outs not confirmed", hover()[5])
+      assert.equal("2 hand-outs not confirmed", hover()[6])
       wow.advance(ns.Tracking.confirmWait)
-      assert.equal("2 hand-outs not confirmed", hover()[5])
-      assert.equal(5, #hover())
+      assert.equal("2 hand-outs not confirmed", hover()[6])
+      assert.equal(6, #hover())
     end)
   end)
 
-  describe("the not-confirmed badge", function()
-    -- As the old badge did, it is drawn again when a hand-out times out, is confirmed, or on hover.
-    it("is hidden at none and shows the count above it, in the stop colour", function()
+  describe("the count badge", function()
+    it("is hidden at zero", function()
       assert.is_false(button.badge:IsShown())
-      wow.openLoot({ item("Choker"), item("Ring") })
-      give(1)
-      wow.advance(ns.Tracking.confirmWait)
+      assert.equal("0", button.badge.text:GetText())
+    end)
+
+    it("is a sand pill counting items to award plus items to trade, with ink-950 numbers", function()
+      hold(1)
       assert.is_true(button.badge:IsShown())
-      assert.equal(1, button.badge.text:GetText())
-      give(2)
-      hover()
-      assert.equal(2, button.badge.text:GetText())
-      assert.equal("stop", nameOf(button.badge.dot.vertexColor))
+      assert.equal("1", button.badge.text:GetText())
+      hold(2, "24 minutes", "Alice")
+      assert.equal("2", button.badge.text:GetText())
+      hold(3, "6 minutes", "Bob")
+      assert.equal("3", button.badge.text:GetText())
+      assert.equal("sand", nameOf(button.badge.box.pieces[1].vertexColor))
       assert.equal("ink-950", nameOf(button.badge.text.textColor))
     end)
 
-    it("hides again once the hand-outs are confirmed", function()
+    it("grows with its number", function()
+      hold(1)
+      local one = button.badge:GetWidth()
+      for number = 2, 11 do hold(number) end
+      wow.advance(1)
+      assert.equal("11", button.badge.text:GetText())
+      assert.is_true(button.badge:GetWidth() > one)
+    end)
+
+    it("falls as an item is awarded and traded, and hides again at zero", function()
+      local id = hold(1)
+      assert.equal("1", button.badge.text:GetText())
+      wow.click(function() assert(ns.Owed.Award(id, { char = "Alice", user = "alice", method = "HR" })) end)
+      assert.equal("1", button.badge.text:GetText()) -- awarded, now to trade
+      wow.click(function() assert(ns.Owed.Confirm(id)) end)
+      assert.is_false(button.badge:IsShown())
+    end)
+
+    it("counts an item still on the corpse", function()
+      raid()
+      wow.state.lootMethod = { "master", 0, 0 }
+      wow.state.group = { "Alice" }
+      local choker = { link = "|cffa335ee|Hitem:5::::::::60:::::|h[Choker]|h|r", name = "Choker", quality = 4,
+        quantity = 1, candidates = { "Alice" }, sourceGuid = "c9" }
+      wow.openLoot({ choker })
+      wow.fire("LOOT_OPENED")
+      assert.equal("1", button.badge.text:GetText())
+      wow.closeLoot()
+      assert.is_false(button.badge:IsShown())
+    end)
+
+    it("adds the requests waiting unseen to the count, and shows for a member with only those", function()
+      ns.RollPopup.Unseen = function() return 3 end
+      assert.equal("3", hover() and button.badge.text:GetText())
+      assert.is_true(button.badge:IsShown())
+      hold(1)
+      hold(2, "24 minutes", "Alice")
+      local lines = hover()
+      assert.equal("5", button.badge.text:GetText())
+      assert.equal("1 to award · 1 to trade, the first with 24 min left.", lines[4])
+      assert.equal("3 waiting for your answer.", lines[6])
+      ns.RollPopup.Unseen = function() return 0 end
+      hover()
+      assert.equal("2", button.badge.text:GetText())
+    end)
+
+    it("does not count hand-outs not confirmed, which the tooltip still names", function()
       wow.openLoot({ item("Choker") })
       give(1)
+      wow.advance(ns.Tracking.confirmWait)
       hover()
-      assert.is_true(button.badge:IsShown())
-      wow.fire("LOOT_SLOT_CLEARED", 1)
-      wow.fire("CHAT_MSG_LOOT", "Alice receives loot: [Choker].")
       assert.is_false(button.badge:IsShown())
+      assert.equal("1 hand-out not confirmed", hover()[6])
     end)
   end)
 

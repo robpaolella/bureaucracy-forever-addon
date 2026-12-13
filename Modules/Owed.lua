@@ -306,10 +306,93 @@ function Owed.Reminder()
   return reminder
 end
 
+-- A time left as design B writes it: "6 min", "1 h 05 min".
+function Owed.TimeWords(left)
+  local minutes = math.floor(left / 60)
+  if minutes < 1 then return "under 1 min" end
+  if minutes < 60 then return minutes .. " min" end
+  return string.format("%d h %02d min", math.floor(minutes / 60), minutes % 60)
+end
+
+-- The reminder notice (#247, design B's reminder): "Trades running out", every copy due as a row (item,
+-- winner, the time left in red under 10 minutes and amber over), and design B's last line. Later closes
+-- it; Open To trade opens the window on To trade, whether or not the window was open.
+Owed.REMINDER_TITLE = "Trades running out"
+Owed.REMINDER_LEAD = "These items must be traded soon, or their winners can't receive them."
+Owed.REMINDER_SMALL = "Open a trade with each winner: the add-on puts their items in. This comes at 30 and 10"
+  .. " minutes left, never during a boss fight."
+-- A row's height, and its columns' widths (the time's is kept clear of the winner).
+local ROW, ITEM, TIME, TO, ICON = 28, 150, 76, 22, 16
+
+-- The reminder's rows as data: { item (its name in its quality colour), winner, colour (the winner's
+-- class colour), left (the words), tone ("stop" under 10 minutes, else "warn") }.
+function Owed.ReminderRows(list)
+  local plain, rows = ns.Sync.Plain, {}
+  for _, entry in ipairs(list) do
+    local name = plain(entry.link and entry.link:match("%[(.-)%]") or ("Item " .. entry.item))
+    local quality = entry.link and entry.link:match("^|c(%x%x%x%x%x%x%x%x)")
+    local icon = select(10, ns.GetItemInfo(entry.item))
+    rows[#rows + 1] = { item = (icon and ("|T" .. icon .. ":" .. ICON .. "|t ") or "")
+      .. (quality and ("|c" .. quality .. name .. "|r") or name), plainItem = name,
+      winner = plain(entry.char or ""), colour = ns.Window.ClassColour(entry.char or ""),
+      left = Owed.TimeWords(entry.left), tone = entry.left < Owed.POINTS[2] and "stop" or "warn" }
+  end
+  return rows
+end
+
+-- The notice's body: a frame with a row for each copy, its own height.
+local function reminderBody(rows)
+  return function(notice, width)
+    local Kit = ns.Kit
+    local body = CreateFrame("Frame", nil, notice)
+    body:SetSize(width, ROW * #rows)
+    body.box = Kit.BorderedBox(body, Kit.radius.control, "line", "ink-900")
+    body.rows = {}
+    -- The winner takes what the item and the time leave.
+    local winnerWidth = width - ITEM - TO - TIME - 12
+    for i, row in ipairs(rows) do
+      local line = CreateFrame("Frame", nil, body)
+      line:SetSize(width, ROW)
+      line:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -(i - 1) * ROW)
+      line.rule = Kit.Line(line, "line-faint", width, 1)
+      line.rule:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
+      line.item = Kit.Text(line, "body")
+      line.item:SetPoint("LEFT", line, "LEFT", 10, 0)
+      Kit.SetCutText(line.item, row.item, ITEM - 10)
+      line.to = Kit.Text(line, "help")
+      line.to:SetPoint("LEFT", line, "LEFT", ITEM + 14, 0)
+      Kit.SetText(line.to, "to")
+      line.winner = Kit.Text(line, "strong")
+      line.winner:SetPoint("LEFT", line, "LEFT", ITEM + TO + 8, 0)
+      Kit.SetCutText(line.winner, row.winner, winnerWidth)
+      local r, g, b = tonumber(row.colour:sub(5, 6), 16), tonumber(row.colour:sub(7, 8), 16),
+        tonumber(row.colour:sub(9, 10), 16)
+      line.winner:SetTextColor(r / 255, g / 255, b / 255)
+      line.time = Kit.Text(line, "strong", row.tone)
+      line.time:SetJustifyH("RIGHT")
+      line.time:SetPoint("RIGHT", line, "RIGHT", -10, 0)
+      Kit.SetText(line.time, row.left)
+      body.rows[i] = line
+    end
+    return body
+  end
+end
+
+function Owed.RaiseReminder(list)
+  local rows = Owed.ReminderRows(list)
+  ns.Notice.Raise("reminder", { title = Owed.REMINDER_TITLE, text = Owed.REMINDER_LEAD, rows = rows,
+    body = reminderBody(rows), small = Owed.REMINDER_SMALL,
+    actions = { { words = "Later" }, { words = "Open To trade", primary = true, onClick = function()
+      ns.Window.Open("loot")
+      ns.Loot.SelectTab("trade")
+    end } } })
+end
+
 local listeners = {}
 
--- fn(list) is called with Reminder's list each time one is due (the notice, #247).
+-- fn(list) is called with Reminder's list each time one is due; the notice is the first listener.
 function Owed.OnReminder(fn) listeners[#listeners + 1] = fn end
+Owed.OnReminder(Owed.RaiseReminder)
 
 local function check()
   local list = Owed.Reminder()

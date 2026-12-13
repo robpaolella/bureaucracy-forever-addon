@@ -1,10 +1,11 @@
 -- Minimap: the minimap button (#275), as design A draws it (design/212-addon-look, DESIGN.md
 -- Components: Minimap button), with the toolkit's look (Kit.MinimapButton). A click opens or closes
 -- the add-on's window (Window.Toggle); a drag moves it round the minimap. Its place and whether it
--- shows are kept in db.ui.minimap (angle, hidden), where the old button kept them. Kept from the old
--- button (#228's Decided for Robert): a count badge of hand-outs not confirmed and requests waiting
--- unseen, and the tooltip lines naming the selected raid and them; design B's trades owed replace
--- them later (#247).
+-- shows are kept in db.ui.minimap (angle, hidden), where the old button kept them. Its badge is design
+-- B's count (#247): the items waiting for an award plus the items waiting to be traded (Loot.Counts),
+-- and the requests waiting unseen (design C's popup-closed), hidden at none. The tooltip says both
+-- counts, then names the selected raid, the requests waiting unseen and the hand-outs not confirmed,
+-- kept from the old button (#228's Decided for Robert).
 local _, ns = ...
 
 local Kit = ns.Kit
@@ -13,7 +14,7 @@ local Minimap = {}
 ns.Minimap = Minimap
 
 local DEFAULT_ANGLE = math.rad(225) -- lower left of the minimap
-local BADGE = 14
+local BADGE_HEIGHT, BADGE_SIDES = 16, 5
 
 local button
 
@@ -33,10 +34,18 @@ end
 -- What waits for the player's answer, when the roll pop-up isn't showing it (#232).
 local function unseen() return ns.RollPopup and ns.RollPopup.Unseen() or 0 end
 
--- The tooltip's lines: design A's three, the raid line, then what waits and the hand-outs not
--- confirmed.
+-- Design B's line: "2 to award · 4 to trade, the first with 6 min left."
+local function countLine(counts)
+  local line = counts.drops .. " to award · " .. counts.trade .. " to trade"
+  if counts.first then line = line .. ", the first with " .. counts.first .. " left" end
+  return line .. "."
+end
+
+-- The tooltip's lines: design A's three, design B's count, the raid line, then what waits and the
+-- hand-outs not confirmed.
 function Minimap.TooltipLines()
-  local lines = { Kit.MINIMAP_TIP[1], Kit.MINIMAP_TIP[2], Kit.MINIMAP_TIP[3], ns.Sync.RaidLine() }
+  local lines = { Kit.MINIMAP_TIP[1], Kit.MINIMAP_TIP[2], Kit.MINIMAP_TIP[3], countLine(ns.Loot.Counts()),
+    ns.Sync.RaidLine() }
   local waiting = unseen()
   if waiting > 0 then lines[#lines + 1] = waiting .. " waiting for your answer." end
   local count = #ns.Tracking.Pending()
@@ -46,12 +55,19 @@ function Minimap.TooltipLines()
   return lines
 end
 
--- The badge shows the count of hand-outs not confirmed and requests waiting unseen; hidden at none.
+-- The badge shows the items waiting for an award plus those waiting to be traded plus the requests
+-- waiting unseen (#232; design C's popup-closed), hidden at none.
 function Minimap.RefreshBadge()
   if not button then return end
-  local count = #ns.Tracking.Pending() + unseen()
-  button.badge.text:SetText(count)
+  local counts = ns.Loot.Counts()
+  local count = counts.drops + counts.trade + unseen()
+  Kit.SetText(button.badge.text, tostring(count))
   if count > 0 then button.badge:Show() else button.badge:Hide() end
+  Kit.AfterFonts(function()
+    local width = Kit.Width(button.badge.text)
+    if not width then return false end
+    button.badge:SetWidth(math.max(BADGE_HEIGHT, width + 2 * BADGE_SIDES))
+  end)
 end
 
 local function place(angle)
@@ -85,14 +101,13 @@ local function build()
   button:RegisterForClicks("LeftButtonUp")
   button:RegisterForDrag("LeftButton")
 
-  -- The badge: a stop-coloured dot at the top right with the count in ink-950.
+  -- The badge: a sand pill at the top right with the count in ink-950, as wide as its number.
   local badge = CreateFrame("Frame", nil, button)
   button.badge = badge
-  badge:SetSize(BADGE, BADGE)
-  badge:SetPoint("TOPRIGHT", button, "TOPRIGHT", 3, 3)
+  badge:SetSize(BADGE_HEIGHT, BADGE_HEIGHT)
+  badge:SetPoint("TOPRIGHT", button, "TOPRIGHT", 6, 6)
   badge:SetFrameLevel(button:GetFrameLevel() + 3)
-  badge.dot = Kit.Image(badge, "Circle.tga", BADGE, BADGE, "stop", "BACKGROUND")
-  badge.dot:SetPoint("CENTER", badge, "CENTER", 0, 0)
+  badge.box = Kit.Box(badge, "full", "sand")
   badge.text = Kit.Text(badge, "pill", "ink-950")
   badge.text:SetPoint("CENTER", badge, "CENTER", 0, 0)
 
@@ -125,6 +140,9 @@ ns.On("ADDON_LOADED", function(name)
   if name == ns.name then build() end
 end)
 
-for _, event in ipairs({ "confirmed", "unconfirmed", "late" }) do
-  ns.Tracking.On(event, Minimap.RefreshBadge)
+-- The count changes with the drops, the owed ledger and the loot window.
+ns.Drops.OnChange(Minimap.RefreshBadge)
+for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED",
+  "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED" }) do
+  ns.On(event, Minimap.RefreshBadge)
 end
