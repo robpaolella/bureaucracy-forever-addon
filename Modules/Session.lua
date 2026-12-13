@@ -1224,14 +1224,15 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
           .. ": they are no longer the loot master.")
       end
     end
-    -- A Pass the /reload may have caught in the queue goes again while its call is open.
-    for key in pairs(passes) do
+    -- A Pass the /reload may have caught in the queue goes again while its call is open, out of
+    -- practice mode (it stays saved for a later /reload).
+    for key in pairs(ns.Practice() and {} or passes) do
       local owner, sessionId, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
       local open = owner == now and not ns.IsPlayer(now)
         and ns.SessionStore.OpenCall(owner, sessionId, tonumber(copy))
       if open and open.rev == tonumber(call) then
         Session.Send("X", { sid = sessionId, copy = open.copy, call = open.rev },
-          { to = now, stamps = { at = "answer:" .. key } })
+          { to = now, stamps = { at = "answer:" .. key }, still = function() return not ns.Practice() end })
       end
     end
     grouped = false
