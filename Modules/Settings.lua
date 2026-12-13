@@ -57,10 +57,15 @@ local page -- the drawn page: { list, body, connection, addon }
 -- Questions ----------------------------------------------------------------------------------
 
 -- Asks question (Sync's: { title, text, yes, no, apply }) in a notice in the middle of the screen;
--- Yes runs apply and redraws. Esc closes it before the window: it sits in a named frame listed in
+-- Yes runs apply and redraws. In a boss fight it is held until the fight ends (DESIGN.md, Notice), a
+-- later one replacing it. Esc closes it before the window: it sits in a named frame listed in
 -- UISpecialFrames.
 local holder
 local function ask(question)
+  if ns.Window.InBossFight() then
+    Settings.held = question
+    return
+  end
   if not holder then
     holder = CreateFrame("Frame", "BureaucracyForeverSettingsQuestion", UIParent)
     holder:SetAllPoints(UIParent)
@@ -86,6 +91,15 @@ local function ask(question)
   end)
   Settings.question = notice
   holder:Show()
+end
+
+for _, event in ipairs({ "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) do
+  ns.On(event, function()
+    local question = Settings.held
+    if not question or ns.Window.InBossFight() then return end
+    Settings.held = nil
+    ask(question)
+  end)
 end
 
 -- Pieces ---------------------------------------------------------------------------------------
