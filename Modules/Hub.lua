@@ -417,13 +417,38 @@ local function sendHead()
   return FAILED_WAIT
 end
 
+-- True while sendHead runs. A message queued from inside it (a `sent` or `left` callback, or a hook
+-- they trigger) must not start another send of the same head: it waits, and the pump that is
+-- running goes on to it after the usual pace.
+local sending = false
+
 local pump
 pump = function()
+  if sending then return end
   waiting = false
   if fighting or #queue == 0 then return end
   local wait = nextAt - GetTime()
   if wait <= 0 then
-    wait = sendHead()
+    local head = queue[1]
+    sending = true
+    local ok, result = pcall(sendHead)
+    sending = false
+    if not ok then
+      -- A callback raised: a message that failed while being built can never be sent, so it goes;
+      -- the queue carries on after the usual pace, then the error is passed on.
+      if head.build and not head.bodies then
+        for i, message in ipairs(queue) do
+          if message == head then table.remove(queue, i) break end
+        end
+      end
+      nextAt = GetTime() + PACE
+      if #queue > 0 then
+        waiting = true
+        C_Timer.After(PACE, pump)
+      end
+      error(result, 0)
+    end
+    wait = result
     nextAt = GetTime() + wait
     if #queue == 0 then return end
   end
