@@ -77,7 +77,7 @@ local PASTE = "On %s's raid page, choose Copy reserves and paste it in Settings,
 local UNNAMED_PASTE = "On that raid's page on the site, choose Copy reserves and paste it in Settings, "
   .. "under Site connection."
 
-local raise
+local raise, view
 
 -- Opens Settings at Site connection, its first card: the page scrolled to the top.
 local function openSettings()
@@ -143,8 +143,9 @@ local function raiseDue(key)
 end
 
 -- Just before the notice is drawn: still due and safe now (else dropped, and raised again once safe),
--- then shown once a session, saving the lock prompt's copy for nothing newer. A notice raised again with
--- a refused click's note always shows.
+-- then shown once a session, saving the lock prompt's copy for nothing newer, and drawn from the prompt
+-- as it is now (a newer copy may have loaded while it waited). A notice raised again with a refused
+-- click's note always shows as raised.
 local function onShow(key)
   if raised[key] then return true end
   local prompt = find(key)
@@ -162,13 +163,17 @@ local function onShow(key)
     ns.db.lockAsked = asked()
     ns.db.lockAsked[prompt.raid] = prompt.generated
   end
-  return true
+  return view(prompt)
+end
+
+view = function(prompt, why)
+  local drawn = ReloadPrompt.View(prompt, why)
+  drawn.onShow = function() return onShow(prompt.key) end
+  return drawn
 end
 
 raise = function(prompt, why)
-  local view = ReloadPrompt.View(prompt, why)
-  view.onShow = function() return onShow(prompt.key) end
-  ns.Notice.Raise(prompt.key, view)
+  ns.Notice.Raise(prompt.key, view(prompt, why))
 end
 
 -- Raises what is due (each at a safe moment), takes down what no longer is, and forgets a saved

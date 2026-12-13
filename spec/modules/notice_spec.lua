@@ -246,6 +246,11 @@ describe("the update notice", function()
       assert.are.same({ showing = "c" }, N.State())
     end)
 
+    it("draws the view onShow gives in place of the one raised", function()
+      N.Raise("a", { title = "A", text = "a", onShow = function() return { title = "Now", text = "now" } end })
+      assert.are.equal("Now", drawn(N).title)
+    end)
+
     it("withdraws a notice by its key, shown or waiting, and shows the next", function()
       N.Raise("a", { title = "A", text = "a" })
       N.Raise("b", { title = "B", text = "b" })

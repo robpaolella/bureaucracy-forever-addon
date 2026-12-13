@@ -271,6 +271,20 @@ describe("the reload prompts", function()
       assert.equals("lock:raid00001", ns.Notice.Shown().key)
     end)
 
+    it("waiting its turn, shows and remembers the copy loaded since, not the one it was raised for", function()
+      local ns = wow.start()
+      ns.Notice.Raise("busy", { title = "Busy", text = "b" })
+      paste(ns, tree("raid00001"))
+      assert.equals("lock:raid00001", ns.Notice.Pending().key)
+      wow.state.time = NOW + 300
+      paste(ns, tree("raid00001", { name = "Hyjal Summit Again", generated = MADE + 100 }))
+      press(ns, "OK")
+      assert.equals("Reserves for Hyjal Summit Again locked at " .. clock(LOCK) .. ". You pasted them at "
+        .. clock(NOW + 300) .. ". On Hyjal Summit Again's raid page, choose Copy reserves and paste it in Settings, "
+        .. "under Site connection.", drawn(ns).text)
+      assert.are.same({ raid00001 = MADE + 100 }, ns.db.lockAsked)
+    end)
+
     it("remembers the lock prompt only once it has shown", function()
       local ns = wow.start({ inbox = inbox(tree("raid00001", { reservesLockAt = NOW - 60 })) })
       ns.Notice.Raise("busy", { title = "Busy", text = "b" })
