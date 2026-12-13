@@ -2789,6 +2789,21 @@ describe("the loot list", function()
           ns.Loot.drawn.unposted.text:GetText())
       end)
 
+      it("a Disenchant/bank correction that can't be posted says where the item goes now (in a party)",
+        function()
+          wow.inParty(function()
+            undone()
+            local box = opened()
+            press(box.choice)
+            choose(ns.Loot.pickMenu, "Disenchant/bank")
+            _G.C_ChatInfo.SendChatMessage = function() error("blocked") end
+            press(box.post)
+            assert.equal(link(1) .. " now goes to disenchant/bank on the record, but the correction line"
+              .. " couldn't be posted in party chat. Tell the party yourself. Type /bf log for why.",
+              ns.Loot.drawn.unposted.text:GetText())
+          end)
+        end)
+
       it("closes when its award no longer needs a winner", function()
         undone()
         local box = opened()
@@ -3002,6 +3017,20 @@ describe("the loot list", function()
         press(rowOf(SEFA).buttons.undo)
         assert.is_true(ns.Records.Get(key).voided)
         assert.is_truthy(table.concat(wow.printed, "\n", printed + 1):find("raid chat", 1, true))
+      end)
+
+      it("Undo keeps the void when the line can't be posted, and says party chat in a party", function()
+        wow.inParty(function()
+          local key = give({ char = SEFA })
+          awardsTab()
+          _G.C_ChatInfo.SendChatMessage = function() error("blocked") end
+          local printed = #wow.printed
+          press(rowOf(SEFA).buttons.undo)
+          assert.is_true(ns.Records.Get(key).voided)
+          local said = table.concat(wow.printed, "\n", printed + 1)
+          assert.is_truthy(said:find("party chat", 1, true))
+          assert.is_nil(said:find("raid chat", 1, true))
+        end)
       end)
 
       it("Undo of a practice award puts [Practice] before its line", function()
