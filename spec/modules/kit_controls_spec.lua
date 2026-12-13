@@ -350,6 +350,24 @@ describe("the toolkit's controls (#272)", function()
       assert.is_true(copy.reasonText:IsShown())
     end)
 
+    it("keeps Copy awards on Award's row, right of its reason, at 60%, 100% and 140%, measured or not", function()
+      for _, stuck in ipairs({ false, true }) do
+        firstPage()
+        wow.state.fontsStuck = stuck
+        local award, copy = disabledRow()
+        for _, scale in ipairs({ 0.6, 1.0, 1.4 }) do
+          ns.KitSample.SetScale(scale)
+          -- a place hung off the reason line moves with the card, so it is the same at each scale
+          assert.equal(1, #copy.points)
+          assert.equal(award.reasonText, copy.points[1].relativeTo)
+          assert.same({ "TOPLEFT", "TOPRIGHT", 10, 32 },
+            { copy.points[1].point, copy.points[1].relativePoint, copy.points[1].x, copy.points[1].y })
+          assert.equal(copy:GetParent(), award:GetParent())
+          assert.is_true(copy:IsShown() and copy.reasonText:IsShown())
+        end
+      end
+    end)
+
     it("places the disabled buttons and their reasons even when no text can be measured", function()
       firstPage()
       wow.state.fontsStuck = true
