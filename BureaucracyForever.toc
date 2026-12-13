@@ -27,6 +27,7 @@ Modules\Hub.lua
 Modules\Session.lua
 Modules\SessionStore.lua
 Modules\Council.lua
+Modules\CanUse.lua
 Modules\Requests.lua
 Modules\Presence.lua
 Modules\Inbox.lua

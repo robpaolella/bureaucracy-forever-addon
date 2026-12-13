@@ -453,7 +453,9 @@ local function installGlobals(metadata)
   _G.UnitIsConnected = function(unit)
     return not (wow.state.offline or {})[fullOf(unit)]
   end
-  -- Item facts the game knows, as wow.state.items[id] = { name, link, icon }.
+  -- Item facts the game knows, as wow.state.items[id] = { name, link, icon, equip, class, subclass,
+  -- lines (its tooltip's lines after its name) }; wow.state.typed[id] = { equip, class, subclass } for an
+  -- item whose type the game gives at once but whose data it doesn't have yet.
   -- The WoW Forever client has no global GetItemInfo, only C_Item.GetItemInfo.
   _G.C_Item = {
     GetItemInfo = function(id)
@@ -470,9 +472,9 @@ local function installGlobals(metadata)
     -- wow.state.items[id].equip, nil for an item it doesn't know.
     GetItemInfoInstant = function(item)
       local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
-      local known = id and wow.state.items[id]
+      local known = id and (wow.state.items[id] or (wow.state.typed or {})[id])
       if not known then return nil end
-      return id, "", "", known.equip or "", known.icon
+      return id, "", "", known.equip or "", known.icon, known.class, known.subclass
     end,
   }
   -- What the player wears, as wow.state.worn[slot] = an item link (slots 1 to 19).
@@ -527,7 +529,22 @@ local function installGlobals(metadata)
 
   _G.BIND_TRADE_TIME_REMAINING =
     "You may trade this item with players that were also eligible to loot this item for the next %s."
+  -- The player's class, as wow.state.class = { "Shaman", "SHAMAN" }; nil when unset.
+  _G.UnitClass = function(unit)
+    local class = unit == "player" and wow.state.class
+    if not class then return nil end
+    return class[1], class[2]
+  end
+  _G.ITEM_CLASSES_ALLOWED = "Classes: %s"
   _G.C_TooltipInfo = {
+    -- An item's tooltip by its id: its name, then its lines; nothing for an item it doesn't know.
+    GetItemByID = function(id)
+      local item = wow.state.items[id]
+      if not item then return nil end
+      local lines = { { leftText = item.name } }
+      for _, text in ipairs(item.lines or {}) do lines[#lines + 1] = { leftText = text } end
+      return { lines = lines }
+    end,
     GetBagItem = function(bag, index)
       local item = wow.bagItem(bag, index)
       if not item or wow.state.noTooltip then return nil end

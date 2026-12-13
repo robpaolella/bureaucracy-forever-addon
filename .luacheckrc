@@ -23,6 +23,7 @@ read_globals = {
   "LootSlot", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING",
   "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "ClickTradeButton", "TradeFrame", "LootFrame",
   "CursorHasItem", "ClearCursor", "ERR_TRADE_COMPLETE", "ERR_TRADE_NOT_ON_TAPLIST",
+  "UnitClass", "ITEM_CLASSES_ALLOWED",
   "ReloadUI", "DEFAULT_CHAT_FRAME", "ChatFrameUtil", "ChatFrame_AddMessageEventFilter",
   "ChatFrame_RemoveMessageEventFilter", "ChatFrame_RemoveChannel", "ChatEdit_GetLastTellTarget",
   "JoinTemporaryChannel", "LeaveChannelByName", "GetChannelName", "NUM_CHAT_WINDOWS",
