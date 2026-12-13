@@ -741,6 +741,35 @@ describe("the loot list", function()
       assert.equal(0, #lines())
     end)
 
+    it("hands nothing out from the boss list when who gets it changed meanwhile", function()
+      load(BOTH)
+      assert(ns.Popup.SetDBPick(DORAN))
+      corpse({ { id = 1 } })
+      open()
+      press(drawn()[1].award)
+      local menu = ns.Loot.bossMenu
+      -- Newer reserves name someone else before the boss is picked.
+      local fields = { reserves = { [1] = { holder(BRANNOC, "SR") } } }
+      for k, v in pairs(BOTH) do fields[k] = v end
+      load(fields)
+      wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+      assert.same({}, wow.gives)
+      assert.equal(0, #ops())
+      assert.equal("It couldn't be done.", ns.Loot.Note(ns.Loot.Rows()[1].key))
+      -- And Disenchant/bank, when the pick changes.
+      press(drawn()[1].db)
+      assert(ns.Popup.SetDBPick(SEFA))
+      wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+      assert.same({}, wow.gives)
+      assert.equal("The disenchant/bank character changed. Check the list and choose again.",
+        ns.Loot.Note(ns.Loot.Rows()[1].key))
+      -- A fresh click goes ahead.
+      press(drawn()[1].award)
+      wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+      assert.equal(1, #wow.gives)
+      assert.equal(BRANNOC, ops()[1].char)
+    end)
+
     it("hands a corpse copy to the winner its row shows while another copy is held", function()
       load()
       hold(2)

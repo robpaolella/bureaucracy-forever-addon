@@ -451,11 +451,13 @@ end
 -- The loot master clicked a row's Award ("award") or Disenchant/bank ("db"): first the lines waiting
 -- from a boss fight are posted. A held copy is awarded through the owed ledger, to the answer's winner
 -- or the raid's disenchant/bank pick; a corpse copy is handed over as the pop-up does. A copy with no
--- boss needs boss (a boss row id from Loot.BossMenu). Returns the award operation or hand-out, or nil
--- and why: "boss" (ask for the boss first), "changed" (no such row now), "not ready" (the button is
--- greyed or not shown) or the refusals of Owed.Award, Popup.PickBoss, Popup.Give and Popup.GiveDB.
--- A refusal records nothing and leaves its note in the row (Loot.Note).
-function Loot.Act(key, action, boss)
+-- boss needs boss (a boss row id from Loot.BossMenu), and expect, what the click meant (returned with
+-- "boss"): the boss list carries on only if who gets it hasn't changed meanwhile. Returns the award
+-- operation or hand-out, or nil and why: "boss" (ask for the boss first, then expect), "changed" (no
+-- such row now), "not ready" (the button is greyed or not shown), "answer changed", "pick changed" or
+-- the refusals of Owed.Award, Popup.PickBoss, Popup.Give and Popup.GiveDB. A refusal records nothing
+-- and leaves its note in the row (Loot.Note).
+function Loot.Act(key, action, boss, expect)
   ns.Owed.PostWaiting()
   local row = rowOf(key)
   if not row then return nil, "changed" end
@@ -464,9 +466,13 @@ function Loot.Act(key, action, boss)
     if b.key == action and action ~= "pick" then button = b end
   end
   if not button or button.reason then return nil, "not ready" end
-  if not boss and needsBoss(row) then return nil, "boss" end
+  local meant = table.concat({ tostring(row.raid), action,
+    tostring(action == "db" and button.pick or (row.kind .. ":" .. row.names[1])) }, ";")
+  if not boss and needsBoss(row) then return nil, "boss", meant end
   local done, why
-  if row.drop then
+  if expect and expect ~= meant then
+    why = action == "db" and "pick changed" or "answer changed"
+  elseif row.drop then
     local fields = action == "db" and { method = "DISENCHANT_BANK", boss = boss }
       or { char = row.names[1], user = row.user, method = row.kind == "hr" and "HR" or "SR", boss = boss }
     done, why = ns.Owed.Award(row.drop, fields)
@@ -527,7 +533,7 @@ local list -- the drawn list: { frame (the scroll list), rows (the pool) }
 -- The boss list a click asks from (Loot.BossMenu), drawn as a menu under its button, headed by the
 -- pop-up's question; picking a boss carries on with the click. Made again only when its bosses change.
 local asking, bossMenu, bossMenuOf = nil, nil, nil
-local function askBoss(anchor, key, action)
+local function askBoss(anchor, key, action, meant)
   local boss = Loot.BossMenu(key)
   if not boss then return end
   local items, sig = { { words = boss.title, disabled = true } }, {}
@@ -539,11 +545,11 @@ local function askBoss(anchor, key, action)
   if bossMenuOf ~= sig then
     if bossMenu then Kit.CloseMenu(bossMenu) end
     bossMenu = Kit.Menu(list.body, items, function(item)
-      if asking then Loot.Act(asking.key, asking.action, item.id) end
+      if asking then Loot.Act(asking.key, asking.action, item.id, asking.meant) end
     end)
     bossMenuOf = sig
   end
-  asking = { key = key, action = action }
+  asking = { key = key, action = action, meant = meant }
   Kit.OpenMenu(bossMenu, anchor)
   Loot.bossMenu = bossMenu
 end
@@ -551,8 +557,8 @@ end
 -- A row's Award or Disenchant/bank was clicked.
 local function onAction(button)
   local row = button:GetParent()
-  local _, why = Loot.Act(row.key, button.action)
-  if why == "boss" then askBoss(button, row.key, button.action) end
+  local _, why, meant = Loot.Act(row.key, button.action)
+  if why == "boss" then askBoss(button, row.key, button.action, meant) end
 end
 
 -- A row frame, made once and reused.
