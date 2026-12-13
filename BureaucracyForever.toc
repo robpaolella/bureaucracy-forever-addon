@@ -41,5 +41,6 @@ Modules\Owed.lua
 Modules\Trade.lua
 Modules\Invites.lua
 Modules\Loot.lua
+Modules\Settings.lua
 Modules\Window.lua
 Inbox.lua
