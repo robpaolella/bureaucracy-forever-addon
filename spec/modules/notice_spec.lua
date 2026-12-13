@@ -25,7 +25,7 @@ local function drawn(N)
   local actions = {}
   for i, b in ipairs(n.actions) do actions[i] = b.text:GetText() end
   return { title = n.title:GetText(), text = n.text:GetText(), note = n.note and n.note.text:GetText(),
-    copy = n.copy and n.copy:GetText(), label = n.copy and n.copy.label:GetText(),
+    copy = n.copy and n.copy:GetText(), label = n.copy and n.copy.label and n.copy.label:GetText(),
     hint = n.copy and n.copy.note:GetText(), actions = actions }
 end
 
@@ -55,7 +55,7 @@ describe("the update notice", function()
     assert.are.same({ title = "A newer version is out",
       text = "Version 1.3.0 of the add-on is out; you have 0.0.0-dev. Download it from the page below and "
         .. "install it after the raid.",
-      copy = URL, label = "DOWNLOAD PAGE", hint = "Press Ctrl+C to copy the address.", actions = { "OK" } },
+      copy = URL, hint = "Press Ctrl+C to copy the address.", actions = { "OK" } },
       drawn(N))
     assert.are.equal("copy", N.notice.copy.state)
     assert.is_true(N.notice.copy.focused)
@@ -582,8 +582,7 @@ describe("the notice's decisions as data (no frames read)", function()
   it("builds the update notice as a view with the address to copy and OK", function()
     N.CheckUpdate({ version = "9.0.0", url = "https://example.invalid/a" })
     local view = N.View("update")
-    assert.are.same({ label = "Download page", text = "https://example.invalid/a",
-      hint = "Press Ctrl+C to copy the address." }, view.copy)
+    assert.are.same({ text = "https://example.invalid/a", hint = "Press Ctrl+C to copy the address." }, view.copy)
     assert.are.equal("A newer version is out", view.title)
     assert.are.same({ "OK" }, { view.actions[1].words })
   end)
@@ -599,6 +598,16 @@ describe("the notice's decisions as data (no frames read)", function()
     N.Shown().frame:Hide()
     N.CheckMasterUpdate("Rae Quill", "9.0.0", "https://example.invalid/a")
     assert.is_nil(N.Shown())
+  end)
+
+  it("draws the member's notice with Download page over the address (design C), and design A's without", function()
+    N.CheckMasterUpdate("Rae Quill", "9.0.0", "https://example.invalid/a")
+    assert.are.equal("DOWNLOAD PAGE", drawn(N).label)
+    N.Shown().frame:Hide()
+    N.CheckUpdate({ version = "9.1.0", url = "https://example.invalid/a" })
+    assert.is_nil(drawn(N).label)
+    assert.is_nil(N.notice.copy.label)
+    assert.are.equal("https://example.invalid/a", drawn(N).copy)
   end)
 
   it("builds the handover notice with OK and Open Loot", function()

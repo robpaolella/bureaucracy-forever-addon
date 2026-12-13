@@ -120,12 +120,13 @@ function Notice.Shown() return shown end
 function Notice.Pending() return waiting[1] end
 
 -- The update notice for a version newer than this add-on and than any already raised this session,
--- so it shows once per version. Design A's update-notice; text names whose version it is.
-local function raiseUpdate(version, text, url)
+-- so it shows once per version. Design A's update-notice; text names whose version it is, and label,
+-- when given, shows over the address (design C's, for members).
+local function raiseUpdate(version, text, url, label)
   if not ns.Snapshot.IsNewer(version, ns.version) then return end
   if newest and not ns.Snapshot.IsNewer(version, newest) then return end
   newest = version
-  local copy = type(url) == "string" and { label = "Download page", text = url,
+  local copy = type(url) == "string" and { label = label, text = url,
     hint = "Press Ctrl+C to copy the address." } or nil
   Notice.Raise("update", { title = "A newer version is out",
     text = text .. (copy and " Download it from the page below and install it after the raid."
@@ -146,7 +147,7 @@ end
 function Notice.CheckMasterUpdate(master, version, url)
   if type(version) ~= "string" then return end
   raiseUpdate(version, "The loot master, " .. plain(master) .. ", has version " .. plain(version)
-    .. " of the add-on; you have " .. plain(ns.version) .. ".", url)
+    .. " of the add-on; you have " .. plain(ns.version) .. ".", url, "Download page")
 end
 
 -- The handover notice (#110): the loot master this add-on last saw, kept when master loot goes

@@ -451,8 +451,8 @@ end
 -- A notice: 420 wide (view.width, Kit.NOTICE_WIDE for the wider one), in the middle of parent (the
 -- screen unless given); top to bottom a 20 Newsreader title, its text (the lead), view.body (a
 -- function(notice, width) returning a frame it made, placed 12 under the text with its own height),
--- view.small (a 12 fg-3 line), view.note (a red note bar), view.copy ({ label, text, hint }: an address
--- to copy, selected) and view.actions ({ words, primary, onClick, disabled = reason, keep }) on the
+-- view.small (a 12 fg-3 line), view.note (a red note bar), view.copy ({ label (optional), text, hint }: an
+-- address to copy, selected) and view.actions ({ words, primary, onClick, disabled = reason, keep }) on the
 -- right, Later or OK first and the main one primary last; × at the top right. An action hides it
 -- unless it keeps it; × runs view.onClose.
 function Kit.Notice(view, parent)
@@ -503,8 +503,9 @@ function Kit.Notice(view, parent)
     if notice.small then stack(notice.small, 12, notice.small:GetStringHeight()) end
     if notice.note then stack(notice.note, 12, notice.note:GetHeight()) end
     if notice.copy then
-      -- Its label sits 4 above it, its hint 4 under.
-      stack(notice.copy, 12 + notice.copy.label:GetStringHeight() + 4, notice.copy:GetHeight())
+      -- Its label, when it has one, sits 4 above it; its hint 4 under.
+      local label = notice.copy.label and notice.copy.label:GetStringHeight() + 4 or 0
+      stack(notice.copy, 12 + label, notice.copy:GetHeight())
       y = y + 4 + notice.copy.note:GetStringHeight()
     end
     y = y + 16
