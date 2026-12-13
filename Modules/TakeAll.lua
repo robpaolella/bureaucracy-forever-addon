@@ -3,7 +3,9 @@
 -- the loot threshold) is recorded as a drop (Drops.Record), given to the loot master through
 -- Tracking.Give, and taken (Drops.Take) as it is given, so the bags are read before its copy can
 -- arrive; a failed give puts it back (Drops.Untake). The bag check makes a taken drop held.
--- The loot list's button (a later task) calls TakeAll.Run.
+-- The loot panel's button (Loot.RefreshTake, #297) calls TakeAll.Run. Taking by itself on opening a
+-- corpse (TakeAll.Auto) and opening the add-on's window after a run (TakeAll.OpenAfter) are each on
+-- unless set to false in the saved data; TakeAll.Result is the latest run's note for the Loot section.
 --
 -- Gives are made one at a time: the game's failure messages (UI_ERROR_MESSAGE) name no slot, so
 -- each is read as the answer to the give in flight. A failed item stays on the corpse, its drop
@@ -128,27 +130,117 @@ local function record(item)
   return id
 end
 
--- Says how a run went, once, in chat.
+-- Settings ------------------------------------------------------------------------------------------
+
+-- Each reads as on unless set to false.
+function TakeAll.Auto() return ns.db.takeAllAuto ~= false end
+function TakeAll.SetAuto(on) ns.db.takeAllAuto = on and true or false end
+function TakeAll.OpenAfter() return ns.db.takeAllOpen ~= false end
+function TakeAll.SetOpenAfter(on) ns.db.takeAllOpen = on and true or false end
+
+-- What a run did ------------------------------------------------------------------------------------
+
+local result -- the latest run's outcome, for the Loot section's note and the panel
+
+-- A failure's reason as the note says it, after "still on the corpse:".
+local REASON_NOTE = {
+  ["bags full"] = "your bags are full",
+  ["unique item already held"] = "you can't carry more of that item",
+  ["couldn't assign"] = "the game wouldn't hand it over",
+}
+local function bare(why) return (why:gsub("^stopped: ", ""):gsub("%.$", "")) end
+local function reasonNote(why)
+  why = why or "the game wouldn't hand it over"
+  return REASON_NOTE[why] or bare(why)
+end
+
+local function plural(n, one, many) return n == 1 and one or many end
+
+-- The boss whose corpse the loot window shows, when the raid's boss list names it.
+local function bossOfWindow()
+  local id = ns.Popup.WindowBoss and ns.Popup.WindowBoss()
+  local snapshot = ns.Raids.Get(ns.Selection.Status().activeRaid)
+  for _, b in ipairs(snapshot and snapshot.bosses or {}) do
+    if id and b.id == id then return b.name end
+  end
+end
+
+-- The words of a run's outcome: the chat line (with the window's note when opened) and the Loot note.
+function TakeAll.Words(r)
+  local from = r.boss and (" from " .. r.boss) or ""
+  if r.kind == "done" then
+    return { chat = ("Took %d %s%s."):format(r.taken, plural(r.taken, "item", "items"), from),
+      note = ("Took %d %s%s. Award them here, or close this window and award them later.")
+        :format(r.taken, plural(r.taken, "item", "items"), from) }
+  end
+  local head = ("Took %d of %d %s%s. %d %s still on the corpse: %s."):format(r.taken, r.total,
+    plural(r.total, "item", "items"), from,
+    r.left, plural(r.left, "is", "are"), reasonNote(r.why))
+  local help = r.why == "bags full" and "Your bags are full. Make room, then Take all again."
+    or (reasonNote(r.why):gsub("^%l", string.upper) .. ". Then Take all again.")
+  return { chat = head, note = head .. (r.why == "bags full" and " Make room, then choose Take all again."
+    or " Choose Take all again."), short = ("%d left: %s"):format(r.left, bare(r.why or "not taken")),
+    help = help }
+end
+
+-- Says how a run went, once, in chat, and keeps it as the Loot section's note; opens the add-on's
+-- window on Loot, Drops when it took something and the setting allows.
 local function summary(run)
-  local taken, failed, waiting = 0, {}, {}
+  local taken, left, why = 0, 0, nil
+  local links = {}
   for _, it in ipairs(run.items) do
     if it.status == "taken" then
       taken = taken + 1
-    elseif it.status == "waiting" then
-      waiting[#waiting + 1] = it.link
     else
-      failed[#failed + 1] = it.link .. " (" .. (it.why or "not taken") .. ")"
+      left = left + 1
+      if it.status == "failed" then
+        why = why or it.why
+        links[#links + 1] = { corpse = it.corpse, link = it.link }
+      else
+        why = why or "the game didn't answer yet"
+      end
     end
   end
-  local text = "Take all: " .. taken .. " taken."
-  if #waiting > 0 then
-    text = text .. " Waiting for the game to answer: " .. table.concat(waiting, ", ") .. "."
+  local r = { kind = left == 0 and "done" or "failed", taken = taken, total = #run.items, left = left,
+    why = why, boss = run.boss, links = links }
+  result = r
+  local words = TakeAll.Words(r)
+  local opens = taken > 0 and TakeAll.OpenAfter()
+  ns.Print(words.chat .. (r.kind == "done" and opens and " The window is open to award them." or ""))
+  if opens then
+    ns.Window.Open("loot")
+    ns.Loot.SelectTab("drops")
   end
-  if #failed > 0 then
-    text = text .. " Not taken, still on the corpse: " .. table.concat(failed, ", ") .. ". You can try again."
-  end
-  ns.Print(text)
+  ns.Window.Refresh()
+  ns.Loot.RefreshTake()
 end
+
+-- The latest run's outcome to show, or nil: none yet, dismissed with OK, or a failure whose copies
+-- are no longer on a corpse that is open. { kind ("done" or "failed"), taken, total, left, why, boss }.
+function TakeAll.Result()
+  local r = result
+  if not r or r.dismissed then return nil end
+  if r.kind == "failed" and ns.LootWindow.NumItems() > 0 then
+    local there = false
+    for _, f in ipairs(r.links) do
+      for slot = 1, ns.LootWindow.NumItems() do
+        if ns.LootWindow.SlotLink(slot) == f.link and (ns.LootWindow.SourceInfo(slot)) == f.corpse then
+          there = true
+        end
+      end
+    end
+    if not there then return nil end
+  end
+  return r
+end
+
+function TakeAll.Dismiss()
+  if result then result.dismissed = true end
+  ns.Window.Refresh()
+end
+
+-- How many items the open window holds for Take all.
+function TakeAll.Count() return #slots() end
 
 local function finish(run)
   if current == run then current = nil end
@@ -225,7 +317,8 @@ function TakeAll.Run(onDone)
   local why = TakeAll.Refusal()
   if why then return nil, why end
   local list = slots()
-  local run = { items = {}, index = 0, onDone = onDone }
+  local run = { items = {}, index = 0, onDone = onDone, boss = bossOfWindow() }
+  if result then result.dismissed = true end
   for n, s in ipairs(list) do
     local drop = record(s)
     if drop then ns.Drops.Mark(drop) end -- the bags as they are now, before any copy can arrive
@@ -337,9 +430,9 @@ ns.On("LOOT_OPENED", function()
   end
   loot()
   for _, e in ipairs(lingering) do entries[#entries + 1] = e end
-  -- By itself: when the loot master opens a corpse, outside a boss fight (ASSUMPTION 1). Off until
-  -- the loot list turns it on, so the pop-up's hand-outs keep working until then.
-  if ns.db.takeAllAuto and not ns.LootWindow.fake and not current and not refusal() then
+  -- By itself: when the loot master opens a corpse, outside a boss fight (ASSUMPTION 1), unless
+  -- turned off in Settings.
+  if TakeAll.Auto() and not ns.LootWindow.fake and not current and not refusal() then
     TakeAll.Run()
   end
 end)

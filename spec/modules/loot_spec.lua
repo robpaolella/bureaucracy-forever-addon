@@ -1886,4 +1886,146 @@ describe("the loot list", function()
       assert.is_nil(ns.Loot.tradePopup)
     end)
   end)
+
+  describe("Take all's panel and notes (#297)", function()
+    local function panel() return ns.Loot.takePanel end
+    local function took(n) for i = 1, n do wow.fire("LOOT_SLOT_CLEARED", i) end end
+    local function click(piece) wow.click(function() piece.scripts.OnClick(piece) end) end
+
+    before_each(function() load() end)
+
+    it("shows under the loot window, with the count, while Take all by itself is off", function()
+      corpse({ { id = 1 }, { id = 2 }, { id = 3 } })
+      local view = ns.Loot.TakeView()
+      assert.equal("3 items to your bags", view.caption)
+      assert.equal(ns.Loot.TAKE_OFF, view.line)
+      assert.is_nil(view.refusal)
+      assert.is_true(panel():IsShown())
+      assert.equal("3 items to your bags", panel().caption:GetText())
+      assert.equal("Take all by itself is off in Settings.", panel().line:GetText())
+      assert.equal("Take all", panel().button.label:GetText())
+      -- The button calls Take all.
+      click(panel().button)
+      assert.equal(1, #wow.gives)
+      assert.is_false(panel().button:IsEnabled()) -- running: refused with its words
+      assert.equal("Take all is already running.", panel().line:GetText())
+    end)
+
+    it("is not shown while Take all by itself is on and nothing went wrong", function()
+      ns.db.takeAllAuto = true
+      corpse({ { id = 1 } })
+      assert.is_nil(ns.Loot.TakeView())
+      assert.is_true(not panel() or not panel():IsShown())
+    end)
+
+    it("shows nothing for a non-loot-master officer, or when nothing qualifies", function()
+      wow.state.lootMethod = { "master", 2, 2 }
+      corpse({ { id = 1 } })
+      assert.is_nil(ns.Loot.TakeView())
+      wow.state.lootMethod = { "master", 0, 0 }
+      wow.closeLoot()
+      corpse({ { id = 1, quality = 1 } })
+      assert.is_nil(ns.Loot.TakeView())
+    end)
+
+    it("after a failure shows what is left, in the panel, the note and chat (take-all-failed)", function()
+      corpse({ { id = 1 }, { id = 2 }, { id = 3 } })
+      click(panel().button)
+      took(1)
+      wow.uiError(_G.ERR_INV_FULL)
+      wow.uiError(_G.ERR_INV_FULL)
+      local view = ns.Loot.TakeView()
+      assert.equal("2 left: bags full", view.caption)
+      assert.equal("Your bags are full. Make room, then Take all again.", view.line)
+      assert.equal("stop", view.tone)
+      assert.is_true(panel().button:IsEnabled())
+      local section = open()
+      local note = ns.Loot.drawn.takeFailed
+      assert.is_true(note:IsShown())
+      assert.is_false(ns.Loot.drawn.takeDone:IsShown())
+      assert.equal("stop", note.tone)
+      assert.equal("Took 1 of 3 items from Anetheron. 2 are still on the corpse: your bags are full."
+        .. " Make room, then choose Take all again.", note.text:GetText())
+      assert.truthy(table.concat(wow.printed, "\n"):find(
+        "Bureaucracy:|r Took 1 of 3 items from Anetheron. 2 are still on the corpse: your bags are full.",
+        1, true))
+      -- The window opened by itself on Drops, and the two copies left stay out of its list.
+      assert.is_true(ns.Window.frame:IsShown())
+      assert.equal("loot", ns.Window.Section())
+      assert.is_true(section.frame:IsShown())
+      for _, row in ipairs(ns.Loot.Rows()) do assert.equal(1, row.item) end
+    end)
+
+    it("after Take all ran, opens the window on Drops with the done note; OK dismisses it", function()
+      ns.db.takeAllAuto = true
+      corpse({ { id = 1 }, { id = 2 } })
+      took(2)
+      assert.is_true(ns.Window.frame:IsShown())
+      assert.equal("drops", ns.Loot.Tab())
+      local note = ns.Loot.drawn.takeDone
+      assert.is_true(note:IsShown())
+      assert.equal("info", note.tone)
+      assert.equal("Took 2 items from Anetheron. Award them here, or close this window and award them later.",
+        strip(note.text:GetText()))
+      assert.equal("OK", note.button.text:GetText())
+      assert.truthy(table.concat(wow.printed, "\n"):find(
+        "Took 2 items from Anetheron. The window is open to award them.", 1, true))
+      click(note.button)
+      assert.is_false(note:IsShown())
+    end)
+
+    it("leaves the window shut after Take all when that is turned off", function()
+      ns.db.takeAllAuto = true
+      ns.db.takeAllOpen = false
+      corpse({ { id = 1 } })
+      took(1)
+      assert.is_true(not ns.Window.frame or not ns.Window.frame:IsShown())
+      local said = table.concat(wow.printed, "\n")
+      assert.truthy(said:find("Took 1 item from Anetheron.", 1, true))
+      assert.is_nil(said:find("window is open", 1, true))
+      open()
+      assert.is_true(ns.Loot.drawn.takeDone:IsShown()) -- the note waits for the window
+    end)
+
+    it("says master loot is off, and shows no panel (loot-by-hand)", function()
+      wow.state.lootMethod = { "group", 0, 0 }
+      corpse({ { id = 1 } })
+      assert.is_nil(ns.Loot.TakeView())
+      open()
+      local note = ns.Loot.drawn.byHand
+      assert.is_true(note:IsShown())
+      assert.equal("Master loot is off, so Take all can't run. Loot the items yourself: each shows here once"
+        .. " it's in your bags, ready to award.", note.text:GetText())
+      wow.closeLoot()
+      assert.is_false(ns.Loot.drawn.byHand:IsShown())
+    end)
+
+    it("shows a boss fight's refusal in the panel and can run once it ends", function()
+      corpse({ { id = 1 } })
+      wow.bossFight(true)
+      local view = ns.Loot.TakeView()
+      assert.equal("Take all can't run: a boss fight is on.", view.line)
+      assert.equal("A boss fight is on.", view.refusal)
+      assert.is_false(panel().button:IsEnabled())
+      assert.same({}, wow.gives)
+      wow.bossFight(false)
+      assert.is_true(panel().button:IsEnabled())
+      assert.equal("Take all by itself is off in Settings.", panel().line:GetText())
+    end)
+
+    it("keeps the panel for a boss fight even with Take all by itself on, which can't run in it", function()
+      ns.db.takeAllAuto = true
+      wow.bossFight(true)
+      corpse({ { id = 1 } })
+      assert.equal("A boss fight is on.", ns.Loot.TakeView().refusal)
+      assert.same({}, wow.gives)
+    end)
+
+    it("shows no panel and no note when this isn't a guild run", function()
+      assert(ns.Selection.ChooseOff())
+      corpse({ { id = 1 } })
+      assert.is_nil(ns.Loot.TakeView())
+      assert.is_false(ns.Loot.State().byHand == true)
+    end)
+  end)
 end)

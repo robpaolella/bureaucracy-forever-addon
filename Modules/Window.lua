@@ -437,6 +437,14 @@ function Window.Toggle()
   if window:IsShown() then window:Hide() else window:Show() end
 end
 
+-- Opens the window, built if need be, on a section (Loot's by default) without closing one that is
+-- open already: Take all's.
+function Window.Open(key)
+  if not window then build() end
+  if not window:IsShown() then window:Show() end
+  Window.Select(key or "loot")
+end
+
 -- Open when the last session ended, it opens again.
 ns.On("ADDON_LOADED", function(name)
   if name == ns.name and read().shown then Window.Toggle() end

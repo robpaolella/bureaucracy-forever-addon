@@ -66,7 +66,7 @@ end
 -- The rows of This add-on that show, top down.
 local function addonRows(page)
   local list = {}
-  for _, key in ipairs({ "practice", "minimap", "size", "version" }) do
+  for _, key in ipairs({ "practice", "takeAuto", "takeOpen", "minimap", "size", "version" }) do
     local row = page.addon.rows[key]
     if row.label:IsShown() and row.control:IsShown() then list[#list + 1] = row.label:GetText() end
   end
@@ -194,7 +194,8 @@ describe("Settings", function()
       assert.are.equal("ok Connected as an officer", pillWords(card))
       assert.are.equal("", card.paste:GetText())
       assert.is_nil(ns.Settings.View().error)
-      assert.are.same({ "Practice mode", "Minimap button", "Window size", "Version" }, addonRows(page))
+      assert.are.same({ "Practice mode", "Take all when I open a corpse", "Open this window after Take all",
+        "Minimap button", "Window size", "Version" }, addonRows(page))
     end)
   end)
 
@@ -341,6 +342,36 @@ describe("Settings", function()
       click(toggle)
       wow.slash("/bf minimap")
       assert.is_true(toggle.on)
+    end)
+
+    it("shows Take all's two toggles in the officers' words, on until set to false", function()
+      local page = openSettings(ns)
+      local rows = page.addon.rows
+      assert.are.equal("Take all when I open a corpse", rows.takeAuto.label:GetText())
+      assert.are.equal("As loot master, every drop at or above the loot threshold goes into your bags at"
+        .. " once. Off: a Take all button shows beside the loot window.", rows.takeAuto.help:GetText())
+      assert.are.equal("Open this window after Take all", rows.takeOpen.label:GetText())
+      assert.are.equal("Shows the drops to award as soon as they're in your bags.",
+        rows.takeOpen.help:GetText())
+      assert.is_true(rows.takeAuto.control.on)
+      assert.is_true(rows.takeOpen.control.on)
+      assert.is_nil(ns.db.takeAllAuto) -- unset reads as on
+    end)
+
+    it("sets each Take all setting from its toggle, kept through /reload", function()
+      local page = openSettings(ns)
+      click(page.addon.rows.takeAuto.control)
+      click(page.addon.rows.takeOpen.control)
+      assert.is_false(ns.TakeAll.Auto())
+      assert.is_false(ns.TakeAll.OpenAfter())
+      page = reload()
+      assert.is_false(page.addon.rows.takeAuto.control.on)
+      assert.is_false(page.addon.rows.takeOpen.control.on)
+      assert.is_false(ns.TakeAll.Auto())
+      click(page.addon.rows.takeAuto.control)
+      assert.is_true(ns.TakeAll.Auto())
+      assert.is_true(page.addon.rows.takeAuto.control.on)
+      assert.is_false(ns.TakeAll.OpenAfter())
     end)
 
     it("sets the window size, kept through /reload", function()
