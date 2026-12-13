@@ -209,10 +209,40 @@ describe("Settings", function()
       assert.are.equal("Through the desktop helper. It read 2 raids when you logged in at "
         .. date("%H:%M", NOW) .. ".", card.text:GetText())
       assert.is_true(card.small:IsShown())
-      assert.are.equal("New raids on the site show here after a /reload.", card.small:GetText())
+      assert.are.equal("Reload for the newest reserves and raids from the site.", card.small:GetText())
+      assert.is_true(card.reload:IsShown())
+      assert.is_false(card.reloadNote:IsShown())
       for _, piece in ipairs({ card.paste, card.another, card.load, card.link }) do
         assert.is_false(piece:IsShown())
       end
+    end)
+
+    it("reloads from the card's Reload when safe", function()
+      ns = start({ inbox = { formatVersion = 1, written = NOW - 60, raids = { inboxRaid("raid00001") } } })
+      local card = openSettings(ns).connection
+      wow.click(function() click(card.reload) end)
+      assert.are.equal(1, wow.reloads)
+    end)
+
+    it("reloads nothing at an unsafe moment and says why in red", function()
+      ns = start({ inbox = { formatVersion = 1, written = NOW - 60, raids = { inboxRaid("raid00001") } } })
+      local card = openSettings(ns).connection
+      wow.combat(true)
+      wow.click(function() click(card.reload) end)
+      assert.are.equal(0, wow.reloads)
+      assert.is_true(card.reloadNote:IsShown())
+      assert.are.equal("Not reloaded: you're in combat. Reload once it ends.", card.reloadNote:GetText())
+      wow.combat(false)
+      ns.Window.Refresh()
+      assert.is_false(card.reloadNote:IsShown())
+    end)
+
+    it("asks to type /reload, with no button, when a click can't reload", function()
+      ns = start({ inbox = { formatVersion = 1, written = NOW - 60, raids = { inboxRaid("raid00001") } } })
+      ns.Reload.button = false
+      local card = openSettings(ns).connection
+      assert.are.equal("Type /reload for the newest reserves and raids from the site.", card.small:GetText())
+      assert.is_false(card.reload:IsShown())
     end)
 
     it("without the helper, says when reserves were pasted and offers another paste", function()
@@ -227,8 +257,11 @@ describe("Settings", function()
       local field = card.another
       assert.is_true(field:IsShown())
       assert.are.equal(28, field:GetHeight())
-      assert.are.equal("ADD ANOTHER RAID", field.label:GetText())
-      assert.is_false(field.note:IsShown())
+      assert.are.equal("PASTE RESERVES", field.label:GetText())
+      assert.is_true(field.note:IsShown())
+      assert.are.equal("A newer Copy reserves replaces that raid's reserves. Another raid is added.",
+        field.note:GetText())
+      assert.is_false(card.reload:IsShown())
       field:SetText(pasted("raid00002", "SHY002", "Hyjal Summit"))
       click(card.load)
       assert.are.equal(2, #ns.Raids.Status())
