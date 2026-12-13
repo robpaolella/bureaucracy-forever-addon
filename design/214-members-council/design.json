@@ -1,0 +1,42 @@
+{
+  "design_issue": 214,
+  "covers": [
+    232,
+    233
+  ],
+  "revision": 1,
+  "versions": {
+    "approved": "index.html"
+  },
+  "states": [
+    "drops",
+    "roll-popup",
+    "rolled",
+    "passed",
+    "open-roll",
+    "won",
+    "awarded-first",
+    "council-popup",
+    "wanted",
+    "boss-fight",
+    "several",
+    "popup-closed",
+    "council-popup-council",
+    "council-vote",
+    "council-voted",
+    "council-awarded",
+    "council-removed",
+    "no-lm",
+    "lm-no-addon",
+    "lm-not-officer",
+    "catching-up",
+    "caught-up",
+    "update-notice",
+    "empty",
+    "crowded",
+    "council-cant-use"
+  ],
+  "themes": [
+    "default"
+  ]
+}
