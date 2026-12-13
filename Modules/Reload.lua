@@ -56,12 +56,10 @@ end
 -- The callbacks waiting for a safe moment, and whether a check is due on the timer.
 local waiting, ticking = {}, false
 
+-- Checked again before each one: a callback may make now unsafe (open a window) for the next.
 local function runWaiting()
-  if #waiting == 0 or Reload.Check() then return end
-  local list = waiting
-  waiting = {}
-  for _, fn in ipairs(list) do
-    local ok, why = pcall(fn)
+  while #waiting > 0 and not Reload.Check() do
+    local ok, why = pcall(table.remove(waiting, 1))
     if not ok then ns.Log("Reload: a callback waiting for a safe moment failed: " .. tostring(why)) end
   end
 end
@@ -96,7 +94,8 @@ function Reload.Click()
 end
 
 -- The windows, and the game's events that may end an unsafe state sooner than the next check.
--- UNTESTED for WoW Forever: TRADE_SHOW and TRADE_CLOSED (Trade's events too).
+-- TRADE_SHOW and TRADE_CLOSED arrived in BF Probe v7 part two (AGENTS.md); this check's use of them is
+-- untested in the game.
 ns.On("LOOT_OPENED", function() lootOpen = true end)
 ns.On("LOOT_CLOSED", function()
   lootOpen = false
