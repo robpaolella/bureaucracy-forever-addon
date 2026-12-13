@@ -417,13 +417,23 @@ local function sendHead()
   return FAILED_WAIT
 end
 
+-- True while sendHead runs. A message queued from inside it (a `sent` or `left` callback, or a hook
+-- they trigger) must not start another send of the same head: it waits, and the pump that is
+-- running goes on to it after the usual pace.
+local sending = false
+
 local pump
 pump = function()
+  if sending then return end
   waiting = false
   if fighting or #queue == 0 then return end
   local wait = nextAt - GetTime()
   if wait <= 0 then
-    wait = sendHead()
+    sending = true
+    local ok, result = pcall(sendHead)
+    sending = false
+    if not ok then error(result, 0) end
+    wait = result
     nextAt = GetTime() + wait
     if #queue == 0 then return end
   end
