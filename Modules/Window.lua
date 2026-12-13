@@ -4,9 +4,10 @@
 -- header with the wordmark, the section links, Boss fight and Practice when on, the role pill and
 -- the close mark; no footer. Sections by role: officer mode has Loot, Group and Settings, members'
 -- mode Loot and Settings. Loot's and Group's heading names the chosen raid, its start and who chose
--- it, and the loot master. Each section shows its empty state until its build fills it (Settings:
--- #244). /bf and the minimap button call Window.Toggle, which builds it on first use; Settings'
--- Window size calls Window.SetWindowSize.
+-- it, and the loot master. Loot's body is Loot's (#229), Settings' is Settings' (#244), a page that
+-- scrolls with its heading; Group shows its empty state until its build fills it. /bf and the
+-- minimap button call Window.Toggle, which builds it on first use; Settings' Window size calls
+-- Window.SetWindowSize.
 -- Saved in BureaucracyForeverDB.window: the spot (its centre's offset from the screen's, in screen
 -- units), the window size (a percent) and whether it was open, each written on its first change.
 -- Assumed, not yet seen in the game: Esc goes through a hidden frame named in UISpecialFrames,
@@ -37,15 +38,13 @@ Window.DEFAULT_SIZE = 100
 Window.ORDER = { "loot", "group", "settings" }
 Window.NAMES = { loot = "Loot", group = "Group", settings = "Settings" }
 
--- Each section's empty state; Loot's differs by role.
+-- Each section's empty state; Loot's differs by role. Settings has none: its cards always draw.
 Window.EMPTY = {
   loot = { "No loot yet tonight", "Loot a boss and its drops show here, each with who should get it." },
   lootMember = { "No loot yet tonight",
     "When the loot master loots a boss, its drops and who gets them show here." },
   group = { "No group yet",
     "Form or join a raid group. Who's in it, and who signed up for the raid, show here." },
-  settings = { "No settings yet",
-    "The site connection, raid sync and this add-on's settings show here in a later update." },
 }
 
 Window.FIGHT = { "Boss fight.",
@@ -314,6 +313,7 @@ function Window.Refresh()
     lay(section, section.master and heading or {})
   end
   ns.Loot.Refresh(Window.sections.loot)
+  ns.Settings.Refresh(Window.sections.settings)
   syncEsc()
 end
 
@@ -339,8 +339,11 @@ local function newSection(key, withRun)
   frame:SetSize(CONTENT, HEIGHT - HEAD - 1 - PAD_TOP - PAD_SIDES)
   frame:SetClipsChildren(true)
   local section = { frame = frame }
-  section.head = CreateFrame("Frame", nil, frame)
-  section.head:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+  -- Settings' heading, notes and cards go in its page, which scrolls (Settings.Page).
+  local holder, left, top = frame, 0, 0
+  if key == "settings" then holder, left, top = ns.Settings.Page(section) end
+  section.head = CreateFrame("Frame", nil, holder)
+  section.head:SetPoint("TOPLEFT", holder, "TOPLEFT", left, -top)
   section.head:SetSize(CONTENT, TITLE_GAP + TITLE)
   section.eyebrow = Kit.Text(section.head, "eyebrow")
   section.eyebrow:SetPoint("TOPLEFT", section.head, "TOPLEFT", 0, 0)
@@ -357,13 +360,14 @@ local function newSection(key, withRun)
   end
   -- Loot's Boss fight note says what the fight holds back there (design B).
   local fight = key == "loot" and ns.Loot.FIGHT or Window.FIGHT
-  section.fight = Kit.NoteBar(frame, "warn", CONTENT, fight[2], fight[1])
-  section.practice = Kit.NoteBar(frame, "warn", CONTENT, Window.PRACTICE[2], Window.PRACTICE[1],
+  section.fight = Kit.NoteBar(holder, "warn", CONTENT, fight[2], fight[1])
+  section.practice = Kit.NoteBar(holder, "warn", CONTENT, Window.PRACTICE[2], Window.PRACTICE[1],
     { "Turn off", function() ns.SetPractice(false) end })
   local empty = Window.EMPTY[key]
-  section.empty = Kit.EmptyState(frame, CONTENT, EMPTY_HEIGHT, empty[1], empty[2])
+  if empty then section.empty = Kit.EmptyState(frame, CONTENT, EMPTY_HEIGHT, empty[1], empty[2]) end
   Window.sections[key] = section
   if key == "loot" then ns.Loot.Build(section) end
+  if key == "settings" then ns.Settings.Build(section) end
 end
 
 local function build()

@@ -214,6 +214,14 @@ describe("the toolkit's controls (#272)", function()
       assert.same({ "BFA1;12", true }, { field:GetText(), field.highlighted })
     end)
 
+    it("to copy, can say its own hint in place of how to copy it", function()
+      local hint = "12 awards and 1 undo, selected. Press Ctrl+C."
+      local field = C.Field(parent, 300, { copy = "BFA1;12", copyHint = hint })
+      assert.equal(hint, field.note.text)
+      run(field, "OnEditFocusLost")
+      assert.equal(hint, field.note.text)
+    end)
+
     it("as a paste box is 56 high", function()
       assert.equal(56, C.Field(parent, 300, { paste = true }):GetHeight())
     end)
