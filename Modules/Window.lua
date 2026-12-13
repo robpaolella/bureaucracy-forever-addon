@@ -5,7 +5,7 @@
 -- the close mark; no footer. Sections by role: officer mode has Loot, Group and Settings, members'
 -- mode Loot and Settings. Loot's and Group's heading names the chosen raid, its start and who chose
 -- it, and the loot master. Loot's body is Loot's (#229), Settings' is Settings' (#244), a page that
--- scrolls with its heading; Group shows its empty state until its build fills it. /bf and the
+-- scrolls with its heading; Group's is Group's (#201), likewise. /bf and the
 -- minimap button call Window.Toggle, which builds it on first use; Settings' Window size calls
 -- Window.SetWindowSize.
 -- Saved in BureaucracyForeverDB.window: the spot (its centre's offset from the screen's, in screen
@@ -38,13 +38,11 @@ Window.DEFAULT_SIZE = 100
 Window.ORDER = { "loot", "group", "settings" }
 Window.NAMES = { loot = "Loot", group = "Group", settings = "Settings" }
 
--- Each section's empty state; Loot's differs by role. Settings has none: its cards always draw.
+-- Each section's empty state; Loot's differs by role. Settings and Group have none: they always draw.
 Window.EMPTY = {
   loot = { "No loot yet tonight", "Loot a boss and its drops show here, each with who should get it." },
   lootMember = { "No loot yet tonight",
     "When the loot master loots a boss, its drops and who gets them show here." },
-  group = { "No group yet",
-    "Form or join a raid group. Who's in it, and who signed up for the raid, show here." },
 }
 
 Window.FIGHT = { "Boss fight.",
@@ -315,6 +313,7 @@ function Window.Refresh()
     lay(section, section.master and heading or {})
   end
   ns.Loot.Refresh(Window.sections.loot)
+  ns.Group.Refresh(Window.sections.group)
   ns.Settings.Refresh(Window.sections.settings)
   syncEsc()
 end
@@ -344,6 +343,8 @@ local function newSection(key, withRun)
   -- Settings' heading, notes and cards go in its page, which scrolls (Settings.Page).
   local holder, left, top = frame, 0, 0
   if key == "settings" then holder, left, top = ns.Settings.Page(section) end
+  -- Group's heading, notes and lists go in its page, which scrolls too (Group.Page).
+  if key == "group" then holder, left, top = ns.Group.Page(section) end
   section.head = CreateFrame("Frame", nil, holder)
   section.head:SetPoint("TOPLEFT", holder, "TOPLEFT", left, -top)
   section.head:SetSize(CONTENT, TITLE_GAP + TITLE)
@@ -370,6 +371,7 @@ local function newSection(key, withRun)
   Window.sections[key] = section
   if key == "loot" then ns.Loot.Build(section) end
   if key == "settings" then ns.Settings.Build(section) end
+  if key == "group" then ns.Group.Build(section) end
 end
 
 local function build()

@@ -11,7 +11,8 @@ local SITE_FONTS = {
   ["\194\171"] = "left guillemet", ["\194\187"] = "right guillemet", ["\226\128\162"] = "bullet",
 }
 
-local SITE_FILES = { ["Modules/Loot.lua"] = true, ["Modules/Settings.lua"] = true }
+local SITE_FILES = { ["Modules/Loot.lua"] = true, ["Modules/Settings.lua"] = true,
+  ["Modules/Group.lua"] = true }
 
 local function files()
   local list = { "Core.lua", "Inbox.lua" }
