@@ -42,14 +42,19 @@ describe("the trade reminder", function()
 
   local function check() wow.advance(ns.Owed.checkEvery) end
   local function shown() return N.Shown() end
-  local function button(label)
-    for _, b in ipairs(N.frame.buttons) do
-      if b:IsShown() and b.label.text == label then return b end
-    end
-  end
   local function press(label)
-    local b = assert(button(label), label)
-    wow.click(function() b.scripts.OnClick(b) end)
+    for _, b in ipairs(N.notice.actions) do
+      if b.text:GetText() == label then return wow.click(function() b.scripts.OnClick(b) end) end
+    end
+    error("no action " .. label)
+  end
+  -- The drawn rows: { item, winner, time } as the notice's words, and each time's colour name.
+  local function drawn()
+    local list = {}
+    for i, row in ipairs(N.notice.body.rows) do
+      list[i] = { row.item:GetText(), row.winner:GetText(), row.time:GetText() }
+    end
+    return list
   end
 
   before_each(function()
@@ -66,7 +71,7 @@ describe("the trade reminder", function()
     owe(16805, ANA, "45 minutes")
     check()
     assert.is_nil(shown())
-    assert.is_false(N.frame:IsShown())
+    assert.is_nil(N.notice)
   end)
 
   it("shows 'Trades running out' at 30 minutes left, with the window closed, in design B's words", function()
@@ -74,39 +79,50 @@ describe("the trade reminder", function()
     setLeft(slot, "29 minutes")
     check()
     assert.is_nil(ns.Window.frame)
+    local view = shown().view
     assert.equal("reminder", shown().key)
-    assert.is_true(N.frame:IsShown())
-    local lead, hint = N.frame.lead.text, N.frame.hint.text
-    assert.is_truthy(lead:find("Trades running out", 1, true))
-    assert.is_truthy(lead:find(ns.Owed.REMINDER_LEAD, 1, true))
-    assert.equal("These items must be traded soon, or their winners can't receive them.",
-      ns.Owed.REMINDER_LEAD)
-    assert.is_truthy(hint:find("Item 16805 to Ana Vale: |cffffa020", 1, true))
-    assert.is_truthy(hint:find("29 min", 1, true))
-    assert.is_truthy(hint:find(ns.Owed.REMINDER_HINT, 1, true))
+    assert.equal("Trades running out", view.title)
+    assert.equal("These items must be traded soon, or their winners can't receive them.", view.text)
     assert.equal("Open a trade with each winner: the add-on puts their items in. This comes at 30 and 10"
-      .. " minutes left, never during a boss fight.", ns.Owed.REMINDER_HINT)
-    assert.equal("Later", N.frame.buttons[1].label.text)
-    assert.equal("Open To trade", N.frame.buttons[2].label.text)
+      .. " minutes left, never during a boss fight.", view.small)
+    assert.same({ { "|cffa335eeItem 16805|r", ANA, "29 min" } }, drawn())
+    assert.same({ "Later", "Open To trade" }, { N.notice.actions[1].text:GetText(),
+      N.notice.actions[2].text:GetText() })
+    assert.equal("secondary", N.notice.actions[1].kind)
+    assert.equal("primary", N.notice.actions[2].kind)
+    assert.is_true(N.notice:IsShown())
   end)
 
-  it("comes again at 10 minutes left, red, listing every copy due most urgent first", function()
+  it("colours the time amber over 10 minutes left and red under, and the winner by class", function()
+    local a = owe(16805, ANA, "45 minutes")
+    local b = owe(16806, BO, "45 minutes")
+    setLeft(a, "29 minutes")
+    setLeft(b, "9 minutes")
+    check()
+    local rows = shown().view.rows
+    assert.same({ "stop", "warn" }, { rows[1].tone, rows[2].tone })
+    assert.equal(BO, rows[1].winner)
+    assert.equal(ns.Window.ClassColour(BO), rows[1].colour)
+    local body = N.notice.body.rows
+    assert.same({ ns.Kit.Color("stop") }, { unpack(body[1].time.textColor, 1, 3) })
+    assert.same({ ns.Kit.Color("warn") }, { unpack(body[2].time.textColor, 1, 3) })
+  end)
+
+  it("comes again at 10 minutes left, listing every copy due most urgent first", function()
     local a = owe(16805, ANA, "45 minutes")
     local b = owe(16806, BO, "45 minutes")
     setLeft(a, "29 minutes")
     setLeft(b, "25 minutes")
     check()
+    assert.same({ "29 min", "25 min" }, { drawn()[2][3], drawn()[1][3] })
     press("Later")
     assert.is_nil(shown())
     setLeft(a, "9 minutes")
     setLeft(b, "24 minutes")
     check()
-    local hint = N.frame.hint.text
     assert.equal("reminder", shown().key)
-    local first, second = hint:find("Ana Vale", 1, true), hint:find("Bo Marsh", 1, true)
-    assert.is_true(first < second)
-    assert.is_truthy(hint:find("Ana Vale: |cffff5555" .. "9 min", 1, true))
-    assert.is_truthy(hint:find("Bo Marsh: |cffffa020" .. "24 min", 1, true))
+    assert.same({ { "|cffa335eeItem 16805|r", ANA, "9 min" }, { "|cffa335eeItem 16806|r", BO, "24 min" } },
+      drawn())
   end)
 
   it("says each point once", function()
@@ -127,15 +143,17 @@ describe("the trade reminder", function()
     assert.is_nil(N.Pending())
     wow.bossFight(false)
     assert.equal("reminder", shown().key)
-    assert.is_true(N.frame:IsShown())
+    assert.is_true(N.notice:IsShown())
   end)
 
   it("closes with Later and leaves the window as it was", function()
     local slot = owe(16805, ANA, "45 minutes")
     setLeft(slot, "29 minutes")
     check()
+    local notice = N.notice
     press("Later")
-    assert.is_false(N.frame:IsShown())
+    assert.is_false(notice:IsShown())
+    assert.is_nil(shown())
     assert.is_nil(ns.Window.frame)
   end)
 
@@ -144,8 +162,9 @@ describe("the trade reminder", function()
     setLeft(slot, "29 minutes")
     check()
     ns.Loot.SelectTab("drops")
+    local notice = N.notice
     press("Open To trade")
-    assert.is_false(N.frame:IsShown())
+    assert.is_false(notice:IsShown())
     assert.is_true(ns.Window.frame:IsShown())
     assert.is_true(ns.Window.sections.loot.frame:IsShown())
     assert.equal("trade", ns.Loot.Tab())
