@@ -63,7 +63,7 @@ describe("Hub", function()
   end)
 
   it("registers BFLOOT1 to BFLOOT5", function()
-    assert.are.same({ "BFLOOT1", "BFLOOT2", "BFLOOT3", "BFLOOT4", "BFLOOT5" }, wow.prefixes)
+    assert.are.same({ "BFLOOT1", "BFLOOT2", "BFLOOT3", "BFLOOT4", "BFLOOT5" }, { unpack(wow.prefixes, 1, 5) })
   end)
 
   it("applies spec 10.5's worked example once both messages have arrived", function()

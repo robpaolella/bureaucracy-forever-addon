@@ -24,6 +24,7 @@ Modules\Digest.lua
 Modules\Sync.lua
 Modules\Roles.lua
 Modules\Hub.lua
+Modules\Session.lua
 Modules\Inbox.lua
 Modules\Practice.lua
 Modules\Popup.lua

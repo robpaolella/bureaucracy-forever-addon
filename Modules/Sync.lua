@@ -90,6 +90,8 @@ local function cut(text)
   end
   return pieces
 end
+-- The loot session cuts its K chunks by the same rule (spec 10.8).
+Sync.Cut = cut
 
 -- An operation's O message bodies, in order (spec 10.2): "O;msgid;n/N;raid;author;piece".
 -- raid is the raid code, author the officer who made it ("First Last"); msgid is new by default.
