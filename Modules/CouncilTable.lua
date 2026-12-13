@@ -217,11 +217,16 @@ local function newLine(part)
   line.count = Kit.Text(line, "strong", "fg")
   line.chips = {}
   line.more = Kit.Tag(line, "+1") -- the votes that don't fit, named in the line's tooltip
+  -- Hovering a line gives what its cut parts leave out: the whole of what they wear, and every voter
+  -- when some don't fit.
   line:SetScript("OnEnter", function(self)
-    if not (self.hidden and self.hidden > 0) then return end
-    local names = {}
-    for i, voter in ipairs(self.person.voters) do names[i] = voter.words end
-    Kit.ShowTooltip(self.more, names)
+    local lines = {}
+    if self.wears.cut then lines[1] = "Wears " .. self.wears.whole end
+    if self.hidden and self.hidden > 0 then
+      for _, voter in ipairs(self.person.voters) do lines[#lines + 1] = voter.words end
+    end
+    if #lines == 0 then return end
+    Kit.ShowTooltip(self.wears.cut and self.wears or self.more, lines)
     self.tip = true
   end)
   line:SetScript("OnLeave", function(self)

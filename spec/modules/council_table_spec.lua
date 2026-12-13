@@ -287,6 +287,25 @@ describe("the council table", function()
     assert.is_false(ns.Kit.sharedTooltip:IsShown())
   end)
 
+  it("gives the whole of a cut Wears now in the line's tooltip", function()
+    council()
+    wow.state.items[SHROUD] = { name = "Shroud of the Endless Midnight Dusk", equip = "INVTYPE_CLOAK" }
+    want(WIL, SHROUD)
+    tick(6)
+    open()
+    local line = lines(tableOf(row()))[1]
+    assert.is_true(line.wears.cut)
+    assert.truthy(line.wears:GetText():find("…$"))
+    line.scripts.OnEnter(line)
+    local said = {}
+    for _, text in ipairs(ns.Kit.sharedTooltip.lines) do
+      if text:IsShown() then said[#said + 1] = text:GetText() end
+    end
+    assert.same({ "Wears Shroud of the Endless Midnight Dusk" }, said)
+    line.scripts.OnLeave(line)
+    assert.is_false(ns.Kit.sharedTooltip:IsShown())
+  end)
+
   it("lets the loot master pick a name in a tie, and picking it again lets go", function()
     council()
     wanted()
