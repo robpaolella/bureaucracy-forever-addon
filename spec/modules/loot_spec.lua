@@ -649,6 +649,11 @@ describe("the loot list", function()
       assert.same({ id }, { ns.Owed.List()[1].id })
       assert.equal(1, #drawn())
       assert.equal("1", ns.Loot.drawn.tabs.segments[1].count:GetText())
+      -- The loot session's listings go first in the one queue, each stamp waiting for the clock.
+      for _ = 1, 10 do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
       assert.equal(1, sent(list[1])) -- sent to the other officers
     end)
 

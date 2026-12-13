@@ -74,6 +74,24 @@ in a session becomes an award operation: awards still travel as `BFLOOT1` `O` me
 
 The council's kinds (`U`, `W`, `A`, `V`, `T`) add their rows with #225.
 
+**What each copy sends** (#242; ADDON-SPEC 10.7). Only the game-named loot master's copy sends a session's own
+messages, and only while it is in officer mode, in a guild run and out of practice mode: a loot master in members'
+mode, or in practice mode, sends none, and a message still waiting when that changes is dropped unsent. A session
+is the held copies of one corpse.
+
+| Message | Sent by | When |
+| --- | --- | --- |
+| `B` drops | The loot master's copy, to the group | For each copy once it is held and waits for an award; again when its boss, its answer or its session's count of copies changes |
+| `L` call | The loot master's copy, to the group | Each roll call and tie re-roll, as it is called in chat |
+| `R` result | The loot master's copy, to the group | Each award, reassignment and undo of a listed copy; a result of none when a call ends without an award |
+| `X` Pass | Any copy, whispered to the loot master | When its player passes on an open call that names them (anyone in the group for an open roll); the loot master's own Pass is applied on its copy and never sent |
+| `C`, `E` catch-up | | Saving and the catch-up are #316's |
+| `P` presence | | #243's |
+
+The loot master's own messages are applied to its own copy of the session as they leave, so a Pass is checked
+against the call as sent, and an accepted Pass marks the player passed in the roll-off (a roll they make after it
+still counts).
+
 ## Transitions
 
 - **A snapshot loaded mid-raid**: the first one switches the copy to officer mode; in a group it then sends `P;1`
@@ -91,3 +109,8 @@ The council's kinds (`U`, `W`, `A`, `V`, `T`) add their rows with #225.
 - **Two loaded raids with different lists**: each `O`, `H` and `C` is checked against its own raid's list only;
   `P` and `S` by the rule above.
 - **A council member removed while voting**: their new votes stop counting (the council tasks build this).
+- **The loot master changes, or master loot goes off** (ADDON-SPEC 10.10): every copy that sees it ends the previous
+  loot master's sessions: their open calls close, their listings and results stay on show, and the answers held for
+  them are dropped. The previous loot master's copy ends its own and sends nothing more for them; its copies still
+  waiting for an award join a new session if it becomes loot master again. The new loot master doesn't take them
+  over. Leaving the group forgets every session.

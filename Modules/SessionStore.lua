@@ -2,8 +2,10 @@
 -- #308). A session is known by its owner (the loot master who sent it) and its sid, and keeps its
 -- at, its copies, whether it has ended and, per item copy, its listing (the newest B) and its stage
 -- (the newest L or R), each with its rev; on the loot master's own copy, also each player's answer
--- per call. Session hands it what its sender rules accepted; #242 saves it, ends sessions and feeds
--- in the loot master's own messages. Nothing here sends, and nothing becomes an award operation.
+-- per call. Session hands it what its sender rules accepted, and the loot master's own messages as
+-- they leave (#242); Session ends sessions when the loot master changes, and empties it when the
+-- player leaves the group. Saving it is #316's. Nothing here sends, and nothing becomes an award
+-- operation.
 local _, ns = ...
 
 local SessionStore = {}
@@ -36,9 +38,41 @@ function SessionStore.Ended(owner, sid)
   return session ~= nil and session.ended == true
 end
 
--- Ends a session: nothing more for it is applied (10.10). Its listings and results stay.
+-- Ends a session: nothing more for it is applied (10.10). Its listings and results stay; the
+-- answers held for it are dropped.
 function SessionStore.End(owner, sid)
-  held(owner, sid).ended = true
+  local session = held(owner, sid)
+  session.ended = true
+  for _, copy in pairs(session.items) do copy.answers = {} end
+end
+
+-- Ends every session the owner holds here (the loot master changed, 10.10). Returns their sids.
+function SessionStore.EndOwner(owner)
+  local ended = {}
+  for _, session in pairs(sessions) do
+    if session.owner == owner and not session.ended then
+      SessionStore.End(owner, session.sid)
+      ended[#ended + 1] = session.sid
+    end
+  end
+  return ended
+end
+
+-- Every session held, as held (read them, never change them), newest first (by at; one with no
+-- listing yet last).
+function SessionStore.List()
+  local list = {}
+  for _, session in pairs(sessions) do list[#list + 1] = session end
+  table.sort(list, function(a, b)
+    if (a.at or 0) ~= (b.at or 0) then return (a.at or 0) > (b.at or 0) end
+    return a.owner .. a.sid < b.owner .. b.sid
+  end)
+  return list
+end
+
+-- Forgets every session: the player left the group (10.7).
+function SessionStore.Clear()
+  sessions = {}
 end
 
 -- Applies an accepted B, L or R of the owner's by 10.10's revisions. A B replaces the copy's listing

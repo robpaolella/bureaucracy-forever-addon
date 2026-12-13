@@ -136,4 +136,25 @@ describe("SessionStore", function()
     Store.Apply(DEE, ns.Session.Kind("R").decode(R2))
     assert.is_false(Store.Answer(DEE, decode("X;s7k2m4;2;1792001130;1792001150"), "Zoé Brûlé"))
   end)
+
+  it("ends an owner's sessions, dropping their answers and keeping what they show, and lists newest first",
+    function()
+      local decode = ns.Session.Kind("X").decode
+      Store.Apply(DEE, ns.Session.Kind("B").decode(B2))
+      Store.Apply(DEE, ns.Session.Kind("L").decode(L2))
+      Store.Answer(DEE, decode("X;s7k2m4;2;1792001130;1792001134"), "Zoé Brûlé")
+      Store.Apply(RAE, ns.Session.Kind("B").decode(B1))
+      Store.Apply(RAE, ns.Session.Kind("B").decode(B1:gsub("s7k2m4", "q2w8e5"):gsub(";1792001100;Luc",
+        ";1792001300;Luc")))
+      assert.same({ "q2w8e5", "s7k2m4", "s7k2m4" }, { Store.List()[1].sid, Store.List()[2].sid,
+        Store.List()[3].sid })
+      assert.same({ "s7k2m4" }, Store.EndOwner(DEE))
+      assert.same({}, Store.EndOwner(DEE))
+      local held = Store.Get(DEE, "s7k2m4").items[2]
+      assert.same({ true, {}, "L" }, { Store.Ended(DEE, "s7k2m4"), held.answers, held.stage.kind })
+      assert.is_nil(Store.OpenCall(DEE, "s7k2m4", 2))
+      assert.is_false(Store.Ended(RAE, "s7k2m4"))
+      Store.Clear()
+      assert.same({}, Store.List())
+    end)
 end)
