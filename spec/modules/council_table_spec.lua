@@ -107,10 +107,10 @@ describe("the council table", function()
   local id, sid, call
   -- The loot master puts the cloak to a council of Ashla, Corwin and Doran; Wilhelminaar (wearing the
   -- Shroud), Ivo (the Cape) and Tessaly want it.
-  local function council(fight)
+  local function council(fight, members)
     start()
     load()
-    assert(ns.Council.Set({ CORWIN, DORAN }))
+    assert(ns.Council.Set(members or { CORWIN, DORAN }))
     id = hold()
     open()
     press(row().council)
@@ -256,6 +256,35 @@ describe("the council table", function()
     assert.equal("owed", ns.Drops.Get(id).state)
     tick(6)
     assert.truthy(of("R")[1]:find(";A;LOOT_COUNCIL;;" .. WIL .. ";", 1, true))
+  end)
+
+  it("names the votes that don't fit as +n, every voter in the line's tooltip", function()
+    council(false, { CORWIN, DORAN, MAELIS })
+    wanted()
+    press(lines(tableOf(row()))[3].vote) -- Wilhelminaar
+    vote(CORWIN, WIL)
+    vote(DORAN, WIL)
+    vote(MAELIS, WIL)
+    tick(6)
+    open()
+    local line = lines(tableOf(row()))[1]
+    assert.equal("4", line.count:GetText())
+    -- The first chips that fit, then +n for the rest, all before the Vote column.
+    local fit = 0
+    while line.chips[fit + 1] and line.chips[fit + 1]:IsShown() do fit = fit + 1 end
+    assert.is_true(fit >= 1 and fit < 4)
+    for j = fit + 1, 4 do assert.is_false(line.chips[j]:IsShown()) end
+    assert.same({ true, "+" .. (4 - fit) }, { line.more:IsShown(), line.more.text:GetText() })
+    assert.is_true(line.more.points[1].x + line.more:GetWidth() <= line:GetWidth() - 8 - line.vote:GetWidth())
+    line.scripts.OnEnter(line)
+    local said = {}
+    for _, text in ipairs(ns.Kit.sharedTooltip.lines) do
+      if text:IsShown() then said[#said + 1] = text:GetText() end
+    end
+    assert.is_true(ns.Kit.sharedTooltip:IsShown())
+    assert.same({ "Ashla (you)", "Corwin", "Doran", "Maelis" }, said)
+    line.scripts.OnLeave(line)
+    assert.is_false(ns.Kit.sharedTooltip:IsShown())
   end)
 
   it("lets the loot master pick a name in a tie, and picking it again lets go", function()

@@ -216,6 +216,18 @@ local function newLine(part)
   Kit.SetText(line.none, CouncilTable.NONE)
   line.count = Kit.Text(line, "strong", "fg")
   line.chips = {}
+  line.more = Kit.Tag(line, "+1") -- the votes that don't fit, named in the line's tooltip
+  line:SetScript("OnEnter", function(self)
+    if not (self.hidden and self.hidden > 0) then return end
+    local names = {}
+    for i, voter in ipairs(self.person.voters) do names[i] = voter.words end
+    Kit.ShowTooltip(self.more, names)
+    self.tip = true
+  end)
+  line:SetScript("OnLeave", function(self)
+    if self.tip then Kit.HideTooltip() end
+    self.tip = nil
+  end)
   line.yours = Kit.Text(line, "help", "fg-3")
   Kit.SetText(line.yours, CouncilTable.YOURS)
   line.vote = KitControls.Button(line, "quiet", CouncilTable.VOTE, { small = true, ground = "ink-850",
@@ -386,18 +398,40 @@ function CouncilTable.Lay(part, width, sides)
     at(line.count, COL.votes)
     local count = Kit.Width(line.count)
     if not count then return false end
-    -- The chips after the count, as many as fit before the Vote column.
-    local x, room = COL.votes + count + COUNT_GAP, inner - MINI.sides - voteWidth - GAP
-    for _, tag in ipairs(line.chips) do
-      if tag:IsShown() then
-        local w = Kit.Width(tag.text)
-        if not w then return false end
-        tag:SetWidth(w + 12)
-        tag:ClearAllPoints()
-        tag:SetPoint("LEFT", line, "LEFT", x, 0)
-        tag:SetShown(x + tag:GetWidth() <= room)
-        x = x + tag:GetWidth() + CHIP_GAP
-      end
+    -- The chips after the count, as many as fit before the Vote column; the rest are "+n", whose
+    -- names the line's tooltip gives.
+    local start, room = COL.votes + count + COUNT_GAP, inner - MINI.sides - voteWidth - GAP
+    local n, ends, x = #line.person.voters, {}, start
+    for j = 1, n do
+      local tag = line.chips[j]
+      local w = Kit.Width(tag.text)
+      if not w then return false end
+      tag:SetWidth(w + 12)
+      tag:ClearAllPoints()
+      tag:SetPoint("LEFT", line, "LEFT", x, 0)
+      x = x + tag:GetWidth()
+      ends[j] = x
+      x = x + CHIP_GAP
+    end
+    local fit = n
+    if n > 0 and ends[n] > room then
+      Kit.SetText(line.more.text, "+" .. n)
+      local more = Kit.Width(line.more.text)
+      if not more then return false end
+      more = more + 12 + CHIP_GAP
+      fit = 0
+      while fit < n and ends[fit + 1] + more <= room do fit = fit + 1 end
+    end
+    for j = 1, n do line.chips[j]:SetShown(j <= fit) end
+    line.hidden = n - fit
+    line.more:SetShown(line.hidden > 0)
+    if line.hidden > 0 then
+      Kit.SetText(line.more.text, "+" .. line.hidden)
+      local w = Kit.Width(line.more.text)
+      if not w then return false end
+      line.more:SetWidth(w + 12)
+      line.more:ClearAllPoints()
+      line.more:SetPoint("LEFT", line, "LEFT", fit > 0 and ends[fit] + CHIP_GAP or start, 0)
     end
     line.vote:SetWidth(voteWidth)
     line.vote:ClearAllPoints()
