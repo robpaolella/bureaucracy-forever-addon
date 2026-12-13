@@ -224,6 +224,30 @@ describe("SessionStore", function()
         Store.Digest(RAE, "p9x3c1"))
     end)
 
+    it("shows no relay, tally or vote kept before its listing or its call, until both arrive", function()
+      receive(U1)
+      receive(A)
+      receive(T1)
+      assert.same({}, Store.Relays(RAE, "p9x3c1", 1, CALL))
+      assert.is_nil(Store.Tally(RAE, "p9x3c1", 1, CALL))
+      assert.are.equal("", shown())
+      receive(LC)
+      assert.are.equal("", shown()) -- the call, but no listing yet
+      receive(BC)
+      assert.are.equal("Ana Vale>Bo Marsh,Dee Holt>Zoé Brûlé", shown())
+      assert.are.equal("W", Store.Relays(RAE, "p9x3c1", 1, CALL)["Bo Marsh"].answer)
+    end)
+
+    it("shows a later call's tally, kept while an earlier call is open, only once that call arrives",
+      function()
+      local later = "T;p9x3c1;1;1792002020;1792002033;1792000900;6;9;2;Ana Vale=Bo Marsh"
+      for _, body in ipairs({ U1, BC, LC, later }) do receive(body) end
+      assert.is_nil(Store.Tally(RAE, "p9x3c1", 1, 1792002020))
+      assert.same({}, Store.Votes(RAE, "p9x3c1", 1, 1792002020))
+      receive("L;p9x3c1;1;1792002020;LC;1;")
+      assert.are.equal(1, #Store.Votes(RAE, "p9x3c1", 1, 1792002020))
+    end)
+
     it("replaces a relay or a tally only with a higher rev", function()
       for _, body in ipairs({ BC, LC, A, T3 }) do receive(body) end
       receive("A;p9x3c1;1;1792002010;1792002016;Bo Marsh;-;;;;")

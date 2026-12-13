@@ -910,6 +910,12 @@ describe("Session kinds", function()
       { "an A with 21 won", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;"
         .. string.rep("16800,", 20) .. "16800" },
       { "an A won that isn't an item id", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;x" },
+      { "an A won with a bad id after a good one", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,x" },
+      { "an A won with an empty id last", "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800," },
+      { "an A won with an 8-digit id after a good one",
+        "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,99999999" },
+      { "an A won with a bad id in the middle",
+        "A;p9x3c1;1;1792002010;1792002017;Bo Marsh;W;;;;16800,x,16801" },
       { "a V for a name with =", "V;p9x3c1;1;1792002010;1792000900;1792002030;Bo=Marsh" },
       { "a T with more without the add-on than waiting",
         "T;p9x3c1;1;1792002010;1792002033;1792000900;6;1;2;" },

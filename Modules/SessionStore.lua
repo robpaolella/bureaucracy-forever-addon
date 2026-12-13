@@ -235,13 +235,24 @@ function SessionStore.Council(owner)
   return saved.councils[owner]
 end
 
--- The relays (A) held for a council request, by name (read them, never change them).
+-- Whether call is the copy's open council request: an A or T kept for it before its listing or its
+-- call arrived takes effect only then (10.10).
+local function councilRequest(owner, sid, copy, call)
+  local open = SessionStore.OpenCall(owner, sid, copy)
+  return open ~= nil and open.rev == call and open.mode == "LC"
+end
+
+-- The relays (A) of a council request, by name, once it is the copy's open one (read them, never
+-- change them).
 function SessionStore.Relays(owner, sid, copy, call)
+  if not councilRequest(owner, sid, copy, call) then return {} end
   return saved.relays[callKey(owner, sid, copy, call)] or {}
 end
 
--- The newest tally (T) held for a council request, or nil (read it, never change it).
+-- The newest tally (T) of a council request once it is the copy's open one, or nil (read it, never
+-- change it).
 function SessionStore.Tally(owner, sid, copy, call)
+  if not councilRequest(owner, sid, copy, call) then return nil end
   return saved.tallies[callKey(owner, sid, copy, call)]
 end
 

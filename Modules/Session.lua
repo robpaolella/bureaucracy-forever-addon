@@ -645,8 +645,9 @@ codecs.A = {
     f.reserve = v[9] ~= "" and v[9] or nil
     if v[11] ~= "" then
       for item in (v[11] .. ","):gmatch("([^,]*),") do
-        f.won[#f.won + 1] = number(item, 7, 1)
-        if not f.won[#f.won] or #f.won > MAX_WON then return nil end
+        local id = number(item, 7, 1)
+        if not id or #f.won == MAX_WON then return nil end
+        f.won[#f.won + 1] = id
       end
     end
     return f
