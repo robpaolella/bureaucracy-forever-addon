@@ -124,6 +124,25 @@ describe("SessionStore", function()
     end)
   end)
 
+  it("finds what it lacks, and differs from an E only where that E still says what is held", function()
+    local decode = ns.Session.Kind("E").decode
+    receive(B2)
+    assert.is_true(Store.Lacking(RAE)) -- copy 1 of 2 isn't listed
+    receive(B1)
+    receive(R1)
+    receive(R2)
+    assert.is_false(Store.Lacking(RAE))
+    assert.same({}, Store.Summarize(RAE, decode("E;1792001305;;s7k2m4:ab3f1235")))
+    assert.is_true(Store.Differs(RAE)) -- the undo is missing
+    assert.is_nil(Store.Summarize(RAE, decode("E;1792001300;;")))
+    -- A change after the E: its digest no longer says what the loot master holds.
+    Store.Apply(RAE, ns.Session.Kind("R").decode("R;s7k2m4;2;1792001400;N;;;;"))
+    assert.is_false(Store.Differs(RAE))
+    -- A session the E lists that isn't held differs.
+    Store.Summarize(RAE, decode("E;1792001500;;s7k2m4:" .. Store.Digest(RAE, "s7k2m4") .. ",q2w8e5:00000001"))
+    assert.is_true(Store.Differs(RAE))
+  end)
+
   it("keeps each player's newest answer per call, by at, on the loot master's copy", function()
     local decode = ns.Session.Kind("X").decode
     Store.Apply(DEE, ns.Session.Kind("B").decode(B2))
@@ -131,7 +150,7 @@ describe("SessionStore", function()
     assert.is_true(Store.Answer(DEE, decode("X;s7k2m4;2;1792001130;1792001134"), "Zoé Brûlé"))
     assert.is_false(Store.Answer(DEE, decode("X;s7k2m4;2;1792001130;1792001133"), "Zoé Brûlé"))
     assert.is_false(Store.Answer(DEE, decode("X;s7k2m4;2;1792001129;1792001140"), "Zoé Brûlé"))
-    local answers = Store.Get(DEE, "s7k2m4").items[2].answers[1792001130]
+    local answers = Store.Answers(DEE, "s7k2m4", 2, 1792001130)
     assert.are.equal(1792001134, answers["Zoé Brûlé"].at)
     Store.Apply(DEE, ns.Session.Kind("R").decode(R2))
     assert.is_false(Store.Answer(DEE, decode("X;s7k2m4;2;1792001130;1792001150"), "Zoé Brûlé"))
@@ -151,7 +170,8 @@ describe("SessionStore", function()
       assert.same({ "s7k2m4" }, Store.EndOwner(DEE))
       assert.same({}, Store.EndOwner(DEE))
       local held = Store.Get(DEE, "s7k2m4").items[2]
-      assert.same({ true, {}, "L" }, { Store.Ended(DEE, "s7k2m4"), held.answers, held.stage.kind })
+      assert.same({ true, {}, "L" }, { Store.Ended(DEE, "s7k2m4"),
+        Store.Answers(DEE, "s7k2m4", 2, 1792001130), held.stage.kind })
       assert.is_nil(Store.OpenCall(DEE, "s7k2m4", 2))
       assert.is_false(Store.Ended(RAE, "s7k2m4"))
       Store.Clear()
