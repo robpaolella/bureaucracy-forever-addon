@@ -45,11 +45,8 @@ describe("RollPopup", function()
     wow.state.lootMethod = { "master", 1, 1 }
     wow.fire("PLAYER_ENTERING_WORLD", true, false)
     tick(1)
-    rolled = {}
-    _G.RandomRoll = function(low, high) rolled[#rolled + 1] = { low, high } end
+    rolled = wow.randomRolls
   end)
-
-  after_each(function() _G.RandomRoll = nil end)
 
   it("shows nothing and builds nothing while nothing waits", function()
     receive(B1)
@@ -171,6 +168,14 @@ describe("RollPopup", function()
       assert.equal(1, #ns.Requests.Waiting())
       receive("L;s7k2m4;1;1792001140;SR;2;Bo Marsh,Zoé Brûlé") -- a re-roll is a new request: it shows
       assert.is_true(Popup.IsShown())
+    end)
+
+    it("shows the item's name once the game has it", function()
+      assert.equal("Item 16800", Popup.blocks[1].name.text)
+      _G.C_Item = { GetItemInfo = function() return "Doomforged Gauntlets", nil, 4 end }
+      wow.fire("GET_ITEM_INFO_RECEIVED", 16800, true)
+      _G.C_Item = nil
+      assert.equal("Doomforged Gauntlets", Popup.blocks[1].name.text)
     end)
 
     it("keeps its place when dragged, through /reload", function()

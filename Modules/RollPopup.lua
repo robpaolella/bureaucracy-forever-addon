@@ -304,6 +304,6 @@ ns.On("ADDON_LOADED", function(name)
   ns.Requests.OnChange(RollPopup.Refresh)
 end)
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED",
-  "ENCOUNTER_START", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) do
+  "ENCOUNTER_START", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED", "GET_ITEM_INFO_RECEIVED" }) do
   ns.On(event, RollPopup.Refresh)
 end

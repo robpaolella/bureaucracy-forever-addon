@@ -30,11 +30,8 @@ describe("Requests", function()
     wow.state.group, wow.state.groupIsRaid = GROUP, true
     wow.state.lootMethod = { "master", 1, 1 }
     wow.fire("PLAYER_ENTERING_WORLD", true, false)
-    rolled = {}
-    _G.RandomRoll = function(low, high) rolled[#rolled + 1] = { low, high } end
+    rolled = wow.randomRolls
   end)
-
-  after_each(function() _G.RandomRoll = nil end)
 
   it("lists nothing before any call", function()
     receive(B1)
@@ -152,6 +149,29 @@ describe("Requests", function()
     assert.is_true(Requests.Press(list[1].key, "roll"))
     wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 60 (1-100)")
     assert.equal("Rolled", Requests.Find(list[1].key).answer)
+  end)
+
+  it("counts a second typed /roll on no call, the first being the one that counts", function()
+    receive(B1)
+    receive(B2)
+    receive(L1)
+    receive(L2)
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 50 (1-100)")
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 99 (1-100)")
+    local list = Requests.List()
+    assert.is_nil(list[1].answer)
+    assert.truthy(list[2].text:find("50"))
+    assert.is_nil(list[2].text:find("99"))
+  end)
+
+  it("shows a roll made after a Pass, as the loot master's copy counts it", function()
+    receive(B1)
+    receive(L1)
+    assert.is_true(Requests.Press(Requests.List()[1].key, "pass"))
+    assert.equal("Passed", Requests.List()[1].answer)
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 87 (1-100)")
+    assert.equal("Rolled", Requests.List()[1].answer)
+    assert.truthy(Requests.List()[1].text:find("You rolled"))
   end)
 
   it("keeps each player's first roll on a call, and names who is still to roll", function()

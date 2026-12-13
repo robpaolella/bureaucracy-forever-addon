@@ -142,11 +142,8 @@ local function rollRequest(session, held)
     request.pill = { tone = call.mode == "HR" and "hr" or "sr", word = "Your " .. call.mode }
   end
   local seen = rolls[key]
-  if held.passed then
-    request.answer, request.buttons, request.hint, request.stackHint = "Passed", {}, nil, nil
-    request.pill = { tone = "neutral", word = "Passed", dot = true }
-    request.text = "You passed."
-  elseif seen and seen.mine then
+  -- A roll made after a Pass still counts on the loot master's copy, so it shows over the Pass.
+  if seen and seen.mine then
     request.answer, request.buttons, request.hint, request.stackHint = "Rolled", {}, nil, nil
     request.pill = { tone = "neutral", word = "Rolled", dot = true }
     local words = "You rolled " .. strong(seen.mine)
@@ -158,6 +155,10 @@ local function rollRequest(session, held)
       request.text = words .. (seen.mine >= best and ", the highest so far." or ".")
         .. waitingOn(call, seen)
     end
+  elseif held.passed then
+    request.answer, request.buttons, request.hint, request.stackHint = "Passed", {}, nil, nil
+    request.pill = { tone = "neutral", word = "Passed", dot = true }
+    request.text = "You passed."
   elseif call.mode == "OPEN" then
     request.text = "Nobody reserved it. Anyone can roll."
   elseif call.round > 1 then
@@ -203,7 +204,8 @@ Requests.RegisterKind("roll", { collect = collectRolls, press = pressRoll })
 
 -- A roll line from the game (a click's or a typed /roll, the player's or another's): counted on the open
 -- roll calls it belongs to. The player's own goes to the request whose Roll was pressed, else the newest
--- one waiting. A line the game hid is ignored (the pop-up isn't shown in a fight).
+-- call, and only if that hasn't been rolled on yet. A line the game hid is ignored (the pop-up isn't
+-- shown in a fight).
 ns.On("CHAT_MSG_SYSTEM", function(text)
   if issecretvalue and issecretvalue(text) then return end
   if type(text) ~= "string" then return end
@@ -212,12 +214,13 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
   roll = tonumber(roll)
   local open = collectRolls()
   if ns.IsPlayer(name) then
-    local target
+    -- The call whose Roll was pressed, else the newest call: a roll counts once on a call, as on the
+    -- loot master's copy (a Pass doesn't stop it).
+    local target = open[#open]
     for _, request in ipairs(open) do
-      if not request.answer and (clicked[request.key] or not (target and clicked[target.key])) then
-        target = request
-      end
+      if clicked[request.key] and request.answer ~= "Rolled" then target = request end
     end
+    if target and target.answer == "Rolled" then target = nil end
     if target then
       clicked[target.key] = nil
       rolls[target.key] = rolls[target.key] or {}
