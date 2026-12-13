@@ -600,7 +600,7 @@ function Q.AskGone()
 end
 
 -- The selection changed (another officer's choice, leaving the group): a question asked about the
--- old one no longer applies and closes. UI.RefreshSync calls it after every change.
+-- old one no longer applies and closes. Selection runs it after every change.
 function Q.Recheck()
   if not shown then return end
   local held, status = shown.held, ns.Selection.Status()
@@ -610,6 +610,8 @@ function Q.Recheck()
     hide()
   end
 end
+
+ns.Selection.OnChange(Q.Recheck)
 
 -- For the tests: the frame and what is on screen.
 function Q.Shown() return shown end

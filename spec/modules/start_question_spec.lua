@@ -282,6 +282,23 @@ describe("the raid question", function()
       assert.is_nil(ns.StartQuestion.Shown())
       assert.are.equal("none", ns.Selection.ActiveBy())
     end)
+
+    it("closes by itself when the selection changes under it, with no old window", function()
+      start()
+      ns.UI = nil
+      enter(MC)
+      assert.is_not_nil(view())
+      ns.Selection.Apply("S00009", NOW + 5, ZOE)
+      assert.is_nil(ns.StartQuestion.Shown())
+    end)
+
+    it("stays open when the selection is set again without changing", function()
+      start()
+      ns.UI = nil
+      enter(MC)
+      ns.Selection.Clear()
+      assert.is_not_nil(view())
+    end)
   end)
 
   describe("who is asked", function()

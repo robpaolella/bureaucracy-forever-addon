@@ -445,7 +445,7 @@ local RAID_HEADINGS = {
   name = "Raid event", when = "When", instance = "Instance", counts = "Players · reserves", awards = "Awards",
 }
 
-local plain, clock, raidName, goneName = ns.Sync.Plain, ns.Sync.Clock, ns.Sync.RaidName, ns.Sync.GoneName
+local plain, clock, raidName = ns.Sync.Plain, ns.Sync.Clock, ns.Sync.RaidName
 
 local function agree(count, one, many) return count == 1 and one or many end
 
@@ -453,8 +453,6 @@ local function agree(count, one, many) return count == 1 and one or many end
 local RADIO = { [false] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:0:16:0:16|t",
   [true] = "|TInterface\\Buttons\\UI-RadioButton:14:14:0:0:64:16:16:32:0:16|t" }
 
--- The pieces the raid question (StartQuestion.lua) draws with, filled in below.
-UI.parts = {}
 -- A note bar: a tinted strip of text, green (good), amber (warn) or red (bad).
 -- A raid picker: a button whose name is kept to one line inside its width, then the arrow.
 local function newPicker(parent, width)
@@ -1216,13 +1214,6 @@ end
 -- open the new window (Window.Toggle).
 function UI.Toggle()
   if window:IsShown() then window:Hide() else window:Show() end
-end
-
--- The pieces the raid question (StartQuestion.lua) draws with.
-for key, value in pairs({ plain = plain, raidName = raidName, goneName = goneName, whenText = ns.Sync.When,
-  reserveCounts = reserveCounts, plural = plural, newNote = newNote, setNote = setNote, RADIO = RADIO,
-  WHITE = WHITE }) do
-  UI.parts[key] = value
 end
 
 ns.On("ADDON_LOADED", function(name)
