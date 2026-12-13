@@ -423,10 +423,12 @@ end
 -- The player votes for person (nil withdraws the vote) on the game-named loot master's open council
 -- request for the copy: whispered to the loot master as a V, under the council that last added the
 -- player; on the loot master's own copy counted there and never sent. Changeable until the award.
--- Returns true (with "already" for the same vote again), or nil and why: "no loot master", "no call"
--- (no open council request), "not on the council", "doesn't want it" or Session.Send's.
+-- Returns true (with "already" for the same vote again), or nil and why: "practice mode" (which sends
+-- no loot session message), "no loot master", "no call" (no open council request), "not on the
+-- council", "doesn't want it" or Session.Send's.
 function Council.Vote(sid, copy, person)
   prune()
+  if ns.Practice() then return nil, "practice mode" end
   local master = ns.Roles.LootMaster()
   if not master then return nil, "no loot master" end
   local open = councilCall(master, sid, copy)
@@ -449,7 +451,7 @@ function Council.Vote(sid, copy, person)
     ns.Session.SetLastStamp("vote:" .. key, fields.at)
   else
     local ok, why = ns.Session.Send("V", fields, { to = master, stamps = { at = "vote:" .. key },
-      still = function() return mine[key] == entry end })
+      still = function() return mine[key] == entry and not ns.Practice() end })
     if not ok then
       mine[key] = given
       return nil, why

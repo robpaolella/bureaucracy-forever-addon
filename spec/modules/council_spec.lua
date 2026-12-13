@@ -876,6 +876,16 @@ describe("Council", function()
         assert.same({}, of("V"))
         assert.is_nil(Council.Votes("s7k2m4", 1).mine)
       end
+      -- A vote waiting through a boss fight when practice mode is turned on is dropped, and practice
+      -- mode takes none.
+      wow.bossFight(true)
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(6)
+      assert.same({}, of("V"))
+      assert.same({ nil, "practice mode" }, { Council.Vote("s7k2m4", 1, nil) })
+      wow.slash("/bf practice")
       -- Withdrawn, then the award closes the call: nothing after it.
       assert.is_true(Council.Vote("s7k2m4", 1, BO))
       assert.is_true(Council.Vote("s7k2m4", 1, nil))
