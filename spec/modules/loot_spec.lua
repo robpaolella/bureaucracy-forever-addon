@@ -510,12 +510,20 @@ describe("the loot list", function()
       assert.equal(-(loot.noSnapshot:GetHeight() + 14), loot.tabs.points[1].y)
     end)
 
-    it("for a member who isn't the loot master: Window's empty state alone", function()
+    it("for a member who isn't the loot master: the members' part, not this list", function()
       wow.state.lootMethod = { "master", nil, 2 }
       corpse({ { id = 1 } })
       local section = open()
-      assert.is_false(ns.Loot.drawn.tabs:IsShown())
-      assert.is_false(ns.Loot.drawn.noSnapshot:IsShown())
+      assert.is_false(ns.Loot.drawn.body:IsShown())
+      assert.is_true(ns.MembersLoot.drawn.body:IsShown())
+      assert.is_false(section.empty:IsShown())
+    end)
+
+    it("for the loot master in members' mode: Window's empty state under this list", function()
+      wow.state.lootMethod = { "master", 0, 0 }
+      local section = open()
+      assert.is_true(ns.Loot.drawn.body:IsShown())
+      assert.is_false(ns.MembersLoot.drawn.body:IsShown())
       assert.is_true(section.empty:IsShown())
       assert.equal(ns.Window.EMPTY.lootMember[2], section.empty.sentence:GetText())
     end)

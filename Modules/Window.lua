@@ -4,7 +4,8 @@
 -- header with the wordmark, the section links, Boss fight and Practice when on, the role pill and
 -- the close mark; no footer. Sections by role: officer mode has Loot, Group and Settings, members'
 -- mode Loot and Settings. Loot's and Group's heading names the chosen raid, its start and who chose
--- it, and the loot master. Loot's body is Loot's (#229), Settings' is Settings' (#244), a page that
+-- it, and the loot master. Loot's body is Loot's (#229), or for a member who isn't the loot master
+-- MembersLoot's (#323), Settings' is Settings' (#244), a page that
 -- scrolls with its heading; Group's is Group's (#201), likewise. /bf and the
 -- minimap button call Window.Toggle, which builds it on first use; Settings' Window size calls
 -- Window.SetWindowSize.
@@ -305,14 +306,27 @@ function Window.Refresh()
   Kit.SetText(lootEmpty.title, empty[1])
   Kit.SetText(lootEmpty.sentence, empty[2])
 
+  -- A member who isn't the loot master sees MembersLoot's part of Loot (#323), with its own Boss fight
+  -- note; Loot's own part is the officers' and the loot master's.
+  local loot = Window.sections.loot
+  local member = ns.MembersLoot.Active()
+  loot.lootBody:SetShown(not member)
+  loot.memberBody:SetShown(member)
+  loot.body = member and loot.memberBody or loot.lootBody
+  if member then loot.empty:Hide() end
+
   local heading = Window.Heading()
   for key, section in pairs(Window.sections) do
     section.frame:SetShown(key == current)
-    section.fight:SetShown(fight)
+    section.fight:SetShown(fight and not (key == "loot" and member))
     section.practice:SetShown(practice)
     lay(section, section.master and heading or {})
   end
-  ns.Loot.Refresh(Window.sections.loot)
+  if member then
+    ns.MembersLoot.Refresh(loot)
+  else
+    ns.Loot.Refresh(loot)
+  end
   ns.Group.Refresh(Window.sections.group)
   ns.Settings.Refresh(Window.sections.settings)
   syncEsc()
@@ -369,7 +383,11 @@ local function newSection(key, withRun)
   local empty = Window.EMPTY[key]
   if empty then section.empty = Kit.EmptyState(frame, CONTENT, EMPTY_HEIGHT, empty[1], empty[2]) end
   Window.sections[key] = section
-  if key == "loot" then ns.Loot.Build(section) end
+  if key == "loot" then
+    ns.Loot.Build(section)
+    section.lootBody = section.body
+    ns.MembersLoot.Build(section)
+  end
   if key == "settings" then ns.Settings.Build(section) end
   if key == "group" then ns.Group.Build(section) end
 end
