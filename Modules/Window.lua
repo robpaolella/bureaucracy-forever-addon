@@ -254,15 +254,17 @@ local function lay(section, heading)
   end
 end
 
--- The header's right side, right to left: the close mark, the role pill, Practice, Boss fight.
+-- The header's right side, right to left: the close mark, the role pill, Practice, Boss fight. A
+-- member on the loot master's council is Council (design C, #326).
 local function layPills(officer, fight, practice)
   local pills = Window.pills
-  pills.officer:SetShown(officer)
-  pills.member:SetShown(not officer)
+  local council = not officer and ns.Requests.OnCouncil()
+  local role = officer and pills.officer or council and pills.council or pills.member
+  for _, pill in ipairs({ pills.officer, pills.council, pills.member }) do pill:SetShown(pill == role) end
   pills.practice:SetShown(practice)
   pills.fight:SetShown(fight)
   local previous = Window.close
-  for _, pill in ipairs({ officer and pills.officer or pills.member, pills.practice, pills.fight }) do
+  for _, pill in ipairs({ role, pills.practice, pills.fight }) do
     if pill:IsShown() then
       pill:ClearAllPoints()
       pill:SetPoint("RIGHT", previous, "LEFT", -PILL_GAP, 0)
@@ -432,6 +434,7 @@ local function build()
   Window.close:SetPoint("RIGHT", header, "RIGHT", -RIGHT_PAD, 0)
   Window.pills.officer = Kit.RolePill(header, "Officer")
   Window.pills.member = Kit.RolePill(header, "Member")
+  Window.pills.council = Kit.RolePill(header, "Council")
   Window.pills.practice = Kit.StatusPill(header, "warn", "Practice")
   Window.pills.fight = Kit.StatusPill(header, "warn", "Boss fight")
 

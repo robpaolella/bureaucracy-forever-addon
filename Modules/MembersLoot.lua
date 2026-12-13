@@ -12,7 +12,14 @@
 -- once each, on the row and on the card), or a loot council's Want it / Pass, with Pass instead once
 -- wanted, and for a council item the player's class can't use (CanUse) no buttons and why: "The loot
 -- council is deciding. Not for shamans (plate)." (#325). Nothing is sent from here but through those
--- buttons.
+-- buttons and the council table's Vote.
+-- A council member (#326; design C's council-vote, council-voted, council-awarded and council-removed)
+-- sees each open council request's row with the counts and the council table under it, without the
+-- loot master's actions (CouncilTable), and "You're on tonight's loot council." at the top. What this
+-- copy remembers for the session only, nothing saved: each request's last table, drawn greyed with
+-- Close once the loot master awards it (after a /reload or a late join past the award, only the
+-- result shows), and the council as last held, so a newer U that leaves the player out while a
+-- request is open says they were taken off until it closes or they are put back.
 -- What a member's copy can't know, and the section says less for: a disenchant/bank result names no
 -- one (ADDON-SPEC 10.8's R has no winner for it), and the raid's reserves aren't held, so the card's
 -- reserves line lists only the drops seen so far. The loot master has no add-on, or the add-on has no
@@ -31,6 +38,7 @@ local ROW, FY, SIDES, ICON, GAP, PILL_GAP, TIME = 54, 50, 10, 18, 6, 8, 96
 local TOP = 7
 local NOTE_SIDES, NOTE_TOP, NOTE_GAP = 12, 8, 14
 local CARD_SIDES, CARD_TOP, CARD_HEAD, LIST_PAD = 12, 10, 24, 8
+local INSET_LEFT, INSET_SIDES = 40, 12 -- the council table's inset under its row, as Loot's
 local EMPTY_HEIGHT = 184
 local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -60,7 +68,12 @@ MembersLoot.METHODS = { HR = "hard reserve", SR = "soft reserve", MAIN_SPEC = "m
   OFF_SPEC = "off spec", OPEN_ROLL = "open roll", LOOT_COUNCIL = "loot council" }
 MembersLoot.HEADINGS = { HR = "Hard reserve roll-off", SR = "Soft reserve roll-off", OPEN = "Open roll" }
 MembersLoot.COUNCIL = { deciding = "The loot council is deciding.",
-  passed = "You passed. The loot council is deciding." }
+  passed = "You passed. The loot council is deciding.",
+  -- A council member's (#326).
+  voting = "The loot council is deciding: %d would like it, %d of %d votes in.",
+  youPassed = " You passed on it.",
+  on = "You're on tonight's loot council.", off = "You're no longer on tonight's loot council.",
+  offAt = "%s took you off at %s.", offVote = "%s took you off at %s, so your vote on %s was removed." }
 
 local plain = ns.Sync.Plain
 
@@ -147,6 +160,63 @@ local function heard()
   end
 end
 
+-- The council, as this copy has seen it this session (#326) ----------------------------------------
+
+-- snapshots: by owner;sid;copy, the last council table of an open council request the player could
+-- vote on ({ call, view }), drawn greyed once it is awarded; closed: by the same key, the call whose
+-- awarded table Close put away; onCouncil: by owner, whether the player was on their council at the
+-- last look; removed: the note of a player taken off mid-vote ({ owner, at, item, voted, calls (the
+-- requests open then, key -> call) }), until those close or they are put back.
+local snapshots, closed, onCouncil, removed = {}, {}, {}, nil
+
+local function firstOf(name) return name:match("^(%S+)") or name end
+
+-- Looks at the game-named loot master's council and open council requests: after every change the
+-- loot session hears, and before each view.
+local function capture()
+  local owner = master()
+  if not owner then return end
+  local member = ns.Requests.OnCouncil()
+  local opens = {}
+  for _, session in ipairs(sessionsOf(owner)) do
+    for _, held in ipairs(session.copies) do
+      local key = table.concat({ owner, session.sid, held.copy }, ";")
+      local call, stage = held.call, held.stage
+      if call and call.mode == "LC" then
+        opens[#opens + 1] = { key = key, sid = session.sid, copy = held.copy, call = call.rev,
+          item = held.listing.item }
+      elseif call or (stage and stage.kind == "R" and stage.outcome ~= "A") then
+        -- Called again as a roll-off, taken back or undone: the council's table is over, unawarded.
+        snapshots[key] = nil
+      end
+    end
+  end
+  -- Taken off: on the council at the last look, not now, with a request open. Their vote is the one
+  -- the last table showed (Council.Votes no longer counts it).
+  if onCouncil[owner] and not member and #opens > 0 then
+    local calls, voted = {}, nil
+    for _, open in ipairs(opens) do
+      calls[open.key] = open.call
+      local snap = snapshots[open.key]
+      for _, person in ipairs(snap and snap.call == open.call and snap.view.people or {}) do
+        if person.mine and not voted then voted = open end
+      end
+    end
+    removed = { owner = owner, at = date("%H:%M", time()), item = (voted or opens[1]).item,
+      voted = voted ~= nil, calls = calls }
+  end
+  onCouncil[owner] = member
+  if removed then
+    local open = false
+    for _, each in ipairs(opens) do open = open or removed.calls[each.key] == each.call end
+    if member or removed.owner ~= owner or not open then removed = nil end
+  end
+  for _, open in ipairs(opens) do
+    local view = member and ns.CouncilTable.View(open.sid, open.copy) or nil
+    snapshots[open.key] = view and { call = open.call, view = view } or nil
+  end
+end
+
 -- The rows -----------------------------------------------------------------------------------------
 
 local function timeLeft(session)
@@ -203,8 +273,8 @@ end
 
 -- One copy as a row: { key, item, text, pills = { { tone, word, dot } or { tag } }, tag, done, won, request,
 -- buttons (the request's, none in a boss fight), time = { value, tone }, mine (the reserve it holds
--- for the player: "HR" or "SR") }.
-local function rowOf(session, held, requests, fight)
+-- for the player: "HR" or "SR"), council (the council table's view, for a council member) }.
+local function rowOf(session, held, requests, fight, member)
   local listing, stage = held.listing, held.stage
   local row = { key = table.concat({ session.owner, session.sid, held.copy }, ";"), item = listing.item,
     pills = {}, buttons = {}, copy = held.copy }
@@ -230,10 +300,28 @@ local function rowOf(session, held, requests, fight)
       row.pills[#row.pills + 1] = { tone = "ok", word = "Won", dot = true }
       row.time = timeLeft(session)
     end
+    -- The council member's last table of it, greyed, until Close (#326).
+    local snap, key = snapshots[row.key], row.key
+    if snap and stage.method == "LOOT_COUNCIL" and stage.rev > snap.call and closed[key] ~= snap.call then
+      row.council = ns.CouncilTable.Over(snap.view, stage, session.owner)
+      row.council.onClose = function()
+        closed[key] = snap.call
+        ns.Window.Refresh()
+      end
+    end
   elseif held.call and held.call.mode == "LC" then
-    -- The loot council's (#325): Want it and Pass, unless the player's class can't use it.
+    -- The loot council's (#325): Want it and Pass, unless the player's class can't use it; for a
+    -- council member the counts and the council table (#326).
     row.pills[#row.pills + 1] = { tone = "council", word = "Loot council" }
-    if request and request.answer == "Sent" then
+    local council = member and ns.CouncilTable.View(session.sid, held.copy) or nil
+    if council then
+      -- No buttons in a boss fight: Vote waits for its end too.
+      council.held = fight
+      row.council = council
+      local passed = held.passed or (request and request.answer == "Passed")
+      row.text = MembersLoot.COUNCIL.voting:format(#council.people, council.cast, council.size)
+        .. (passed and MembersLoot.COUNCIL.youPassed or "")
+    elseif request and request.answer == "Sent" then
       row.text = ns.Requests.COUNCIL.wanted
     elseif request and request.answer == "Passed" then
       row.text = MembersLoot.COUNCIL.passed
@@ -299,11 +387,20 @@ function MembersLoot.View()
     view.state = "no-lm"
     return view
   end
+  capture()
+  local member = ns.Requests.OnCouncil()
+  view.onCouncil = member
+  if removed then
+    local by, words = firstOf(owner), MembersLoot.COUNCIL
+    view.removed = { lead = words.off, text = removed.voted
+      and words.offVote:format(by, removed.at, (describe(removed.item)))
+      or words.offAt:format(by, removed.at) }
+  end
   local requests = requestsByCopy()
   local sessions = sessionsOf(owner)
   for _, session in ipairs(sessions) do
     for _, held in ipairs(session.copies) do
-      view.rows[#view.rows + 1] = rowOf(session, held, requests, fight)
+      view.rows[#view.rows + 1] = rowOf(session, held, requests, fight, member)
     end
   end
   if #view.rows > 0 then
@@ -398,8 +495,9 @@ local function buttonOf(p, spec)
   return p.buttons[id]
 end
 
--- A row or card entry, made once and reused: width wide, on the ground colour behind it.
-local function newPiece(parent, width, ground, lineColour)
+-- A row or card entry, made once and reused: width wide, on the ground colour behind it. A row has an
+-- inset under it for the council table (withInset).
+local function newPiece(parent, width, ground, lineColour, withInset)
   local p = { pills = {}, tags = {}, buttons = {}, width = width, ground = ground }
   p.frame = CreateFrame("Frame", nil, parent)
   p.frame:SetWidth(width)
@@ -414,6 +512,12 @@ local function newPiece(parent, width, ground, lineColour)
   p.time = Kit.Text(p.frame, "strong")
   p.toTrade = Kit.Text(p.frame, "help")
   Kit.SetText(p.toTrade, "to trade")
+  if withInset then
+    p.inset = CreateFrame("Frame", nil, p.frame)
+    p.inset:SetWidth(width - INSET_LEFT - SIDES)
+    p.inset.box = Kit.BorderedBox(p.inset, Kit.radius.control, "line", "ink-850")
+    p.inset:Hide()
+  end
   return p
 end
 
@@ -453,6 +557,15 @@ local function fillPiece(p, model, first)
     b.requestKey, b.buttonId = model.request and model.request.key, spec.id
     b:Show()
     p.live[#p.live + 1] = b
+  end
+  if p.inset then
+    if model.council then
+      p.table = p.table or ns.CouncilTable.New(p.inset)
+      ns.CouncilTable.Fill(p.table, model.council)
+    elseif p.table then
+      ns.CouncilTable.Hide(p.table)
+    end
+    p.inset:SetShown(model.council ~= nil)
   end
   p.frame:Show()
 end
@@ -506,6 +619,16 @@ local function layPiece(p, x, y, height)
   p.text:SetWidth(math.max(room, 1))
   p.text:ClearAllPoints()
   p.text:SetPoint("TOPLEFT", f, "TOPLEFT", SIDES, -(TOP + 20 + 3))
+  -- The council table under the row, in its inset.
+  if p.inset and p.inset:IsShown() then
+    local h = ns.CouncilTable.Lay(p.table, p.inset:GetWidth(), INSET_SIDES)
+    if not h then return false end
+    p.inset:SetHeight(h)
+    p.inset:ClearAllPoints()
+    p.inset:SetPoint("TOPLEFT", f, "TOPLEFT", INSET_LEFT, -(height - 1))
+    height = height - 1 + h + SIDES
+    f:SetHeight(height)
+  end
   return height
 end
 
@@ -519,10 +642,12 @@ function MembersLoot.Build(section)
   drawn = d
   MembersLoot.drawn = d
   d.fight = Kit.NoteBar(body, "warn", CONTENT, MembersLoot.FIGHT[2], MembersLoot.FIGHT[1])
+  d.removed = Kit.NoteBar(body, "warn", CONTENT, "", "")
+  d.council = Kit.NoteBar(body, "info", CONTENT, MembersLoot.COUNCIL.on)
   d.master = Kit.NoteBar(body, "warn", CONTENT, "", "")
   d.welcome = Kit.NoteBar(body, "info", CONTENT, "", nil,
     { MembersLoot.OK, function() MembersLoot.Dismiss() end })
-  d.notes = { d.fight, d.master, d.welcome }
+  d.notes = { d.fight, d.removed, d.council, d.master, d.welcome }
   -- The For you card and the rows scroll together in one list (design C's content scrolls whole).
   d.list = Kit.ScrollList(body, CONTENT, 100)
   d.width = d.list.content:GetWidth()
@@ -546,6 +671,9 @@ function MembersLoot.Refresh(section)
   d.view = view
   local owner = view.master
   d.fight:SetShown(view.fight)
+  d.removed:SetShown(view.removed ~= nil)
+  if view.removed then noteWords(d.removed, view.removed.text, view.removed.lead) end
+  d.council:SetShown(view.onCouncil == true)
   local note = view.state == "no-addon" and MembersLoot.NO_ADDON or view.state == "not-officer"
     and MembersLoot.NOT_OFFICER or nil
   d.master:SetShown(note ~= nil)
@@ -574,7 +702,7 @@ function MembersLoot.Refresh(section)
     if card.reserves then Kit.SetText(d.card.reserves, card.reserves) end
     for i, model in ipairs(view.rows) do
       d.pieces[i] = d.pieces[i]
-        or newPiece(d.list.content, d.width, "ink-900", "line-faint")
+        or newPiece(d.list.content, d.width, "ink-900", "line-faint", true)
       fillPiece(d.pieces[i], model, i == 1)
     end
   else
@@ -687,3 +815,6 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PARTY_
   ns.On(event, function() follow() end)
 end
 ns.On("GET_ITEM_INFO_RECEIVED", function() ns.Window.Refresh() end)
+-- Every change the loot session hears: the council's tables are kept as they stand, before an award
+-- drops their votes, and a newer council is compared with the last (#326).
+ns.Session.OnChange(function() capture() end)

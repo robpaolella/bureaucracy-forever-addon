@@ -620,4 +620,368 @@ describe("MembersLoot", function()
       assert.equal("Your reserves tonight: Item 16800 (SR).", view().card.reserves)
     end)
   end)
+
+  -- The council member's view (#326): design C's council-vote, council-voted, council-awarded and
+  -- council-removed. The council is Rae (the loot master), Zoé (the player), Ana and Cy; Bo, Ana and
+  -- Cy want the cloak, and Rae and Ana have voted for Bo.
+  describe("a council member's view", function()
+    local SID, CALL, U1 = "s1aaaa", AT + 30, 1792001000
+    local CLOAK = 16800
+
+    local function U(rev, names)
+      local pairs_ = {}
+      for i, name in ipairs(names) do pairs_[i] = name .. "=" .. (name == ZOE and rev or U1) end
+      return ("U;%d;%s"):format(rev, table.concat(pairs_, ","))
+    end
+    local function A(name, rev, class, reserve)
+      return ("A;%s;1;%d;%d;%s;W;%s;%s;;"):format(SID, CALL, rev, name, class or "", reserve or "")
+    end
+    local function T(rev, votes)
+      return ("T;%s;1;%d;%d;%d;9;8;3;%s"):format(SID, CALL, rev, U1, votes or "")
+    end
+    local FIRST = ("U;%d;Rae Quill=%d,Zoé Brûlé=%d,Ana Vale=%d,Cy Orchard=%d"):format(U1, U1, U1, U1, U1)
+
+    local function request()
+      wow.state.items[CLOAK] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      receive(B(SID, 1, 1, CLOAK, "HR", "Bo Marsh,Ana Vale"))
+      receive(FIRST)
+      receive(L(SID, 1, CALL, "LC"))
+      receive(A(BO, CALL + 1, "warlock", "HR"))
+      receive(A(ANA, CALL + 2, "rogue", "HR"))
+      receive(A(CY, CALL + 3, "mage"))
+      receive(T(CALL + 4, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh"))
+      wow.state.time = AT + 100
+    end
+
+    local function piece() return ns.MembersLoot.drawn.pieces[1] end
+    local function lines()
+      local list = {}
+      for _, line in ipairs(piece().table.lines) do
+        if line:IsShown() then list[#list + 1] = line end
+      end
+      return list
+    end
+    local function line(name)
+      for _, each in ipairs(lines()) do
+        if each.person.name == name then return each end
+      end
+    end
+    local function voteFor(name)
+      local button = line(name).vote
+      assert.is_true(button:IsShown())
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+    local function sent(kind)
+      local list = {}
+      for _, m in ipairs(wow.addonMessages) do
+        if m.prefix == "BFSESS1" and m.text:sub(1, 2) == kind .. ";" then list[#list + 1] = m end
+      end
+      return list
+    end
+    local function people(council)
+      local list = {}
+      for i, person in ipairs(council.people) do
+        local voters = {}
+        for j, voter in ipairs(person.voters) do voters[j] = voter.words end
+        list[i] = { person.name, person.worn, person.won, person.reserve or false, person.votes, voters,
+          person.mine or false }
+      end
+      return list
+    end
+    local function reload()
+      local saved, state = BureaucracyForeverDB, wow.state
+      ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
+      for _, field in ipairs({ "player", "group", "groupIsRaid", "lootMethod", "time", "items" }) do
+        wow.state[field] = state[field]
+      end
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      tick(1)
+    end
+
+    before_each(request)
+
+    it("shows the voting table under the row, without the loot master's actions", function()
+      local v = view()
+      local row = v.rows[1]
+      assert.same({ "Loot council" }, pillWords(row))
+      assert.equal("The loot council is deciding: 3 would like it, 2 of 4 votes in.", row.text)
+      local d = ns.MembersLoot.drawn
+      assert.is_true(d.council:IsShown())
+      assert.equal("You're on tonight's loot council.", d.council.text:GetText())
+      assert.is_false(d.removed:IsShown())
+      assert.is_true(ns.Window.pills.council:IsShown())
+      assert.is_false(ns.Window.pills.member:IsShown())
+      -- The row still answers Want it or Pass; Vote is the table's.
+      assert.same({ "Pass", "Want it" }, buttons(piece()))
+      local part = piece().table
+      assert.is_true(piece().inset:IsShown())
+      assert.is_false(part.add:IsShown())
+      assert.is_false(part.back:IsShown())
+      assert.is_false(part.close:IsShown())
+      assert.equal("Loot council  sent at " .. date("%H:%M", CALL)
+        .. " · 3 want it, 9 passed, 8 haven't answered (3 without the add-on) · votes: 2 of 4",
+        strip(part.title:GetText()))
+      assert.equal("WANTS IT", part.cols[1]:GetText():upper())
+      assert.equal("Waiting on votes from Cy and you. Votes are open to the council."
+        .. " Rae makes the final call.",
+        part.hint:GetText())
+      assert.equal(3, #lines())
+      for _, each in ipairs(lines()) do
+        assert.is_true(each.vote:IsShown())
+        assert.is_false(each.yours:IsShown())
+        assert.is_false(each.fill:IsShown())
+      end
+      assert.equal("2", line(BO).count:GetText())
+      -- The row grows to hold the inset under it.
+      assert.equal(ns.MembersLoot.drawn.pieces[1].frame:GetHeight(), 54 - 1 + piece().inset:GetHeight() + 10)
+      assert.same({ piece().frame, 40, -53 },
+        { piece().inset.points[1].relativeTo, piece().inset.points[1].x, piece().inset.points[1].y })
+    end)
+
+    it("votes once, marks it and lets it change until the award, also for one who wants it", function()
+      view()
+      click(piece(), "Want it")
+      voteFor(ANA)
+      local v = view()
+      assert.equal("The loot council is deciding: 3 would like it, 3 of 4 votes in.", v.rows[1].text)
+      assert.same({ "Pass instead" }, buttons(piece()))
+      assert.is_true(line(ANA).yours:IsShown())
+      assert.is_false(line(ANA).vote:IsShown())
+      assert.is_true(line(ANA).fill:IsShown())
+      assert.equal("Zoé (you)", line(ANA).chips[1].text:GetText())
+      assert.equal("Waiting on Cy's vote. Votes are open to the council."
+        .. " You can change yours until Rae decides.",
+        piece().table.hint:GetText())
+      tick(6)
+      local votes = sent("V")
+      assert.equal(1, #votes)
+      assert.equal(RAE, votes[1].target)
+      assert.truthy(votes[1].text:find(";Ana Vale$"))
+      -- Changed: one vote, now for Bo.
+      voteFor(BO)
+      view()
+      assert.is_false(line(ANA).yours:IsShown())
+      assert.is_true(line(BO).yours:IsShown())
+      assert.equal("3", line(BO).count:GetText())
+      tick(6)
+      votes = sent("V")
+      assert.equal(2, #votes)
+      assert.truthy(votes[2].text:find(";Bo Marsh$"))
+    end)
+
+    it("names who the council still waits on", function()
+      receive(T(CALL + 10, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh,Cy Orchard=Ana Vale"))
+      view()
+      assert.equal("Waiting on your vote. Votes are open to the council. Rae makes the final call.",
+        piece().table.hint:GetText())
+      voteFor(CY)
+      view()
+      assert.equal("Everyone on the council has voted. Votes are open to the council."
+        .. " You can change yours until Rae decides.", piece().table.hint:GetText())
+    end)
+
+    it("hides Vote in a boss fight and shows it again after", function()
+      wow.bossFight(true)
+      view()
+      assert.is_true(piece().inset:IsShown())
+      for _, each in ipairs(lines()) do assert.is_false(each.vote:IsShown()) end
+      assert.same({}, buttons(piece()))
+      wow.bossFight(false)
+      view()
+      for _, each in ipairs(lines()) do assert.is_true(each.vote:IsShown()) end
+    end)
+
+    it("a vote withdrawn here isn't shown again from an older tally", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      receive(T(CALL + 10, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh,Zoé Brûlé=Ana Vale"))
+      assert.is_true(ns.Council.Vote(SID, 1, nil))
+      local v = view()
+      assert.equal("The loot council is deciding: 3 would like it, 2 of 4 votes in.", v.rows[1].text)
+      assert.is_false(line(ANA).person.mine)
+      assert.is_true(line(ANA).vote:IsShown())
+    end)
+
+    it("a vote dropped when its person stopped wanting it isn't shown again from an older tally", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      receive(T(CALL + 10, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh,Zoé Brûlé=Ana Vale"))
+      receive(("A;%s;1;%d;%d;%s;-;;;;"):format(SID, CALL, CALL + 11, ANA))
+      receive(A(ANA, CALL + 12, "rogue", "HR"))
+      local v = view()
+      assert.equal("The loot council is deciding: 3 would like it, 2 of 4 votes in.", v.rows[1].text)
+      assert.is_false(line(ANA).person.mine)
+      assert.is_true(line(ANA).vote:IsShown())
+      -- Voting for her again is a new vote.
+      wow.addonMessages = {}
+      voteFor(ANA)
+      tick(6)
+      assert.equal(1, #sent("V"))
+      assert.is_true(line(ANA).yours:IsShown())
+    end)
+
+    it("says when the player passed on it", function()
+      view()
+      click(piece(), "Pass")
+      assert.equal("The loot council is deciding: 3 would like it, 2 of 4 votes in. You passed on it.",
+        view().rows[1].text)
+    end)
+
+    it("greys the table once awarded, with the vote given, until Close", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      receive(R(SID, 1, CALL + 60, "LOOT_COUNCIL", nil, BO))
+      local v = view()
+      local row = v.rows[1]
+      assert.equal("Awarded to " .. BO .. " (loot council).", strip(row.text))
+      assert.is_true(row.council.over)
+      local part = piece().table
+      assert.is_true(piece().inset:IsShown())
+      assert.equal("Loot council  Rae awarded it to Bo Marsh at " .. date("%H:%M", CALL + 60)
+        .. " · votes: 3 of 4",
+        strip(part.title:GetText()))
+      assert.equal("WANTED IT", part.cols[1]:GetText():upper())
+      assert.equal("Voting is over. You voted for Ana Vale.", part.hint:GetText())
+      assert.is_true(part.close:IsShown())
+      assert.is_false(part.add:IsShown())
+      for _, each in ipairs(lines()) do
+        assert.is_false(each.vote:IsShown())
+        assert.is_false(each.yours:IsShown())
+        assert.equal(each.person.name == BO, each.fill:IsShown())
+      end
+      assert.same({ ns.Kit.Color("fg-3") }, line(ANA).won.textColor)
+      assert.same({ ns.Kit.Color("fg-2") }, line(BO).won.textColor)
+      -- No more voting, nothing more to answer, and the council note goes with no request open.
+      assert.same({ nil, "no call" }, { ns.Council.Vote(SID, 1, BO) })
+      assert.same({}, buttons(piece()))
+      -- Close puts it away for the session.
+      wow.click(function() part.close.scripts.OnClick(part.close) end)
+      wow.advance(1)
+      v = view()
+      assert.is_nil(v.rows[1].council)
+      assert.is_false(piece().inset:IsShown())
+      assert.equal("Awarded to " .. BO .. " (loot council).", strip(v.rows[1].text))
+    end)
+
+    it("says only that voting is over for a member who hadn't voted", function()
+      view()
+      receive(R(SID, 1, CALL + 60, "LOOT_COUNCIL", nil, BO))
+      view()
+      assert.equal("Voting is over.", piece().table.hint:GetText())
+    end)
+
+    it("an award while voting ends it; another way of handing it out leaves no table", function()
+      view()
+      receive(R(SID, 1, CALL + 60, "SR", 55, ANA))
+      assert.is_nil(view().rows[1].council)
+    end)
+
+    it("shows only the result after a /reload past the award", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      receive(R(SID, 1, CALL + 60, "LOOT_COUNCIL", nil, BO))
+      reload()
+      local v = view()
+      assert.is_nil(v.rows[1].council)
+      assert.equal("Awarded to " .. BO .. " (loot council).", strip(v.rows[1].text))
+    end)
+
+    it("shows the same votes after a /reload and to a late joiner", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      -- Rae's next tally carries the vote.
+      receive(T(CALL + 10, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh,Zoé Brûlé=Ana Vale"))
+      local before = people(view().rows[1].council)
+      reload()
+      local v = view()
+      assert.same(before, people(v.rows[1].council))
+      assert.equal("The loot council is deciding: 3 would like it, 3 of 4 votes in.", v.rows[1].text)
+      -- A copy that joins late hears the same through the catch-up.
+      ns = wow.start()
+      wow.state.player = ZOE
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.state.lootMethod = { "master", 1, 1 }
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(1)
+      request()
+      receive(T(CALL + 10, "Rae Quill=Bo Marsh,Ana Vale=Bo Marsh,Zoé Brûlé=Ana Vale"))
+      v = view()
+      assert.same(before, people(v.rows[1].council))
+      assert.is_nil(v.removed)
+    end)
+
+    it("a member taken off mid-vote loses the vote and sees a raider's view, until put back", function()
+      view()
+      voteFor(ANA)
+      tick(6)
+      wow.state.time = AT + 200
+      receive(U(U1 + 300, { RAE, ANA, CY }))
+      local v = view()
+      local d = ns.MembersLoot.drawn
+      assert.is_true(d.removed:IsShown())
+      assert.equal("You're no longer on tonight's loot council. Rae took you off at "
+        .. date("%H:%M", AT + 200)
+        .. ", so your vote on Nightmare Cloak was removed.", strip(d.removed.text:GetText()))
+      assert.is_false(d.council:IsShown())
+      assert.is_true(ns.Window.pills.member:IsShown())
+      assert.is_false(ns.Window.pills.council:IsShown())
+      -- A raider's row: Want it or Pass, no table, and the vote no longer counts.
+      assert.is_nil(v.rows[1].council)
+      assert.equal("The loot council is deciding on this item. Would you like it?", v.rows[1].text)
+      assert.same({ "Pass", "Want it" }, buttons(piece()))
+      assert.is_false(piece().inset:IsShown())
+      assert.is_nil(ns.Council.Votes(SID, 1).mine)
+      assert.same({ nil, "not on the council" }, { ns.Council.Vote(SID, 1, BO) })
+      -- The note's top is in view: first of the notes.
+      assert.equal(0, d.removed.points[1].y)
+      -- Put back: the note goes, and the table comes back with no vote of theirs.
+      receive(U(U1 + 400, { RAE, ZOE, ANA, CY }))
+      v = view()
+      assert.is_nil(v.removed)
+      assert.is_false(d.removed:IsShown())
+      assert.is_not_nil(v.rows[1].council)
+      assert.is_false(line(ANA).person.mine)
+      -- Taken off again without a vote: the shorter words; the note goes when the request closes.
+      wow.state.time = AT + 300
+      receive(U(U1 + 500, { RAE, ANA }))
+      view()
+      assert.equal("You're no longer on tonight's loot council. Rae took you off at "
+        .. date("%H:%M", AT + 300)
+        .. ".", strip(d.removed.text:GetText()))
+      receive(R(SID, 1, CALL + 600, "LOOT_COUNCIL", nil, BO))
+      v = view()
+      assert.is_nil(v.removed)
+      assert.is_false(d.removed:IsShown())
+      -- No greyed table for one taken off before the award.
+      assert.is_nil(v.rows[1].council)
+    end)
+
+    it("forgets the note at a /reload, and a late joiner left off sees none", function()
+      view()
+      receive(U(U1 + 300, { RAE, ANA, CY }))
+      assert.is_not_nil(view().removed)
+      reload()
+      assert.is_nil(view().removed)
+      ns = wow.start()
+      wow.state.player = ZOE
+      wow.state.group, wow.state.groupIsRaid = GROUP, true
+      wow.state.lootMethod = { "master", 1, 1 }
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      tick(1)
+      wow.state.items[CLOAK] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      receive(B(SID, 1, 1, CLOAK, "HR", "Bo Marsh,Ana Vale"))
+      receive(U(U1 + 300, { RAE, ANA, CY }))
+      receive(L(SID, 1, CALL, "LC"))
+      local v = view()
+      assert.is_nil(v.removed)
+      assert.is_false(ns.MembersLoot.drawn.removed:IsShown())
+      assert.is_nil(v.rows[1].council)
+    end)
+  end)
 end)
