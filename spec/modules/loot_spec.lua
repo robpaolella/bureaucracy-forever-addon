@@ -2008,7 +2008,22 @@ describe("the loot list", function()
           .. " helper, to the site.", hint:GetText())
       end)
 
-      it("groups by boss in the order of the kills, each with its name and count, time order inside",
+      it("groups by boss in the order of the kills, whatever order the awards were made in", function()
+        local late = give({ boss = "b_kazrogal", item = 8, char = BRANNOC })
+        local early = give({ boss = "b_anetheron", item = 1, char = CORWIN })
+        local now = time()
+        ns.db.drops = ns.db.drops or { next = 1, items = {} }
+        ns.db.drops.kills = { raid00001 = { b_anetheron = { at = now - 3600, names = {}, complete = true,
+          size = 9 }, b_kazrogal = { at = now - 1800, names = {}, complete = true, size = 9 } } }
+        awardsTab()
+        local view = ns.Loot.AwardsView()
+        assert.same({ "Anetheron", "Kaz'rogal" }, { view.groups[1].heading, view.groups[2].heading })
+        assert.same({ early, late }, { view.groups[1].rows[1].key, view.groups[2].rows[1].key })
+        assert.same({ "Anetheron", "Kaz'rogal" }, { drawnPieces("head")[1].name:GetText(),
+          drawnPieces("head")[2].name:GetText() })
+      end)
+
+      it("groups a boss with no kill noted by its first award, each with its name and count",
         function()
           local a = give({ boss = "b_kazrogal", item = 8, char = BRANNOC })
           local b = give({ boss = "b_anetheron", item = 1, char = CORWIN })

@@ -1540,7 +1540,8 @@ local function onlyMaster(allowed) return not allowed and Loot.ONLY_CHANGE or ni
 -- refusal }, winnerNote (instead of a winner) }; an action is { reason } (nil when enabled), choices
 -- is { { action, words, reason } }.
 local function awardRow(snapshot, award, practice, owed, me)
-  local row = { key = award.key, at = award.at, boss = awardBoss(snapshot, award.boss), item = award.item,
+  local row = { key = award.key, at = award.at, boss = awardBoss(snapshot, award.boss), bossId = award.boss,
+    item = award.item,
     practice = practice, voided = award.voided and true or false, char = award.char,
     winner = award.char and plain(award.char) or nil, roll = award.roll,
     time = date(practice and "%a %H:%M" or "%H:%M", award.at) }
@@ -1619,7 +1620,8 @@ function Loot.AwardsView()
   for i, h in ipairs(ns.OutsideHandout.Unanswered()) do
     if h.practice or (raidId and h.raid == raidId) then
       local row = { key = "handout:" .. i, at = h.at, boss = awardBoss(snapshot, h.boss or h.picked),
-        item = h.item, winner = plain(h.winner), char = h.winner, winnerNote = Loot.LOOT_MENU, handout = h,
+        bossId = h.boss or h.picked, item = h.item, winner = plain(h.winner), char = h.winner,
+        winnerNote = Loot.LOOT_MENU, handout = h,
         status = "answer", practice = h.practice and true or nil,
         time = date(h.practice and "%a %H:%M" or "%H:%M", h.at) }
       describe(row)
@@ -1634,16 +1636,21 @@ function Loot.AwardsView()
   end
   local view = { groups = {}, lootMaster = me }
   table.sort(real, byAt)
-  local byBoss = {}
+  local byBoss, kills = {}, ((ns.db.drops or {}).kills or {})[raidId] or {}
   for _, row in ipairs(real) do
     local group = byBoss[row.boss]
     if not group then
-      group = { heading = row.boss, rows = {} }
+      -- In the order of the kills: when the boss was killed, else when its first award was made.
+      group = { heading = row.boss, rows = {}, at = (kills[row.bossId] or {}).at or row.at, n = #view.groups }
       byBoss[row.boss] = group
       view.groups[#view.groups + 1] = group
     end
     group.rows[#group.rows + 1] = row
   end
+  table.sort(view.groups, function(a, b)
+    if a.at ~= b.at then return a.at < b.at end
+    return a.n < b.n
+  end)
   if #practice > 0 then
     table.sort(practice, byAt)
     view.groups[#view.groups + 1] = { heading = Loot.PRACTICE_GROUP, practice = true, rows = practice }
