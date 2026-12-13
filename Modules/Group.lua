@@ -496,9 +496,10 @@ function Group.Refresh(section)
   Kit.SetCutText(page.picker.text, Group.PickerWords(state), PICKER - 2 * Kit.size.field.sides - 8 - 6)
   page.asOf:SetShown(state.asOf ~= nil)
   Kit.SetText(page.asOf, state.asOf or "")
-  local counted = state.roster ~= nil
+  -- The group's size shows with any raid, the add-on count only over lists.
+  local counted = state.raid ~= nil
   page.group:SetShown(counted)
-  page.addons:SetShown(counted)
+  page.addons:SetShown(state.roster ~= nil)
   if counted then
     local group, have, old = Group.Counts(state)
     Kit.SetText(page.group, group)
@@ -523,7 +524,7 @@ end
 -- Sizes the page: its padding, the heading and notes as Window lays them, the body (the toolbar and
 -- the lists) and 24 under it.
 function Group.Lay(section)
-  local counted = page.state and page.state.roster ~= nil
+  local counted = page.state and page.state.raid ~= nil
   local top = (counted and ROW_HEIGHT + ROW_GAP + ROW_HEIGHT or ROW_HEIGHT) + LIST_GAP
   local tall = dynHeight(page.dyn)
   page.body:SetHeight(top + tall)

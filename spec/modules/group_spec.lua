@@ -425,7 +425,9 @@ describe("the Group section", function()
       wow.click(function() empty.go.scripts.OnClick(empty.go) end)
       assert.are.equal("settings", ns.Window.Section())
       assert.is_false(G.Drawn().asOf:IsShown())
-      assert.is_false(G.Drawn().group:IsShown())
+      assert.is_true(G.Drawn().group:IsShown())
+      assert.are.equal("You're not in a group", G.Drawn().group:GetText())
+      assert.is_false(G.Drawn().addons:IsShown())
     end)
 
     it("tells a helper copy to reload, then update the helper, with no button", function()
@@ -436,6 +438,7 @@ describe("the Group section", function()
       assert.are.equal("Type /reload to load it again. If it still has none, update the desktop helper.",
         empty.sentence:GetText())
       assert.is_nil(empty.go)
+      assert.are.equal("You're not in a group", G.Drawn().group:GetText())
     end)
   end)
 
