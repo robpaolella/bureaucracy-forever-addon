@@ -25,7 +25,8 @@
 -- the pop-up beside the game's trade window (Loot.TradeView, Loot.RefreshTrade) is drawn from
 -- Trade.State whether or not the window is open. Awards (#246) lists the selected raid's awards by boss
 -- (Loot.AwardsView), with Undo, Not confirmed's three choices, Pick winner and Answer, all greyed for
--- anyone but the loot master; Reserves shows an empty state until its build (#247).
+-- anyone but the loot master. Reserves (#247) lists each player's hard and soft reserves from the
+-- selected raid's snapshot (Loot.ReservesView), won items marked, with a player filter.
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded; the menus' widths fit their longest words (not measured).
 local _, ns = ...
@@ -43,7 +44,9 @@ Loot.EMPTY = {
   trade = { "Nothing to trade", "Items you award show here until they're traded." },
   awards = { "No awards yet tonight",
     "Items you award show here with the time, boss, winner and how they won." },
-  reserves = { "No reserves to show yet", "The raid's reserves show here in a later update." },
+  reserves = { "No raid chosen yet", "Choose the raid in Settings, under Raid sync, to see its reserves." },
+  noReserves = { "No reserves in this raid", "Nobody has reserved an item for %s. Load the raid's latest"
+    .. " reserves in Settings, under Site connection." },
   notOfficer = { "Nothing to show",
     "%s isn't an officer, so their drops, awards and trades don't reach your add-on." },
 }
@@ -738,6 +741,7 @@ local function wonTonight(raidId, name)
   end
   return n
 end
+Loot.WonTonight = wonTonight
 
 -- A row's roll-off as the row shows it, or nil when none reads for it: { key, result (Rolls.Result),
 -- state ("called", "done", "tie" or "hidden"), heading, at (the call's time, "21:52"), chat, entries
@@ -946,13 +950,7 @@ local ELSE_PAGE = 10 -- names a menu of the group shows at once
 
 local function firstName(name) return name:match("^(%S+)") or name end
 
--- A time left as design B writes it: "6 min", "1 h 05 min".
-local function timeWords(left)
-  local minutes = math.floor(left / 60)
-  if minutes < 1 then return "under 1 min" end
-  if minutes < 60 then return minutes .. " min" end
-  return string.format("%d h %02d min", math.floor(minutes / 60), minutes % 60)
-end
+local timeWords = ns.Owed.TimeWords
 
 -- The red and amber points of the time column and the row's bar, in seconds left.
 local RED, AMBER = 10 * 60, 30 * 60
@@ -1004,6 +1002,21 @@ function Loot.TradeRows()
     rows[#rows + 1] = row
   end
   return rows
+end
+
+-- What the minimap button counts (#247): { drops (copies waiting for an award), trade (copies owed), first
+-- (the most urgent counting-down owed copy's time left as words, "6 min", else nil) }.
+function Loot.Counts()
+  local trade = Loot.TradeRows()
+  local first
+  for _, row in ipairs(trade) do
+    if row.under == "left" then
+      first = timeWords(row.left)
+      break
+    end
+  end
+  -- The drops are counted as Rows lists them, without answering each: that needs the group's names.
+  return { drops = #held() + #corpse(), trade = #trade, first = first }
 end
 
 -- A To trade row's buttons, left to right as drawn: { key ("pick", "done", "undo" or "more"), kind,
@@ -2176,6 +2189,82 @@ function Loot.AwardsView()
   return view
 end
 
+-- Reserves (#247) -------------------------------------------------------------------------------
+
+do
+Loot.RESERVES_HINT = "%s's reserves from the site, read at %s. Won items are marked."
+Loot.ALL_PLAYERS, Loot.NONE, Loot.WON, Loot.TRIAL = "All players", "None", " (won)", " (trial)"
+local reserveFilter -- the player the Reserves list is cut to, or nil for all
+
+-- When the add-on read the raid's copy in use ("19:42"), or nil.
+local function readAt(raidId, snapshot)
+  for _, copy in pairs(ns.db.raids and ns.db.raids[raidId] or {}) do
+    if copy.snapshot == snapshot and copy.loadedAt then return date("%H:%M", copy.loadedAt) end
+  end
+end
+
+local function holderKey(h) return h.user .. "/" .. h.char .. "/" .. h.kind end
+
+-- What the Reserves sub-tab shows: { empty = "no-raid" } with no selected raid loaded; { empty =
+-- "no-reserves", raid } for a raid nobody reserved in; else { raid, at (when the add-on read them),
+-- filter (the character shown, nil for all), names (every character, sorted), rows }, one row for each player
+-- (cut to the filter): { name, char, colour (their class colour code), hr and sr (each a list of { item,
+-- words, won, trial }), won (awards won tonight) }. An item the player has already received by the
+-- rules (Rules.Resolve) is won.
+function Loot.ReservesView()
+  local raidId = ns.Selection.Status().activeRaid
+  local snapshot = raidId and ns.Raids.Get(raidId)
+  if not snapshot then return { empty = "no-raid" } end
+  local _, total = ns.Sync.ReserveCounts(snapshot)
+  if total == 0 then return { empty = "no-reserves", raid = plain(snapshot.name) } end
+  local awards = {}
+  for _, source in ipairs({ snapshot.awards, ns.Raids.Awards(raidId) }) do
+    for _, a in ipairs(source) do awards[#awards + 1] = a end
+  end
+  local byChar, chars = {}, {}
+  for item, holders in pairs(snapshot.reserves) do
+    local received = {}
+    for _, skipped in ipairs(ns.Rules.Resolve({ item = item, reserves = snapshot.reserves,
+      awards = awards }).skipped) do
+      if skipped.reason == ns.Rules.RECEIVED then received[holderKey(skipped)] = true end
+    end
+    local named = { item = item }
+    describe(named)
+    for _, h in ipairs(holders) do
+      local row = byChar[h.char]
+      if not row then
+        row = { name = plain(h.char), char = h.char, colour = ns.Window.ClassColour(h.char), hr = {}, sr = {},
+          won = Loot.WonTonight(raidId, h.char) }
+        byChar[h.char] = row
+        chars[#chars + 1] = h.char
+      end
+      local into = h.kind == "HR" and row.hr or row.sr
+      into[#into + 1] = { item = item, words = plain(named.name), won = received[holderKey(h)] or false,
+        trial = h.trial and true or false }
+    end
+  end
+  table.sort(chars)
+  local view = { raid = plain(snapshot.name), at = readAt(raidId, snapshot), rows = {} }
+  view.names = chars
+  if reserveFilter and not byChar[reserveFilter] then reserveFilter = nil end
+  view.filter = reserveFilter
+  for _, char in ipairs(chars) do
+    local row = byChar[char]
+    for _, entries in ipairs({ row.hr, row.sr }) do
+      table.sort(entries, function(a, b) return a.words < b.words end)
+    end
+    if not reserveFilter or reserveFilter == char then view.rows[#view.rows + 1] = row end
+  end
+  return view
+end
+
+-- Cuts the Reserves list to one player (a character name from ReservesView's names), or to all with nil.
+function Loot.SetReserveFilter(char)
+  reserveFilter = char
+  ns.Window.Refresh()
+end
+end
+
 local function awardRowOf(key)
   local view = Loot.AwardsView()
   for _, group in ipairs(view.groups or {}) do
@@ -2773,20 +2862,8 @@ end
 AWARD_KINDS.head.fill, AWARD_KINDS.head.lay = fillHead, layHead
 AWARD_KINDS.cols.fill, AWARD_KINDS.cols.lay = function(cols) cols:Show() end, layCols
 
--- Fills the pooled pieces for a view, in the order of its entries; returns them, in order.
-local function drawAwards(loot, view)
-  local entries = {}
-  for g, group in ipairs(view.groups) do
-    entries[#entries + 1] = { kind = "head", group = group, first = g == 1 }
-    if not group.practice or openPractice then
-      entries[#entries + 1] = { kind = "cols" }
-      for _, row in ipairs(group.rows) do
-        entries[#entries + 1] = { kind = "award", model = row }
-        if row.sub then entries[#entries + 1] = { kind = "sub", model = row } end
-        if row.picker then entries[#entries + 1] = { kind = "pick", model = row } end
-      end
-    end
-  end
+-- Fills the pooled pieces for a list of entries, in order; returns them, in order.
+local function drawPieces(loot, entries)
   local used, ordered = {}, {}
   for _, entry in ipairs(entries) do
     local kind = AWARD_KINDS[entry.kind]
@@ -2802,6 +2879,174 @@ local function drawAwards(loot, view)
     ordered[#ordered + 1] = piece
   end
   return ordered
+end
+
+-- The Awards view's pieces.
+local function drawAwards(loot, view)
+  local entries = {}
+  for g, group in ipairs(view.groups) do
+    entries[#entries + 1] = { kind = "head", group = group, first = g == 1 }
+    if not group.practice or openPractice then
+      entries[#entries + 1] = { kind = "cols" }
+      for _, row in ipairs(group.rows) do
+        entries[#entries + 1] = { kind = "award", model = row }
+        if row.sub then entries[#entries + 1] = { kind = "sub", model = row } end
+        if row.picker then entries[#entries + 1] = { kind = "pick", model = row } end
+      end
+    end
+  end
+  return drawPieces(loot, entries)
+end
+
+do
+-- Reserves' pieces: the header and one row for each player. A row draws its hard and soft reserves as
+-- chips, each an HR or SR pill and the item; the chips that don't fit the column are left off, the last
+-- one cut with …. "None" stands for a column with no reserves.
+local RW = { player = 214, hr = 250, won = 96 }
+RW.sr = CONTENT - RW.player - RW.hr - RW.won
+local RX = { player = 0, hr = RW.player, sr = RW.player + RW.hr, won = RW.player + RW.hr + RW.sr }
+local CHIP_GAP, CHIP_ROOM, CHIP_MAX = 6, 40, 6
+local RESERVE_COLS = { { "player", "Player" }, { "hr", "Hard reserve" }, { "sr", "Soft reserves" },
+  { "won", "Won tonight" } }
+local CHIP_KIND = { hr = { "hr", "HR" }, sr = { "sr", "SR" } }
+
+local function newReserveCols(parent)
+  local cols = CreateFrame("Frame", nil, parent)
+  cols:SetSize(parent:GetWidth(), TBL_HEAD)
+  cols.fill = Kit.Line(cols, "ink-850", parent:GetWidth(), TBL_HEAD, "BACKGROUND")
+  cols.fill:SetPoint("TOPLEFT", cols, "TOPLEFT", 0, 0)
+  cols.line = Kit.Line(cols, "line", parent:GetWidth(), 1)
+  cols.line:SetPoint("BOTTOMLEFT", cols, "BOTTOMLEFT", 0, 0)
+  for _, col in ipairs(RESERVE_COLS) do
+    local label = Kit.Text(cols, "label")
+    if col[1] == "won" then
+      label:SetPoint("RIGHT", cols, "LEFT", RX.won + RW.won - CELL, 0)
+      label:SetJustifyH("RIGHT")
+    else
+      label:SetPoint("LEFT", cols, "LEFT", RX[col[1]] + CELL, 0)
+    end
+    Kit.SetText(label, col[2])
+  end
+  return cols
+end
+
+local function newReserve(parent)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(parent:GetWidth(), TBL_ROW)
+  row.line = Kit.Line(row, "line-faint", parent:GetWidth(), 1)
+  row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+  row.name = Kit.Text(row, "strong")
+  row.won = Kit.Text(row, "body")
+  row.won:SetJustifyH("RIGHT")
+  row.chips, row.none, row.more = { hr = {}, sr = {} }, {}, {}
+  for _, key in ipairs({ "hr", "sr" }) do
+    row.none[key] = Kit.Text(row, "help")
+    row.none[key]:SetTextColor(Kit.Color("fg-3"))
+    Kit.SetText(row.none[key], Loot.NONE)
+  end
+  return row
+end
+
+local function fillChips(row, key, entries)
+  local chips = row.chips[key]
+  row.none[key]:SetShown(#entries == 0)
+  for i = 1, math.max(#chips, math.min(#entries, CHIP_MAX)) do
+    local chip, entry = chips[i], entries[i]
+    if entry and i <= CHIP_MAX then
+      if not chip then
+        chip = { pill = Kit.Pill(row, CHIP_KIND[key][1], CHIP_KIND[key][2]), text = Kit.Text(row, "body") }
+        chips[i] = chip
+      end
+      chip.entry = entry
+      chip.words = entry.words .. (entry.trial and Loot.TRIAL or "") .. (entry.won and Loot.WON or "")
+      chip.text:SetTextColor(Kit.Color(entry.won and "fg-3" or "fg"))
+      Kit.SetText(chip.text, chip.words)
+    elseif chip then
+      chip.entry = nil
+    end
+  end
+end
+
+local function fillReserve(row, model)
+  row.model = model
+  Kit.SetCutText(row.name, model.name, RW.player - 2 * CELL)
+  row.name:SetTextColor(codeRGB(model.colour))
+  fillChips(row, "hr", model.hr)
+  fillChips(row, "sr", model.sr)
+  Kit.SetText(row.won, tostring(model.won))
+  row.won:SetTextColor(Kit.Color("fg-2"))
+  row:Show()
+end
+
+-- Lays a column's chips from its left edge; false when the fonts aren't ready. A chip with less than
+-- CHIP_ROOM left for its words is left off and a lone … says so; one that is cut carries its own.
+local function layChips(row, key)
+  local x, limit = RX[key] + CELL, RX[key] + RW[key] - CELL
+  local stopped, ellipsis = false, false
+  for _, chip in ipairs(row.chips[key]) do
+    local shown = chip.entry ~= nil and not stopped
+    if shown then
+      local pw, tw = Kit.Width(chip.pill.text), Kit.Width(chip.text)
+      if not pw or not tw then return false end
+      pw = pw + 2 * Kit.size.pill.sides
+      local room = limit - x - pw - CHIP_GAP
+      if room < CHIP_ROOM then
+        shown, stopped, ellipsis = false, true, true
+      else
+        chip.pill:ClearAllPoints()
+        chip.pill:SetPoint("LEFT", row, "LEFT", x, 0)
+        chip.text:ClearAllPoints()
+        chip.text:SetPoint("LEFT", row, "LEFT", x + pw + CHIP_GAP, 0)
+        Kit.SetCutText(chip.text, chip.words, room)
+        stopped = tw > room
+        x = x + pw + CHIP_GAP + math.min(tw, room) + 2 * CHIP_GAP
+      end
+    end
+    chip.pill:SetShown(shown)
+    chip.text:SetShown(shown)
+  end
+  if #row.model[key] > CHIP_MAX and not stopped then ellipsis = true end
+  local more = row.more[key]
+  if not more then
+    more = Kit.Text(row, "body")
+    more:SetTextColor(Kit.Color("fg-3"))
+    Kit.SetText(more, "…")
+    row.more[key] = more
+  end
+  more:SetShown(ellipsis)
+  more:ClearAllPoints()
+  more:SetPoint("LEFT", row, "LEFT", math.min(x, limit - 10), 0)
+  row.none[key]:ClearAllPoints()
+  row.none[key]:SetPoint("LEFT", row, "LEFT", RX[key] + CELL, 0)
+  return true
+end
+
+local function layReserve(row, y)
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -y)
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row, "LEFT", RX.player + CELL, 0)
+  row.won:ClearAllPoints()
+  row.won:SetPoint("RIGHT", row, "LEFT", RX.won + RW.won - CELL, 0)
+  if not layChips(row, "hr") or not layChips(row, "sr") then return false end
+  return TBL_ROW
+end
+
+local function layReserveCols(cols, y)
+  cols:ClearAllPoints()
+  cols:SetPoint("TOPLEFT", cols:GetParent(), "TOPLEFT", 0, -y)
+  return TBL_HEAD
+end
+
+AWARD_KINDS.rcols = { new = newReserveCols, fill = function(cols) cols:Show() end, lay = layReserveCols }
+AWARD_KINDS.rrow = { new = newReserve, fill = fillReserve, lay = layReserve }
+
+-- The Reserves view's pieces: the header, then a row for each player.
+function Loot.DrawReserves(loot, view)
+  local entries = { { kind = "rcols" } }
+  for _, row in ipairs(view.rows) do entries[#entries + 1] = { kind = "rrow", model = row } end
+  return drawPieces(loot, entries)
+end
 end
 
 -- Lays one of the pooled pieces out at y.
@@ -2820,6 +3065,23 @@ local function tabWords(control, counts, due)
         or key == tab and "teal-text" or "fg-3"))
     end
   end
+end
+
+Loot.FILTER_WIDTH = 200 -- Reserves' player filter
+
+-- The filter's menu, made again only when the players change.
+function Loot.FillFilter(loot, view)
+  local picker = loot.filter
+  local sig = table.concat(view.names, ";")
+  if picker.sig ~= sig then
+    if picker.menu then Kit.CloseMenu(picker.menu) end
+    local items = { { words = Loot.ALL_PLAYERS } }
+    for _, char in ipairs(view.names) do items[#items + 1] = { words = plain(char), id = char } end
+    picker.menu = Kit.Menu(loot.body, items, function(item) Loot.SetReserveFilter(item.id) end,
+      Loot.FILTER_WIDTH, AWARD_MOST)
+    picker.sig = sig
+  end
+  Kit.SetText(picker.text, view.filter and plain(view.filter) or Loot.ALL_PLAYERS)
 end
 
 local function layTabs(control)
@@ -2876,12 +3138,20 @@ function Loot.Build(section)
   loot.hint = Kit.Text(body, "help")
   loot.hint:SetWidth(CONTENT)
   Kit.SetText(loot.hint, Loot.TRADE_HINT)
+  loot.filter = Kit.Picker(body, Loot.FILTER_WIDTH, Loot.ALL_PLAYERS)
+  loot.filter:SetScript("OnClick", function(self)
+    if self.menu then
+      Kit.OpenMenu(self.menu, self)
+      self.menu:ClearAllPoints()
+      self.menu:SetPoint("TOPRIGHT", self, "BOTTOMRIGHT", 0, -Kit.space.group)
+    end
+  end)
   loot.list = Kit.ScrollList(body, CONTENT, 100)
   loot.unposted = Kit.NoteBar(body, "warn", CONTENT, "")
   loot.rows, loot.tradeRows = {}, {}
-  loot.awardPool = { head = {}, cols = {}, award = {}, sub = {}, pick = {} }
+  loot.awardPool = { head = {}, cols = {}, award = {}, sub = {}, pick = {}, rcols = {}, rrow = {} }
   loot.awardPools = {}
-  for _, kind in ipairs({ "head", "cols", "award", "sub", "pick" }) do
+  for _, kind in ipairs({ "head", "cols", "award", "sub", "pick", "rcols", "rrow" }) do
     loot.awardPools[#loot.awardPools + 1] = loot.awardPool[kind]
   end
   list = loot
@@ -2928,6 +3198,7 @@ function Loot.Refresh(section)
   for _, model in ipairs(trade) do due = due or model.due end
   loot.count = #rows
   local awards = shownLists and tab == "awards" and Loot.AwardsView() or nil
+  local reserves = shownLists and tab == "reserves" and Loot.ReservesView() or nil
   -- A note goes with its row.
   local keys = {}
   for _, models in ipairs({ rows, trade }) do
@@ -2959,10 +3230,16 @@ function Loot.Refresh(section)
   local pool = tab == "trade" and loot.tradeRows or loot.rows
   local fill, make = fillRow, newRow
   if tab == "trade" then fill, make = fillTradeRow, newTradeRow end
-  local showRows = state.lists and (#models > 0 or (awards ~= nil and not awards.empty))
+  local showReserves = reserves ~= nil and not reserves.empty
+  local showRows = state.lists and (#models > 0 or (awards ~= nil and not awards.empty) or showReserves)
   loot.list:SetShown(showRows)
-  loot.hint:SetShown(showRows and (tab == "trade" or tab == "awards"))
-  if tab == "awards" then
+  loot.hint:SetShown(showRows and (tab == "trade" or tab == "awards" or showReserves))
+  loot.filter:SetShown(showRows and showReserves)
+  loot.hint:SetWidth(showReserves and CONTENT - Loot.FILTER_WIDTH - NOTE_GAP or CONTENT)
+  if showReserves then
+    Loot.FillFilter(loot, reserves)
+    Kit.SetText(loot.hint, Loot.RESERVES_HINT:format(reserves.raid, reserves.at or "?"))
+  elseif tab == "awards" then
     local snapshot = ns.Raids.Get(ns.Selection.Status().activeRaid)
     Kit.SetText(loot.hint, Loot.AWARDS_HINT:format(snapshot and plain(snapshot.name) or Loot.AWARDS_RUN))
   else
@@ -2974,6 +3251,8 @@ function Loot.Refresh(section)
   end
   if showRows and awards then
     loot.pool, loot.layRow = drawAwards(loot, awards), layAwardPiece
+  elseif showRows and reserves then
+    loot.pool, loot.layRow = Loot.DrawReserves(loot, reserves), layAwardPiece
   elseif showRows then
     for i, model in ipairs(models) do
       pool[i] = pool[i] or make(loot.list.content)
@@ -2983,7 +3262,10 @@ function Loot.Refresh(section)
   empty:SetShown(not showRows)
   loot.unposted:SetShown(unposted ~= nil and tab == "awards")
   if unposted then noteWords(loot.unposted, unposted) end
-  if state.lists and (tab == "awards" or tab == "reserves" or (tab == "trade" and #trade == 0)) then
+  if state.lists and tab == "reserves" and reserves and reserves.empty == "no-reserves" then
+    Kit.SetText(empty.title, Loot.EMPTY.noReserves[1])
+    Kit.SetText(empty.sentence, Loot.EMPTY.noReserves[2]:format(reserves.raid))
+  elseif state.lists and (tab == "awards" or tab == "reserves" or (tab == "trade" and #trade == 0)) then
     Kit.SetText(empty.title, Loot.EMPTY[tab][1])
     Kit.SetText(empty.sentence, Loot.EMPTY[tab][2])
   elseif state.notOfficer then
@@ -3029,7 +3311,17 @@ function Loot.Lay(section)
     if not Kit.Width(loot.hint) then return false end
     loot.hint:ClearAllPoints()
     loot.hint:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
-    y = y + math.ceil(loot.hint:GetStringHeight()) + HINT_GAP
+    local tall = math.ceil(loot.hint:GetStringHeight())
+    if loot.filter:IsShown() then
+      -- Reserves' filter sits on the hint's row, at the right.
+      local field = Kit.size.field.height
+      loot.filter:ClearAllPoints()
+      loot.filter:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -y)
+      loot.hint:ClearAllPoints()
+      loot.hint:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -(y + math.max(field - tall, 0) / 2))
+      tall = math.max(tall, field)
+    end
+    y = y + tall + HINT_GAP
   end
   local empty = section.empty
   if empty:IsShown() then

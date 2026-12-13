@@ -810,7 +810,7 @@ describe("the Sync tab", function()
       return ns.Records.Award(f)
     end
     local function countLine() return sync.outCount:GetText() end
-    local function hover() return ns.Minimap.TooltipLines()[4] end
+    local function hover() return ns.Minimap.TooltipLines()[5] end
 
     it("says nothing to copy, with Copy disabled and no picker, with nothing loaded", function()
       assert.are.equal("Awards out", sync.outHeading:GetText())

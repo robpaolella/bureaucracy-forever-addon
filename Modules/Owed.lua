@@ -306,10 +306,49 @@ function Owed.Reminder()
   return reminder
 end
 
+-- A time left as design B writes it: "6 min", "1 h 05 min".
+function Owed.TimeWords(left)
+  local minutes = math.floor(left / 60)
+  if minutes < 1 then return "under 1 min" end
+  if minutes < 60 then return minutes .. " min" end
+  return string.format("%d h %02d min", math.floor(minutes / 60), minutes % 60)
+end
+
+-- The reminder notice (#247, design B's reminder): "Trades running out", every copy due with its winner
+-- and the time left in red (under 10 minutes) or amber, then the two lines of the design. Later closes
+-- it; Open To trade opens the window on To trade, whether or not the window was open.
+Owed.REMINDER_LEAD = "These items must be traded soon, or their winners can't receive them."
+Owed.REMINDER_HINT = "Open a trade with each winner: the add-on puts their items in. This comes at 30 and 10"
+  .. " minutes left, never during a boss fight."
+local RED, AMBER = "|cffff5555%s|r", "|cffffa020%s|r"
+
+function Owed.ReminderLines(list)
+  local lines = {}
+  for _, entry in ipairs(list) do
+    local colour = entry.left < Owed.POINTS[2] and RED or AMBER
+    local item = ns.Sync.Plain(entry.link and entry.link:match("%[(.-)%]") or ("Item " .. entry.item))
+    lines[#lines + 1] = item .. " to " .. ns.Sync.Plain(entry.char or "") .. ": "
+      .. colour:format(Owed.TimeWords(entry.left))
+  end
+  return lines
+end
+
+function Owed.RaiseReminder(list)
+  ns.Notice.Raise("reminder", {
+    lead = "|cffffffffTrades running out|r\n" .. Owed.REMINDER_LEAD,
+    hint = table.concat(Owed.ReminderLines(list), "\n") .. "\n\n" .. Owed.REMINDER_HINT,
+    buttons = { { label = "Later" }, { label = "Open To trade", onClick = function()
+      ns.Window.Open("loot")
+      ns.Loot.SelectTab("trade")
+    end } },
+  })
+end
+
 local listeners = {}
 
--- fn(list) is called with Reminder's list each time one is due (the notice, #247).
+-- fn(list) is called with Reminder's list each time one is due; the notice is the first listener.
 function Owed.OnReminder(fn) listeners[#listeners + 1] = fn end
+Owed.OnReminder(Owed.RaiseReminder)
 
 local function check()
   local list = Owed.Reminder()
