@@ -1042,6 +1042,26 @@ describe("the loot list", function()
         assert.same({ 1, BRANNOC }, { #ns.Records.Ops("raid00002"), ns.Records.Ops("raid00002")[1].char })
       end)
 
+      it("acts on the row opened, after the rows move up", function()
+        load()
+        local a = hold(2)
+        local b = hold(4)
+        ns.Raids.Load(assert(ns.Snapshot.Validate(tree({ raid = "raid00002", code = "SHY002" }), "0.1.0")),
+          "pasted")
+        assert(ns.Selection.ChooseRaid("raid00002"))
+        hold(6)
+        open()
+        assert.equal(3, #drawn())
+        press(drawn()[2].more) -- b's
+        ns.Kit.CloseMenu(ns.Loot.moreMenu)
+        press(drawn()[1].award) -- a goes; b moves up to the first row
+        assert.equal("owed", ns.Drops.Get(a).state)
+        assert.equal(b, drawn()[1].model.drop)
+        choose(someone(drawn()[1]), CORWIN)
+        assert.same({ "owed", CORWIN }, { ns.Drops.Get(b).state, ns.Drops.Get(b).char })
+        assert.is_nil(ns.Loot.Note(b))
+      end)
+
       it("says why when a name chosen can't be given it any more", function()
         load()
         hold(2)

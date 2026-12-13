@@ -467,7 +467,7 @@ local function candidatesOf(slot)
 end
 
 -- Whom a row's copy can go to, for Award to someone else ("else") or Disenchant/bank with no pick
--- ("db"): { title, near (at the kill), away (not at the kill) }, each by name, each name { char, mark
+-- ("db"): { title, raid, near (at the kill), away (not at the kill) }, each by name, each name { char, mark
 -- ("HR" or "SR": they reserved the item), method, user, roll }. A held copy reads who was at its kill
 -- (Drops.AtKill), a corpse copy whom the game lets receive it; where that is unknown, no one is away.
 -- The method is the name's reserve, else Open roll with the roll the add-on read, else Loot council
@@ -475,7 +475,8 @@ end
 local function awardList(row, action)
   local holders = holdersOf(row.raid, row.item)
   local cands = row.slot and candidatesOf(row.slot)
-  local list = { title = action == "db" and Loot.DB_TITLE or Loot.AWARD_TITLE, near = {}, away = {} }
+  local list = { title = action == "db" and Loot.DB_TITLE or Loot.AWARD_TITLE, near = {}, away = {},
+    raid = row.raid }
   for _, name in ipairs(ns.Popup.Roster()) do
     local bare = ns.Rules.Bare(name)
     local h, roll = holders[bare], ns.Rolls.RollOf(row.item, name)
@@ -873,9 +874,11 @@ local function openMenu(kind, anchor, key, items, onPick, width, most, about)
   local cached = made[kind]
   if not cached or cached.sig ~= sig then
     if cached then Kit.CloseMenu(cached.menu) end
-    cached = { menu = Kit.Menu(list.body, items, onPick, width, most), sig = sig }
+    cached = { sig = sig }
+    cached.menu = Kit.Menu(list.body, items, function(item) cached.onPick(item) end, width, most)
     made[kind] = cached
   end
+  cached.onPick = onPick -- this opening's: its row's button and what the choices act on
   Kit.OpenMenu(cached.menu, anchor)
   cached.menu:ClearAllPoints()
   if Loot.OpensUp(anchor:GetParent()) then
@@ -902,7 +905,7 @@ local function openAward(anchor, key, action)
     items[#items + 1] = { words = plain(entry.char), sub = Loot.AWAY, disabled = true }
   end
   -- A choice made after the raid, or the disenchant/bank pick, changed is refused (Loot.Act's expect).
-  local raid = tostring(anchor:GetParent().model.raid)
+  local raid = tostring(names.raid)
   Loot.awardMenu = openMenu("award", anchor, key, items, function(item)
     local char = choices[item.id]
     if not char then return end
