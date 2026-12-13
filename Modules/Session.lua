@@ -804,17 +804,23 @@ local rules = {
 -- Marks an accepted Pass in the loot master's roll-off (the loot master's sessions, below).
 local passedOn
 
+-- An answer (X or W) the loot master's copy kept, as the player's newest for its call: a Pass marks
+-- the roll-off, and Session.onAnswer(fields, name), when set, is told of either (#342: the council's
+-- relay).
+local function answered(f, who)
+  if not ns.SessionStore.Answer(ns.Roles.LootMaster(), f, who) then return end
+  if f.kind == "X" then passedOn(f, who) end
+  if Session.onAnswer then Session.onAnswer(f, who) end
+end
+
 -- What an accepted one does: B, L, R, A, T, U, X and W go to the session store (a new X also to the
--- roll-off); C, E, P and V are handed to Session.onCatchUp(sender), Session.onSummary(fields,
--- sender), Session.onPresence(fields, sender, channel) and Session.onVote(fields, sender) when set
--- (#316, #243, #253).
+-- roll-off, a new X or W to Session.onAnswer); C, E, P and V are handed to Session.onCatchUp(sender),
+-- Session.onSummary(fields, sender), Session.onPresence(fields, sender, channel) and
+-- Session.onVote(fields, sender) when set (#316, #243, #253).
 local function store(f, sender) ns.SessionStore.Apply(sender, f) end
 local applies = {
   B = store, L = store, R = store, A = store, T = store, U = store,
-  X = function(f, sender)
-    if ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) then passedOn(f, sender) end
-  end,
-  W = function(f, sender) ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) end,
+  X = answered, W = answered,
   V = function(f, sender) if Session.onVote then Session.onVote(f, sender) end end,
   C = function(_, sender)
     asked[sender] = GetTime()
@@ -871,11 +877,12 @@ local ANSWER = { hr = "HR", hrroll = "HR", sr = "SR", srroll = "SR", open = "OPE
 -- corpse[corpse] = the sid of that corpse's live session; copies[dropId] = { sid, copy, answer =
 -- { answer, names }, listing (what its last B said), stage (what its last L or R said), calls (the
 -- roll-off's call number for each L's rev), retired (its session ended), went = { listing, stage }
--- (what its last B and last L or R that left the queue said) }; opened counts the sessions opened.
+-- (what its last B and last L or R that left the queue said), council (the number of its council
+-- request while one is open, #342) }; opened counts the sessions opened.
 local own = { sessions = {}, corpse = {}, copies = {}, opened = 0 }
--- The player's own Passes, by owner;sid;copy;call. Saved; the add-on can't tell when the game has
--- sent one, so after a /reload or logout each is whispered again while its call is open (a repeat
--- changes nothing on the loot master's copy).
+-- The player's own answers, by owner;sid;copy;call: true for a Pass, { worn } for a Want it (#342).
+-- Saved; the add-on can't tell when the game has sent one, so after a /reload or logout each is
+-- whispered again while its call is open (a repeat changes nothing on the loot master's copy).
 local passes = {}
 
 -- Binds own, passes and the stamps to the saved data. What a copy last queued but never sent is
@@ -903,6 +910,8 @@ local function running()
   return ns.IsPlayer(ns.Roles.LootMaster()) and ns.Roles.IsOfficerMode() and not ns.Practice()
     and not ns.Selection.IsQuiet()
 end
+-- Whether this copy runs the loot session, and may send its council's messages (#342).
+Session.Running = running
 
 local function live(sessionId)
   return own.sessions[sessionId] ~= nil and not ns.SessionStore.Ended(me(), sessionId)
@@ -1019,7 +1028,8 @@ local function listing(drop, entry, row)
     function(values) session.at = session.at or values.at end)
 end
 
--- The copy's stage: its award (R A), its roll-off's open call (L), or, after either, none (R N).
+-- The copy's stage: its award (R A), its roll-off's open call (L), its council request (an L of mode
+-- LC, #342), or, after any of them, none (R N). An award or a roll-off ends the council request.
 local function stage(drop, entry)
   local award = drop.key and ns.Records.Get(drop.key)
   local off = ns.Rolls.Result(drop.id)
@@ -1027,6 +1037,7 @@ local function stage(drop, entry)
   if award and not award.voided then
     what, kind = "A;" .. drop.key, "R"
     fields = { outcome = "A", method = award.method, roll = award.roll, winner = award.char, key = drop.key }
+    entry.council = nil
   elseif off and not off.over then
     local called = {}
     if off.total then
@@ -1034,6 +1045,10 @@ local function stage(drop, entry)
     end
     what, kind = "L;" .. off.call, "L"
     fields = { mode = UPPER[off.kind], round = off.round, names = called }
+    entry.council = nil
+  elseif entry.council then
+    what, kind = "LC;" .. entry.council, "L"
+    fields = { mode = "LC", round = 1, names = {} }
   elseif entry.called and entry.stage ~= "N" then
     what, kind, fields = "N", "R", { outcome = "N" }
   end
@@ -1110,37 +1125,89 @@ local function mayPass(call, who)
   return false
 end
 
--- The player passes on a copy's open call in the game-named loot master's session: whispered to the
--- loot master as an X, or on the loot master's own copy applied there and never sent. Returns true
--- (with "already" for a second Pass on the call), or nil and why: "no loot master", "no call" (the
--- copy has no open call), "not in it" (the call doesn't name the player) or Session.Send's.
-function Session.Pass(sessionId, copy)
+-- The player's answer to a copy's open call in the game-named loot master's session: a Pass (X), or
+-- a Want it (W) carrying items, what the player wears. Whispered to the loot master, or on the loot
+-- master's own copy applied there and never sent. Returns true (with "already" for the same answer
+-- again on the call), or nil and why: "no loot master", "no call" (the copy has no open call), "not
+-- in it" (the call doesn't name the player), "not a council request" (a Want it on a roll call) or
+-- Session.Send's.
+local function respond(kind, sessionId, copy, items)
   local master = ns.Roles.LootMaster()
   if not master then return nil, "no loot master" end
   local call = ns.SessionStore.OpenCall(master, sessionId, copy)
   if not call then return nil, "no call" end
   local player = me()
   if not mayPass(call, player) then return nil, "not in it" end
+  if kind == "W" and call.mode ~= "LC" then return nil, "not a council request" end
   local key = table.concat({ master, sessionId, copy, call.rev }, ";")
-  if passes[key] then return true, "already" end
+  local given = passes[key]
+  if given ~= nil and (given == true) == (kind == "X") then return true, "already" end
+  local fields = { sid = sessionId, copy = copy, call = call.rev, worn = kind == "W" and items or nil }
   if ns.IsPlayer(master) then
-    local f = { kind = "X", sid = sessionId, copy = copy, call = call.rev, at = time() }
-    if ns.SessionStore.Answer(master, f, player) then passedOn(f, player) end
+    fields.kind, fields.at = kind, Session.NextStamp("answer:" .. key)
+    Session.SetLastStamp("answer:" .. key, fields.at)
+    answered(fields, player)
   else
-    local ok, why = Session.Send("X", { sid = sessionId, copy = copy, call = call.rev },
-      { to = master, stamps = { at = "answer:" .. key } })
+    local ok, why = Session.Send(kind, fields, { to = master, stamps = { at = "answer:" .. key } })
     if not ok then return nil, why end
   end
   Session.Keep()
-  passes[key] = true
+  passes[key] = kind == "X" or { worn = items or {} }
   Session.Changed()
   return true
+end
+
+-- The player passes on a copy's open call: respond's X.
+function Session.Pass(sessionId, copy)
+  return respond("X", sessionId, copy)
+end
+
+-- The player wants a copy put to the council (an open LC call), wearing items (up to two item:...
+-- texts, #342): respond's W. A Want it after a Pass, or a Pass after a Want it, is the newer answer.
+function Session.Want(sessionId, copy, items)
+  return respond("W", sessionId, copy, items)
+end
+
+-- The loot master puts one of its own listed copies to the council (#342): its stage becomes an LC
+-- call, sent as it leaves the queue and applied to its own store then (SessionStore.OpenCall shows
+-- it once it has left). Returns true, or nil and why: "not running" (not the loot master, members'
+-- mode, practice mode or not a guild run), "not listed" (not a live copy of its own whose listing has
+-- left), "awarded" or "rolling" (a roll-off is open on it). A second request opens a new call.
+function Session.Request(sessionId, copy)
+  if not running() then return nil, "not running" end
+  for id, entry in pairs(own.copies) do
+    if entry.sid == sessionId and entry.copy == copy and not entry.retired and live(sessionId)
+      and entry.went and entry.went.listing then
+      local drop = ns.Drops.Get(id)
+      if drop and drop.key then return nil, "awarded" end
+      local off = ns.Rolls.Result(id)
+      if off and not off.over then return nil, "rolling" end
+      entry.council = (entry.council or 0) + 1
+      schedule()
+      return true
+    end
+  end
+  return nil, "not listed"
+end
+
+-- Ends the copy's council request with no award: a result of none (R N). Returns true, or nil and
+-- "no request".
+function Session.EndRequest(sessionId, copy)
+  for _, entry in pairs(own.copies) do
+    if entry.sid == sessionId and entry.copy == copy and entry.council then
+      entry.council = nil
+      schedule()
+      return true
+    end
+  end
+  return nil, "no request"
 end
 
 -- The sessions this copy holds, for the screens (members' view, the loot list, council voting),
 -- newest first: { owner, sid, at, ended, copies } each, its copies by number, each listed one as
 -- { copy, listing (its B's fields), stage (its newest L or R's fields, or nil), call (its open call's
--- L fields, or nil), canPass (the player may Pass that call), passed (the player passed it) }.
+-- L fields, or nil), canPass (the player may Pass that call), passed (the player passed it), wanted
+-- (the player's Want it's worn items, when they want it) }.
 function Session.View()
   local list, player = {}, me()
   for _, session in ipairs(ns.SessionStore.List()) do
@@ -1151,7 +1218,7 @@ function Session.View()
         local passed = call and passes[table.concat({ session.owner, session.sid, copy, call.rev }, ";")]
         copies[#copies + 1] = { copy = copy, listing = held.listing, stage = held.stage, call = call,
           canPass = call ~= nil and session.owner == ns.Roles.LootMaster() and mayPass(call, player),
-          passed = passed == true }
+          passed = passed == true, wanted = type(passed) == "table" and passed.worn or nil }
       end
     end
     table.sort(copies, function(a, b) return a.copy < b.copy end)
@@ -1457,14 +1524,16 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     end
     -- Their councils go with them; the player's own when they aren't the loot master either.
     ns.SessionStore.EndCouncils(now)
-    -- A Pass the /reload may have caught in the queue goes again while its call is open, out of
-    -- practice mode (it stays saved for a later /reload).
-    for key in pairs(ns.Practice() and {} or passes) do
+    -- A Pass or Want it the /reload may have caught in the queue goes again while its call is open,
+    -- out of practice mode (it stays saved for a later /reload).
+    for key, given in pairs(ns.Practice() and {} or passes) do
       local owner, sessionId, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
       local open = owner == now and not ns.IsPlayer(now)
         and ns.SessionStore.OpenCall(owner, sessionId, tonumber(copy))
       if open and open.rev == tonumber(call) then
-        Session.Send("X", { sid = sessionId, copy = open.copy, call = open.rev },
+        local want = type(given) == "table"
+        Session.Send(want and "W" or "X", { sid = sessionId, copy = open.copy, call = open.rev,
+          worn = want and given.worn or nil },
           { to = now, stamps = { at = "answer:" .. key }, still = function() return not ns.Practice() end })
       end
     end

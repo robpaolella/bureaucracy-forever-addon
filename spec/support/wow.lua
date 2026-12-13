@@ -465,7 +465,20 @@ local function installGlobals(metadata)
       local item = wow.bagItem(location.bag, location.slot)
       return item and item.guid or nil
     end,
+    -- An item's id, type, subtype and equip location, from its id or link: the equip location is
+    -- wow.state.items[id].equip, nil for an item it doesn't know.
+    GetItemInfoInstant = function(item)
+      local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
+      local known = id and wow.state.items[id]
+      if not known then return nil end
+      return id, "", "", known.equip or "", known.icon
+    end,
   }
+  -- What the player wears, as wow.state.worn[slot] = an item link (slots 1 to 19).
+  _G.GetInventoryItemLink = function(unit, index)
+    if unit ~= "player" then return nil end
+    return (wow.state.worn or {})[index]
+  end
 
   -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines } }
   -- (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its trade-time
