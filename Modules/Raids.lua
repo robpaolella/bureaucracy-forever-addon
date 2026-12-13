@@ -196,9 +196,9 @@ function Raids.FindByCode(code)
 end
 
 -- The loaded raids for the Sync tab, soonest start first. Each: id, code, name, env, instance
--- (when present), startsAt, durationMin, generated and loadedAt of the copy in use, origin (the
--- copy in use: "pasted" or "inbox"), and pasted and inbox (true for each copy held). Then the
--- selection (Selection.Status) and the helper's inbox read (Inbox.Status).
+-- (when present), startsAt, durationMin, generated, reservesLockAt (when known) and loadedAt of the
+-- copy in use, origin (the copy in use: "pasted" or "inbox"), and pasted and inbox (true for each copy
+-- held). Then the selection (Selection.Status) and the helper's inbox read (Inbox.Status).
 function Raids.Status()
   local list = {}
   for id in pairs(loadedIds()) do
@@ -208,7 +208,7 @@ function Raids.Status()
     list[#list + 1] = {
       id = id, code = s.code, name = s.name, env = s.env, instance = s.instance,
       startsAt = s.startsAt, durationMin = s.durationMin, generated = s.generated,
-      loadedAt = copy.loadedAt, origin = origin,
+      reservesLockAt = s.reservesLockAt, loadedAt = copy.loadedAt, origin = origin,
       pasted = entry.pasted ~= nil, inbox = entry.inbox ~= nil,
     }
   end

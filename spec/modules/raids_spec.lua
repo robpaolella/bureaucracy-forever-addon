@@ -223,4 +223,35 @@ describe("Raids", function()
     assert.is_nil(before.roster)
     assert.are.same({ "cm9xr2k4a0001", "cm9xr2k4b0002" }, ids(ns.Raids.Status()))
   end)
+
+  it("keeps each copy's reserve lock across a reload, from a paste and from the inbox", function()
+    Raids.Load(snapshot(ns, "raid00001", { reservesLockAt = 1791992800 }), "pasted")
+    Raids.Load(snapshot(ns, "raid00002", { code = "SB0002" }), "pasted")
+    -- The helper's inbox, read at the next /reload: a newer copy of raid00001 and a raid with a
+    -- lock that isn't a whole number.
+    local inbox = { formatVersion = 1, written = 1792000000, raids = {
+      { snapshot = { formatVersion = 1, raid = "raid00001", code = "SA0001", env = "staging",
+        name = "Molten Core", startsAt = 1792000000, durationMin = 240, generated = 1791995000,
+        reservesLockAt = 1791993000, addon = { version = "0.1.0", url = "u" }, bosses = {}, reserves = {},
+        awards = {} } },
+      { snapshot = { formatVersion = 1, raid = "raid00003", code = "SC0003", env = "staging",
+        name = "Molten Core", startsAt = 1792000000, durationMin = 240, generated = 1791995000,
+        reservesLockAt = 1791993000.5, addon = { version = "0.1.0", url = "u" }, bosses = {},
+        reserves = {}, awards = {} } },
+    } }
+    ns = wow.start({ saved = { BureaucracyForeverDB = copy(BureaucracyForeverDB) }, inbox = inbox })
+    local function locks()
+      local list = {}
+      for _, raid in ipairs(ns.Raids.Status()) do
+        list[#list + 1] = raid.id .. " " .. raid.origin .. " " .. tostring(raid.reservesLockAt)
+      end
+      return list
+    end
+    local expected = { "raid00001 inbox 1791993000", "raid00002 pasted nil", "raid00003 inbox nil" }
+    assert.are.same(expected, locks())
+    -- The pasted copy keeps its own, and a later /reload with no inbox keeps them all.
+    assert.are.equal(1791992800, BureaucracyForeverDB.raids.raid00001.pasted.snapshot.reservesLockAt)
+    ns = reload()
+    assert.are.same(expected, locks())
+  end)
 end)

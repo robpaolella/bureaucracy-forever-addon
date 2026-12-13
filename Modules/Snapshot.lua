@@ -422,6 +422,14 @@ function Snapshot.Validate(tree, mine)
       end
       seen[code] = i
     end
+    -- The reserve lock (spec 3.1) is optional and never rejects: one that isn't a whole number, or is
+    -- later than the start, is dropped alone (unknown: no lock prompt).
+    local lock = tree.reservesLockAt
+    if integer(lock) and lock <= result.startsAt then
+      result.reservesLockAt = lock
+    elseif lock ~= nil then
+      ns.Log("Snapshot: the reserve lock isn't a time the add-on can use; it is ignored.")
+    end
     return result
   end
   if type(result) ~= "table" then error(result, 0) end

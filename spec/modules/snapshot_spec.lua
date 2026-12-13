@@ -188,6 +188,27 @@ describe("Sync.ReadPasted", function()
       refused(paste(edit(from, from .. " encounter = 6.5,")), "whole numbers")
     end)
 
+    it("keeps the reserve lock, and drops one it can't use alone, the raid still loading", function()
+      local snapshot = Sync.ReadPasted(paste(edit("generated = 1791990000,",
+        "generated = 1791990000, reservesLockAt = 1791992800,")))
+      assert.are.equal(1791992800, snapshot.reservesLockAt)
+      assert.is_nil(Sync.ReadPasted(paste(EXAMPLE)).reservesLockAt)
+      -- A string, a table, or later than the start: unknown.
+      for _, value in ipairs({ '"soon"', "{ 1791992800 }", "1792000001" }) do
+        snapshot = Sync.ReadPasted(paste(edit("generated = 1791990000,",
+          "generated = 1791990000, reservesLockAt = " .. value .. ",")))
+        assert.is_table(snapshot)
+        assert.is_nil(snapshot.reservesLockAt)
+      end
+      -- Pasted text can't hold a fraction; the helper's inbox (a Lua table) can.
+      local tree = assert(loadstring("return " .. EXAMPLE))()
+      tree.reservesLockAt = 1791992800.5
+      snapshot = assert(ns.Snapshot.Validate(tree, "0.1.0"))
+      assert.is_nil(snapshot.reservesLockAt)
+      tree.reservesLockAt = 1792000000 -- equal to the start (a site that keeps reserves open till then)
+      assert.are.equal(1792000000, ns.Snapshot.Validate(tree, "0.1.0").reservesLockAt)
+    end)
+
     it("ignores unknown fields, leaving them out of the snapshot", function()
       local text = edit("formatVersion = 1,", 'formatVersion = 1, colour = "red", extra = { 1, { a = 2 } },')
       text = text:gsub('trial = true }', 'trial = true, mood = "keen" }')
