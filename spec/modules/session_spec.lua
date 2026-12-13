@@ -1789,7 +1789,12 @@ describe("The loot session (#242)", function()
         wow.addonMessages = {}
         ask(CY)
         tick(15)
-        local answer = bodies()
+        -- The loot master's copy also sends a fresh tally of the request its votes and answers make
+        -- (#253): not part of the answer, left out here.
+        local answer = {}
+        for _, body in ipairs(bodies()) do
+          if body:sub(1, 2) ~= "T;" or body == T then answer[#answer + 1] = body end
+        end
         assert.same({ U, listings[1], L, A, T, listings[2] }, { unpack(answer, 1, 6) })
         assert.truthy(answer[7]:find("^E;%d+;1792000900;" .. sid .. ":" .. Store.Digest(RAE, sid) .. "$"))
         assert.equal(7, #answer)

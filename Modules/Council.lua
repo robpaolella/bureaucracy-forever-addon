@@ -7,7 +7,12 @@
 -- won this raid and their reserve. Every copy answers Want it (Session.Want, with what its player
 -- wears in the item's slots) or Pass (Session.Pass), and shows the relays it holds (Council.Seen).
 -- Nothing is sent outside the loot session's rules: practice mode, members' mode and a run that
--- isn't a guild run send no council message (Session.Running). Votes and the tally are #253's.
+-- isn't a guild run send no council message (Session.Running). Votes (#253): a council member votes
+-- for one person who wants it (Council.Vote, a V whispered to the loot master, or applied on the loot
+-- master's own copy); the loot master's copy counts each member's newest vote (Session.onVote) and
+-- relays the votes that count, with the answers' counts, as the tally (T); every copy shows the
+-- tally it holds (Council.Votes). The votes are advice: the loot master awards (Owed.Award, method
+-- LOOT_COUNCIL), and the call's votes go once its R has left.
 local _, ns = ...
 
 local Council = {}
@@ -24,6 +29,14 @@ local function log(text) ns.Log("Council: " .. text) end
 -- queue lost to a /reload is sent again. pending: what was queued for each sid;copy;call;name and
 -- hasn't left yet.
 local relaying, pending = {}, {}
+-- The votes, by owner;sid;copy;call. ballots, on the loot master's copy: by voter, their newest vote
+-- { person (false when withdrawn or no longer counting), at, council }; mine, on every copy: the
+-- player's own vote { person (false when withdrawn), council (the since it was given under) }. Both
+-- saved in Session.saved (ballots, votes); a call's go once it is no longer open.
+local ballots, mine = {}, {}
+-- The calls (sid;copy;call) whose T waits in the queue: it is built as it leaves, so it carries the
+-- newest tally, and no second one is queued.
+local tallying = {}
 -- Seconds before a relay the full queue refused is tried again.
 local RETRY = 5
 local retrying = false
@@ -31,8 +44,10 @@ local relayAll
 
 ns.On("ADDON_LOADED", function(addon)
   if addon ~= ns.name then return end
-  if type(ns.Session.saved.relaying) ~= "table" then ns.Session.saved.relaying = {} end
-  relaying = ns.Session.saved.relaying
+  for _, field in ipairs({ "relaying", "ballots", "votes" }) do
+    if type(ns.Session.saved[field]) ~= "table" then ns.Session.saved[field] = {} end
+  end
+  relaying, ballots, mine = ns.Session.saved.relaying, ns.Session.saved.ballots, ns.Session.saved.votes
 end)
 
 -- Choosing the council ---------------------------------------------------------------------------
@@ -294,6 +309,8 @@ end
 
 -- An answer the loot master's copy kept (a W or an X, from the player named by the game or its own
 -- player): a Want it is relayed as W; a Pass after wanting it, or after being added by hand, as -.
+-- An answer also changes the tally's counts.
+local tallySoon
 ns.Session.onAnswer = function(fields, name)
   if not openRequest(fields.sid, fields.copy, fields.call) then return end
   local key = table.concat({ fields.sid, fields.copy, fields.call }, ";")
@@ -303,6 +320,7 @@ ns.Session.onAnswer = function(fields, name)
   elseif now and now ~= "-" then
     mean(fields.sid, fields.copy, fields.call, name, "-")
   end
+  tallySoon()
 end
 
 -- The loot master adds name (a group member, such as someone without the add-on) to the copy's open
@@ -355,5 +373,275 @@ function Council.Seen(sid, copy, call)
   return list
 end
 
+-- Votes ------------------------------------------------------------------------------------------
+
+-- name's since on the owner's council held (the rev of the U that last added them), or nil when
+-- they aren't on it.
+local function sinceOn(owner, name)
+  for _, member in ipairs((ns.SessionStore.Council(owner) or {}).members or {}) do
+    if member.name == name then return member.since end
+  end
+end
+
+-- Whether name wants the call's copy on the owner's copy as held: an A of W or H.
+local function wants(owner, sid, copy, call, name)
+  local held = ns.SessionStore.Relays(owner, sid, copy, call)[name]
+  return held ~= nil and held.answer ~= "-"
+end
+
+-- The owner's open council request on the copy (its L fields), or nil.
+local function councilCall(owner, sid, copy)
+  local open = owner and ns.SessionStore.OpenCall(owner, sid, copy)
+  return open and open.mode == "LC" and open or nil
+end
+
+-- The loot master's copy counts a vote from voter, the sender the game names or its own player: their
+-- newest by at replaces their earlier one for the call (a lower or equal at changes nothing).
+local function count(fields, voter)
+  local key = table.concat({ fields.sid, fields.copy, fields.call }, ";")
+  local earlier = (ballots[key] or {})[voter]
+  if earlier and fields.at <= earlier.at then return end
+  ns.Session.Keep()
+  ballots[key] = ballots[key] or {}
+  ballots[key][voter] = { person = fields["for"] or false, at = fields.at, council = fields.council }
+  log(voter .. (fields["for"] and (" voted for " .. fields["for"]) or " withdrew their vote") .. ".")
+  tallySoon()
+end
+
+-- A V that Session's sender rule accepted (10.9): counted for the sender the game names, never a
+-- name inside it.
+ns.Session.onVote = function(fields, sender)
+  if not openRequest(fields.sid, fields.copy, fields.call) then return end
+  count(fields, sender)
+end
+
+-- The player votes for person (nil withdraws the vote) on the game-named loot master's open council
+-- request for the copy: whispered to the loot master as a V, under the council that last added the
+-- player; on the loot master's own copy counted there and never sent. Changeable until the award.
+-- Returns true (with "already" for the same vote again), or nil and why: "no loot master", "no call"
+-- (no open council request), "not on the council", "doesn't want it" or Session.Send's.
+function Council.Vote(sid, copy, person)
+  local master = ns.Roles.LootMaster()
+  if not master then return nil, "no loot master" end
+  local open = councilCall(master, sid, copy)
+  if not open then return nil, "no call" end
+  local since = sinceOn(master, me())
+  if not since then return nil, "not on the council" end
+  person = person and bare(person) or nil
+  if person and not wants(master, sid, copy, open.rev, person) then return nil, "doesn't want it" end
+  local key = table.concat({ master, sid, copy, open.rev }, ";")
+  local given = mine[key]
+  if given and given.council == since and given.person == (person or false) then return true, "already" end
+  local fields = { kind = "V", sid = sid, copy = copy, call = open.rev, council = since, ["for"] = person }
+  if ns.IsPlayer(master) then
+    fields.at = ns.Session.NextStamp("vote:" .. key)
+    ns.Session.SetLastStamp("vote:" .. key, fields.at)
+  else
+    local ok, why = ns.Session.Send("V", fields, { to = master, stamps = { at = "vote:" .. key } })
+    if not ok then return nil, why end
+  end
+  ns.Session.Keep()
+  mine[key] = { person = person or false, council = since }
+  if ns.IsPlayer(master) then count(fields, me()) end
+  ns.Session.Changed()
+  return true
+end
+
+-- The tally, on the loot master's copy -----------------------------------------------------------
+
+-- The group's bare names, the player first.
+local function groupNames()
+  local list = { me() }
+  local function add(name)
+    if name and not ns.IsPlayer(name) then list[#list + 1] = bare(name) end
+  end
+  if IsInRaid() then
+    for i = 1, GetNumGroupMembers() do add((GetRaidRosterInfo(i))) end
+  else
+    for i = 1, GetNumGroupMembers() - 1 do add(ns.UnitName("party" .. i)) end
+  end
+  return list
+end
+
+-- Forgets the votes of calls no longer open, and stops counting (keeping its at, so a late V changes
+-- nothing) each vote whose voter is off the council held, was last added after it, or has left the
+-- group, or whose person no longer wants it (10.10): such a vote never comes back, and its voter may
+-- vote again. On every copy, forgets the player's own votes on calls no longer open.
+local function prune()
+  for key in pairs(mine) do
+    local owner, sid, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
+    local open = owner and councilCall(owner, sid, tonumber(copy))
+    if not open or open.rev ~= tonumber(call) then mine[key] = nil end
+  end
+  for key, voters in pairs(ballots) do
+    local sid, copy, call = key:match("^(%w+);(%d+);(%d+)$")
+    copy, call = tonumber(copy), tonumber(call)
+    if not openRequest(sid, copy, call) then
+      ballots[key] = nil
+    else
+      for voter, ballot in pairs(voters) do
+        local since = sinceOn(me(), voter)
+        local counts = since and since <= ballot.council and (ns.IsPlayer(voter) or ns.Hub.InGroup(voter))
+          and wants(me(), sid, copy, call, ballot.person)
+        if ballot.person and not counts then
+          log(voter .. "'s vote for " .. ballot.person .. " no longer counts.")
+          ballot.person = false
+        end
+      end
+    end
+  end
+end
+
+-- The tally of the open council request as it stands: { council, passed, waiting, noaddon, votes =
+-- { { voter, person } } in the council's order }. Of the group, passed counts those whose answer
+-- held is a Pass; waiting those with no answer and not added by hand; noaddon those of them whose
+-- add-on hasn't been heard (Presence).
+local function tallyOf(sid, copy, call)
+  prune()
+  local council = ns.SessionStore.Council(me())
+  local answers = ns.SessionStore.Answers(me(), sid, copy, call)
+  local relays = ns.SessionStore.Relays(me(), sid, copy, call)
+  local passed, waiting, noaddon = 0, 0, 0
+  for _, name in ipairs(groupNames()) do
+    local answer = answers[name]
+    if answer and answer.kind == "X" then
+      passed = passed + 1
+    elseif not answer and not (relays[name] and relays[name].answer == "H") then
+      waiting = waiting + 1
+      if not ns.Presence.Version(name) then noaddon = noaddon + 1 end
+    end
+  end
+  local votes, voters = {}, ballots[table.concat({ sid, copy, call }, ";")] or {}
+  for _, member in ipairs(council and council.members or {}) do
+    local ballot = voters[member.name]
+    if ballot and ballot.person then votes[#votes + 1] = { voter = member.name, person = ballot.person } end
+  end
+  return { council = council and council.rev, passed = math.min(passed, 40), waiting = math.min(waiting, 40),
+    noaddon = math.min(noaddon, 40), votes = votes }
+end
+
+-- A tally as compared: its council, counts and votes.
+local function said(tally)
+  local parts = { tostring(tally.council), tally.passed, tally.waiting, tally.noaddon }
+  for _, vote in ipairs(tally.votes or {}) do parts[#parts + 1] = vote.voter .. "=" .. vote.person end
+  return table.concat(parts, ";")
+end
+
+-- Queues the T of the copy's open council request when what it would say differs from the tally held
+-- and none waits: built as it leaves, so it carries the tally of that moment, and applied to this
+-- copy's store then. Dropped unsent once the request closes or this copy stops running the session.
+local function sendTally(sid, copy, call)
+  local key = table.concat({ sid, copy, call }, ";")
+  if tallying[key] then return end
+  local now = tallyOf(sid, copy, call)
+  if not now.council then return end
+  local held = ns.SessionStore.Tally(me(), sid, copy, call)
+  if held and said(held) == said(now) then return end
+  local fields = { kind = "T", sid = sid, copy = copy, call = call }
+  for field, value in pairs(now) do fields[field] = value end
+  tallying[key] = true
+  local ok, why = ns.Session.Send("T", fields, { stamps = { rev = "copy:" .. sid .. ":" .. copy },
+    still = function()
+      local still = ns.Session.Running() and openRequest(sid, copy, call) ~= nil
+      if not still then tallying[key] = nil end
+      return still
+    end,
+    sent = function(values)
+      tallying[key] = nil
+      for field, value in pairs(tallyOf(sid, copy, call)) do fields[field] = value end
+      local applied = {}
+      for field, value in pairs(fields) do applied[field] = value end
+      applied.rev = values.rev
+      ns.SessionStore.Apply(me(), applied)
+    end })
+  if not ok then
+    tallying[key] = nil
+    log("didn't send the tally: " .. why .. ".")
+    if why == "the sending queue is full" and not retrying then
+      retrying = true
+      C_Timer.After(RETRY, function()
+        retrying = false
+        relayAll()
+        tallySoon()
+      end)
+    end
+  end
+end
+
+-- Sends the tally of every open council request on the loot master's own copy that it no longer
+-- matches: after a vote, an answer, a relay, a council (U) or the group changes, and when a request
+-- opens. One the queue lost to a /reload is sent again then.
+local function tallyAll()
+  prune()
+  if not ns.Session.Running() then return end
+  for _, session in ipairs(ns.SessionStore.List()) do
+    if session.owner == me() and not session.ended then
+      for copy in pairs(session.items) do
+        local open = councilCall(me(), session.sid, copy)
+        if open then sendTally(session.sid, copy, open.rev) end
+      end
+    end
+  end
+end
+
+-- tallyAll once the moment's changes are done: never from inside a message leaving the queue, which
+-- a T queued there would send again.
+local due = false
+tallySoon = function()
+  if due then return end
+  due = true
+  C_Timer.After(0, function()
+    due = false
+    tallyAll()
+  end)
+end
+
+-- What the council sees of the votes on the game-named loot master's open council request for the
+-- copy, on any copy, from the newest T and U held (SessionStore.Votes): { call, votes = { { voter,
+-- person } }, counts = { [person] = votes }, passed, waiting, noaddon (nil before any T), mine (the
+-- player's own vote as this copy sent or counted it, nil for none; shown whether the T agrees yet or
+-- not) }. Nil with no open council request.
+function Council.Votes(sid, copy)
+  local master = ns.Roles.LootMaster()
+  local open = councilCall(master, sid, copy)
+  if not open then return nil end
+  local votes, counts = {}, {}
+  for i, vote in ipairs(ns.SessionStore.Votes(master, sid, copy, open.rev)) do
+    votes[i] = { voter = vote.voter, person = vote.person }
+    counts[vote.person] = (counts[vote.person] or 0) + 1
+  end
+  local tally = ns.SessionStore.Tally(master, sid, copy, open.rev) or {}
+  local given = mine[table.concat({ master, sid, copy, open.rev }, ";")]
+  local since = sinceOn(master, me())
+  return { call = open.rev, votes = votes, counts = counts, passed = tally.passed, waiting = tally.waiting,
+    noaddon = tally.noaddon,
+    mine = given and given.person and since == given.council and given.person or nil }
+end
+
+-- At login or /reload: the player's own vote the /reload may have caught in the queue is whispered
+-- again while its call is open and they are on the council under which they gave it (put back on
+-- since, they vote again), out of practice mode.
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+  if not (isLogin or isReload) or ns.Practice() then return end
+  local master = ns.Roles.LootMaster()
+  for key, given in pairs(mine) do
+    local owner, sid, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
+    copy, call = tonumber(copy), tonumber(call)
+    local open = owner == master and not ns.IsPlayer(master) and councilCall(master, sid, copy)
+    if open and open.rev == call and sinceOn(master, me()) == given.council then
+      ns.Session.Send("V", { sid = sid, copy = copy, call = call, council = given.council,
+        ["for"] = given.person or nil },
+        { to = master, stamps = { at = "vote:" .. key }, still = function() return not ns.Practice() end })
+    end
+  end
+end)
+
 ns.Session.OnChange(relayAll)
+ns.Session.OnChange(tallySoon)
 ns.On("PLAYER_ENTERING_WORLD", relayAll)
+ns.On("PLAYER_ENTERING_WORLD", tallySoon)
+ns.On("GROUP_ROSTER_UPDATE", tallySoon)
+-- Presence loads after this file.
+ns.On("ADDON_LOADED", function(addon)
+  if addon == ns.name then ns.Presence.OnChange(tallySoon) end
+end)
