@@ -49,7 +49,7 @@ describe("the officers' window", function()
     assert.are.equal(button, ns.UI.practiceBox.points[1].relativeTo) -- the checkbox sits left of it
     wow.click(function() button:GetScript("OnClick")(button) end)
     assert.is_true(ns.TestDrop.IsOpen())
-    assert.is_true(ns.PopupFrame.frame:IsShown())
+    assert.is_false(ns.PopupFrame.frame:IsShown()) -- the loot list shows its copies instead (#298)
     wow.slash("/bf practice")
     assert.is_false(button:IsShown())
     assert.is_false(ns.TestDrop.IsOpen())

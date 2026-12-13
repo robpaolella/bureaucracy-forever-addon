@@ -178,7 +178,6 @@ describe("long names in the officers' window", function()
       end
       wow.openLoot(items)
       local frame = ns.PopupFrame.frame
-      assert.is_true(frame:IsShown())
       noOverlap(frame)
       for _, row in ipairs(ns.PopupFrame.rows()) do
         if row:IsShown() then
