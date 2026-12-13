@@ -3,11 +3,11 @@
 -- settings-paste-error, settings-crowded and settings-not-guild states), built from the toolkit alone.
 -- One page that scrolls, its heading included, of cards: Site connection (the helper, or the paste
 -- box and Load), Raid sync (officer mode only: the run and who chose it, Change raid, Not a guild run,
--- the loaded raids with Remove on a pasted one, and Awards out; the awards made with no raid are
--- #322's) and This add-on (practice mode for officers, the minimap button, window size and the
--- version). Every decision is Sync's (#218, #219): this file draws them and asks their questions in a
--- notice. Window builds it into its Settings section (Settings.Page, Settings.Build) and redraws it
--- with the window (Settings.Refresh).
+-- the loaded raids with Remove on a pasted one, the awards made with no raid with Attach and Discard,
+-- and Awards out) and This add-on (practice mode for officers, the minimap button, window size and
+-- the version). Every decision is Sync's (#218, #219): this file draws them and asks their questions
+-- in a notice. Window builds it into its Settings section (Settings.Page, Settings.Build) and redraws
+-- it with the window (Settings.Refresh).
 -- Assumed, not seen in the game: the page's ScrollFrame clips the cards; a menu opened from the page,
 -- parented to the window, isn't clipped by it.
 local _, ns = ...
@@ -48,6 +48,10 @@ Settings.LOADED = "Loaded raids"
 Settings.RAID_COLUMNS = { "Raid", "Starts", "Signed up", "Awards", "From" }
 Settings.THIS_RUN, Settings.HELPER_FROM, Settings.PASTED_FROM, Settings.REMOVE = "This run", "Helper",
   "Pasted %s", "Remove"
+Settings.NO_RAID_LEAD = "%s %s linked to a raid."
+Settings.NO_RAID_TEXT = "They were made before a raid was chosen, so they haven't gone to the site."
+Settings.NO_RAID_COLUMNS = { "Item", "Winner", "How", "Time" }
+Settings.ATTACH_TO, Settings.ATTACH, Settings.DISCARD = "Attach to", "Attach", "Discard"
 Settings.CHOOSE = "Choose a raid"
 Settings.OUT = "Awards out"
 Settings.HELPER_OUT = "The helper sends awards to the site when you log out or type /reload."
@@ -74,8 +78,11 @@ local INNER = CONTENT - 2 * PAD          -- a card's content width
 local TITLE, TITLE_GAP, HELP_GAP, BLOCK = 20, 10, 4, 16
 local LABEL, ROW_PAD, ROW_GAP, NOTE_GAP = 16, 10, 2, 14
 local KEY, KEY_GAP, KV_LINE, KV_GAP = 120, 12, 18, 6
-local PICKER, MENU = 200, 320
+local PICKER, NOTE_SIDES, NOTE_TOP, MENU = 200, 12, 8, 320
 local RAID_WIDTHS = { 310, 150, 90, 80, 164 }
+local NO_RAID_WIDTHS = { 290, 250, 150, 104 }
+local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
+local HOW = { OPEN_ROLL = "Open roll", LOOT_COUNCIL = "Loot council" }
 
 local plain, clock, plural = ns.Sync.Plain, ns.Sync.Clock, ns.Sync.Plural
 
@@ -84,20 +91,20 @@ local function when(at) return date("%a %d %b %H:%M", at) end
 local function named(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
 
 -- What the page holds this session: the paste's error and whether it needs a newer add-on, the raid
--- picked under Awards out and the one copied.
+-- picked under Awards out and the one copied, and the raid picked to attach to.
 local view = {}
 local page -- the drawn page: { list, body, connection, sync, addon }
 
 -- Questions ----------------------------------------------------------------------------------
 
 -- Asks question (Sync's: { title, text, yes, no, apply }) in a notice in the middle of the screen;
--- Yes runs apply and redraws. In a boss fight it is held until the fight ends (DESIGN.md, Notice), a
--- later one replacing it. Esc closes it before the window: it sits in a named frame listed in
--- UISpecialFrames.
+-- Yes runs apply, then after(apply's result) when given, and redraws. In a boss fight it is held
+-- until the fight ends (DESIGN.md, Notice), a later one replacing it. Esc closes it before the
+-- window: it sits in a named frame listed in UISpecialFrames.
 local holder
-local function ask(question)
+local function ask(question, after)
   if ns.Window.InBossFight() then
-    Settings.held = question
+    Settings.held, Settings.heldAfter = question, after
     return
   end
   if not holder then
@@ -113,7 +120,8 @@ local function ask(question)
   local notice = Kit.Notice({ title = question.title, text = question.text, actions = {
     { words = question.no },
     { words = question.yes, primary = true, onClick = function()
-      question.apply()
+      local done = question.apply()
+      if after then after(done) end
       ns.Window.Refresh()
     end },
   } }, holder)
@@ -131,8 +139,9 @@ for _, event in ipairs({ "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) d
   ns.On(event, function()
     local question = Settings.held
     if not question or ns.Window.InBossFight() then return end
-    Settings.held = nil
-    ask(question)
+    local after = Settings.heldAfter
+    Settings.held, Settings.heldAfter = nil, nil
+    ask(question, after)
   end)
 end
 
@@ -487,6 +496,72 @@ local function raidTable(card)
   card.raids, card.raidsSig = tbl, sig
 end
 
+-- One no-raid award's How: its HR or SR pill and roll, or the method in words.
+local function howCell(award)
+  return function(row)
+    local frame = CreateFrame("Frame", nil, row)
+    frame:SetSize(NO_RAID_WIDTHS[3] - 2 * Kit.size.table.sides, Kit.size.pill.height)
+    local text = Kit.Text(frame, "body")
+    local roll = award.roll and ("Roll " .. award.roll) or ""
+    if award.method == "HR" or award.method == "SR" then
+      frame.pill = Kit.Pill(frame, award.method:lower(), award.method)
+      frame.pill:SetPoint("LEFT", frame, "LEFT", 0, 0)
+      text:SetPoint("LEFT", frame.pill, "RIGHT", 6, 0)
+      Kit.SetText(text, roll)
+    else
+      text:SetPoint("LEFT", frame, "LEFT", 0, 0)
+      local words = HOW[award.method]
+      Kit.SetText(text, words and words .. (roll ~= "" and " · " .. roll or "") or "–")
+    end
+    frame.text = text
+    return frame
+  end
+end
+
+-- The no-raid awards table's rows: the item (in its quality's colour), the winner (Disenchant/bank in
+-- fg-3), how it was won and when.
+function Settings.NoRaidRows(awards)
+  local rows = {}
+  for _, award in ipairs(awards) do
+    local name, _, quality = ns.GetItemInfo(award.item)
+    local rgb = ns.KitData.QUALITY[QUALITY[quality]]
+    local item = { name or ("Item " .. tostring(award.item)), colour = rgb or "fg",
+      icon = { 18, rgb or { Kit.Color("fg-3") } } }
+    local winner = award.method == "DISENCHANT_BANK" and { "Disenchant/bank", colour = "fg-3" }
+      or { award.char and named(award.char) or "", colour = "fg" }
+    rows[#rows + 1] = { award = award, cells = { item, winner, howCell(award), clock(award.at) },
+      sig = table.concat({ tostring(award.key), item[1], winner[1], tostring(award.method),
+        tostring(award.roll), tostring(award.at) }, "=") }
+  end
+  return rows
+end
+
+local function noRaidTable(card, awards)
+  local rows = Settings.NoRaidRows(awards)
+  local parts, cells = {}, {}
+  for i, row in ipairs(rows) do parts[i], cells[i] = row.sig, row.cells end
+  local sig = table.concat(parts, ";")
+  if card.noRaid and card.noRaidSig == sig then return end
+  if card.noRaid then card.noRaid:Hide() end
+  card.noRaid = Kit.Table(card, INNER, columns(Settings.NO_RAID_COLUMNS, NO_RAID_WIDTHS), cells)
+  card.noRaidSig = sig
+end
+
+-- Attach: moves the no-raid awards to the picked raid and sends them on.
+function Settings.Attach()
+  ns.Sync.Attach(view.attachChoice)
+  ns.Window.Refresh()
+end
+
+-- Discard: asks first; an award made while it asked asks again.
+function Settings.Discard()
+  local question = ns.Sync.DiscardQuestion()
+  if not question then return ns.Window.Refresh() end
+  return ask(question, function(done)
+    if not done then Settings.Discard() end
+  end)
+end
+
 -- Copy awards: shows the picked raid's text (the selected raid's until another is picked), selected,
 -- for Ctrl+C.
 function Settings.Copy()
@@ -519,6 +594,26 @@ local function buildSync(body)
     onClick = function(self) Settings.RaidMenu(self) end })
   card.raidsLabel = Kit.Text(card, "fieldLabel")
   Kit.SetText(card.raidsLabel, Settings.LOADED)
+
+  card.noRaidNote = Kit.NoteBar(card, "warn", INNER, Settings.NO_RAID_TEXT, " ")
+  card.attachLabel = Kit.Text(card, "help")
+  Kit.SetText(card.attachLabel, Settings.ATTACH_TO)
+  card.attachPicker = Kit.Picker(card, PICKER, Settings.CHOOSE)
+  card.attachPicker:SetScript("OnClick", function(self)
+    local picked = ns.Sync.NoRaid(view.attachChoice).picked
+    local items = {}
+    for i, raid in ipairs(ns.Raids.Status()) do
+      items[i] = raidItem(raid, picked ~= nil and picked.id == raid.id)
+    end
+    openMenu("attach", self, items, function(item)
+      view.attachChoice = item.choice
+      ns.Window.Refresh()
+    end)
+  end)
+  card.attach = KitControls.Button(card, "secondary", Settings.ATTACH, { ground = "ink-850",
+    onClick = Settings.Attach })
+  card.discard = KitControls.Button(card, "danger", Settings.DISCARD, { ground = "ink-850",
+    onClick = Settings.Discard })
 
   card.outLabel = Kit.Text(card, "fieldLabel")
   Kit.SetText(card.outLabel, Settings.OUT)
@@ -554,6 +649,28 @@ local function syncPill(card, officers)
   else
     statusPill(card, "ok", Settings.IN_SYNC:format(plural(#officers, "officer", "officers")))
   end
+end
+
+local function fillNoRaid(card)
+  local noRaid = ns.Sync.NoRaid(view.attachChoice)
+  local held = #noRaid.awards > 0
+  local pieces = { card.noRaidNote, card.attachLabel, card.attachPicker, card.attach, card.discard }
+  for _, piece in ipairs(pieces) do
+    piece:SetShown(held)
+  end
+  if held then
+    local n = #noRaid.awards
+    local lead = Settings.NO_RAID_LEAD:format(plural(n, "award", "awards"), n == 1 and "isn't" or "aren't")
+    card.noRaidNote.text:SetText(colourCode("warn") .. lead .. "|r " .. Settings.NO_RAID_TEXT)
+    noRaidTable(card, noRaid.awards)
+    pickerWords(card.attachPicker, noRaid.picked and plain(noRaid.picked.name) or Settings.CHOOSE)
+    if noRaid.attach then
+      KitControls.EnableButton(card.attach)
+    else
+      KitControls.DisableButton(card.attach, noRaid.attachWhy, "tooltip")
+    end
+  end
+  if card.noRaid then card.noRaid:SetShown(held) end
 end
 
 local function fillOut(card)
@@ -612,6 +729,7 @@ local function fillSync(card)
   card.off:SetShown(card.state ~= "off")
   card.guild:SetShown(card.state == "off")
   raidTable(card)
+  fillNoRaid(card)
   fillOut(card)
 end
 
@@ -624,6 +742,29 @@ local function putButtons(card, y, buttons)
     x = x + button:GetWidth() + Kit.space.controls
   end
   return true
+end
+
+local function layNoRaid(card, y)
+  y = y + BLOCK
+  local note = card.noRaidNote
+  if not Kit.Width(note.text) then return false end
+  note.text:SetWidth(INNER - 2 * NOTE_SIDES)
+  note:SetHeight(math.ceil(note.text:GetStringHeight()) + 2 * NOTE_TOP)
+  put(note, card, y)
+  y = y + note:GetHeight() + NOTE_GAP
+  put(card.noRaid, card, y)
+  y = y + card.noRaid:GetHeight() + 10
+  local label = Kit.Width(card.attachLabel)
+  if not label or card.attach:GetWidth() <= 2 * Kit.size.button.sides
+    or card.discard:GetWidth() <= 2 * Kit.size.button.sides then
+    return false
+  end
+  card.attachLabel:ClearAllPoints()
+  card.attachLabel:SetPoint("LEFT", card, "TOPLEFT", PAD, -(y + Kit.size.field.height / 2))
+  put(card.attachPicker, card, y, PAD + label + Kit.space.controls)
+  put(card.attach, card, y, PAD + label + Kit.space.controls + PICKER + Kit.space.controls)
+  put(card.discard, card, y, PAD + INNER - card.discard:GetWidth())
+  return y + Kit.size.button.height
 end
 
 local function laySync(card)
@@ -647,6 +788,11 @@ local function laySync(card)
   y = y + LABEL + 4
   put(card.raids, card, y)
   y = y + card.raids:GetHeight()
+
+  if card.noRaidNote:IsShown() then
+    y = layNoRaid(card, y)
+    if not y then return false end
+  end
 
   y = y + BLOCK
   put(card.outLabel, card, y)
@@ -811,5 +957,5 @@ function Settings.Lay(section)
 end
 
 -- The session's page state, for the tests: the paste error, whether it links, and the raids picked
--- under Raid sync (copyPick and copied).
+-- under Raid sync (copyPick, copied, attachChoice).
 function Settings.View() return view end
