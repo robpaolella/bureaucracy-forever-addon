@@ -381,8 +381,10 @@ end
 
 local function signature(state)
   if not state.raid then return "choose:" .. state.choose[2] end
-  if state.missing then return "missing:" .. state.missing .. ":" .. state.raid.id .. state.raid.name end
   local note = state.other and (state.groupRaid.id .. state.groupRaid.name .. state.raid.name) or ""
+  if state.missing then
+    return "missing:" .. state.missing .. ":" .. state.raid.id .. state.raid.name .. note
+  end
   -- The player's own row counts as in the group only while grouped.
   return table.concat({ "lists", state.raid.id, note, tostring(IsInGroup()), rowSig(state.roster),
     rowSig(state.standby) }, "|")
@@ -394,6 +396,11 @@ local function drawBody(state)
   dyn:SetSize(CONTENT, 1)
   local pieces = {}
   local function add(piece, gap) pieces[#pieces + 1] = { piece = piece, gap = gap or LIST_GAP } end
+  if state.other then
+    local mine, theirs = plain(state.raid.name), plain(state.groupRaid.name)
+    add(Kit.NoteBar(dyn, "warn", CONTENT, Group.NOT_GROUPS_TEXT:format(mine, theirs), Group.NOT_GROUPS,
+      { Group.SHOW:format(theirs), function() Group.Pick(state.groupRaid.id) end }), 0)
+  end
   if not state.raid then
     local empty = Kit.EmptyState(dyn, CONTENT, EMPTY_HEIGHT, state.choose[1], state.choose[2])
     add(empty, 0)
@@ -406,14 +413,8 @@ local function drawBody(state)
         onClick = function() ns.Window.Select("settings") end })
       empty.go:SetPoint("TOP", empty.sentence, "BOTTOM", 0, -14)
     end
-    add(empty, 0)
+    add(empty, state.other and NOTE_GAP or 0)
   else
-    if state.other then
-      local mine, theirs = plain(state.raid.name), plain(state.groupRaid.name)
-      local note = Kit.NoteBar(dyn, "warn", CONTENT, Group.NOT_GROUPS_TEXT:format(mine, theirs),
-        Group.NOT_GROUPS, { Group.SHOW:format(theirs), function() Group.Pick(state.groupRaid.id) end })
-      add(note, 0)
-    end
     local first = true
     local function list(title, rows, standby, none)
       add(heading(dyn, title, rows), first and (state.other and NOTE_GAP or 0) or SECTION_GAP)
@@ -501,13 +502,12 @@ function Group.Refresh(section)
   Kit.SetCutText(page.picker.text, Group.PickerWords(state), PICKER - 2 * Kit.size.field.sides - 8 - 6)
   page.asOf:SetShown(state.asOf ~= nil)
   Kit.SetText(page.asOf, state.asOf or "")
-  -- The group's size shows with any raid, the add-on count only over lists.
-  local counted = state.raid ~= nil
-  page.group:SetShown(counted)
+  -- The group's size always shows, the add-on count only over lists.
+  local group, have, old = Group.Counts(state)
+  Kit.SetText(page.group, group)
+  page.group:Show()
   page.addons:SetShown(state.roster ~= nil)
-  if counted then
-    local group, have, old = Group.Counts(state)
-    Kit.SetText(page.group, group)
+  if state.roster then
     page.addons:SetText(have .. (old > 0 and " · " .. colourCode("warn") .. old .. " out of date|r" or ""))
   end
   local sig = signature(state)
@@ -516,7 +516,7 @@ function Group.Refresh(section)
     page.dyn = drawBody(state)
     page.sig = sig
     page.dyn:SetPoint("TOPLEFT", page.body, "TOPLEFT", 0,
-      -(counted and ROW_HEIGHT + ROW_GAP + ROW_HEIGHT + LIST_GAP or ROW_HEIGHT + LIST_GAP))
+      -(ROW_HEIGHT + ROW_GAP + ROW_HEIGHT + LIST_GAP))
   end
   local request = {}
   page.request = request
@@ -529,8 +529,7 @@ end
 -- Sizes the page: its padding, the heading and notes as Window lays them, the body (the toolbar and
 -- the lists) and 24 under it.
 function Group.Lay(section)
-  local counted = page.state and page.state.raid ~= nil
-  local top = (counted and ROW_HEIGHT + ROW_GAP + ROW_HEIGHT or ROW_HEIGHT) + LIST_GAP
+  local top = ROW_HEIGHT + ROW_GAP + ROW_HEIGHT + LIST_GAP
   local tall = dynHeight(page.dyn)
   page.body:SetHeight(top + tall)
   local head = TOP + section.head:GetHeight() + Kit.space.section

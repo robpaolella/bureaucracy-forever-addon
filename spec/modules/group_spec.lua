@@ -174,6 +174,9 @@ describe("the Group section", function()
       assert.are.equal("Choose a raid", empty.title:GetText())
       assert.are.equal("Choose a raid", strip(G.Drawn().picker.text:GetText()))
       assert.is_false(G.Drawn().asOf:IsShown())
+      assert.is_true(G.Drawn().group:IsShown())
+      assert.are.equal("You're not in a group", G.Drawn().group:GetText())
+      assert.is_false(G.Drawn().addons:IsShown())
     end)
   end)
 
@@ -451,6 +454,31 @@ describe("the Group section", function()
       assert.is_nil(empty.go)
       assert.are.equal("You're not in a group", G.Drawn().group:GetText())
     end)
+  end)
+
+  describe("a picked copy with no lists", function()
+    for _, origin in ipairs({ "pasted", "inbox" }) do
+      it("keeps the other-raid warning over a " .. origin .. " copy, following the group's raid", function()
+        load("raidaaaaa")
+        load("raidbbbbb", { name = "Hyjal Summit", startsAt = NOW + 5 * HOUR, roster = false,
+          standby = false }, origin)
+        assert(ns.Selection.ChooseRaid("raidaaaaa"))
+        open()
+        G.Pick("raidbbbbb")
+        local _, note, empty = drawn()
+        assert.are.equal(WARN .. "Not the group's raid.|r These are Hyjal Summit's lists; the group's "
+          .. "raid is Onyxia's Lair. Invites go to the people shown.", note.text:GetText())
+        assert.is_truthy(empty)
+        wow.click(function() note.button.scripts.OnClick(note.button) end)
+        local _, none = drawn()
+        assert.is_nil(none)
+        -- the group's raid changes while the other is shown
+        G.Pick("raidbbbbb")
+        assert(ns.Selection.ChooseOff())
+        local _, gone = drawn()
+        assert.is_nil(gone)
+      end)
+    end
   end)
 
   describe("an empty list", function()
