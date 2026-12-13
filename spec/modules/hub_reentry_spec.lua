@@ -148,4 +148,26 @@ describe("Hub's queue after a callback raises (#350)", function()
     assert.are.equal(1, #wow.addonMessages)
     assert.are.equal("Zoé Brûlé", wow.addonMessages[1].target)
   end)
+
+  it("keeps the message a raising left callback queued", function()
+    local ns = wow.start()
+    wow.state.player = "Rae Quill"
+    wow.state.group, wow.state.groupIsRaid = { "Rae Quill", "Bo Marsh" }, true
+    ns.Presence.muted = true
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+    wow.addonMessages = {}
+    pcall(function()
+      ns.Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1, build = function() return { "a" } end,
+        left = function()
+          ns.Hub.QueueSession({ prefix = "BFSESS1", kind = "C", size = 1,
+            build = function() return { "b" } end })
+          error("boom")
+        end })
+    end)
+    for _ = 1, 5 do
+      wow.state.time = wow.state.time + 1
+      wow.advance(1)
+    end
+    assert.are.same({ "a", "b" }, { wow.addonMessages[1].text, wow.addonMessages[2].text })
+  end)
 end)

@@ -429,13 +429,18 @@ pump = function()
   if fighting or #queue == 0 then return end
   local wait = nextAt - GetTime()
   if wait <= 0 then
+    local head = queue[1]
     sending = true
     local ok, result = pcall(sendHead)
     sending = false
     if not ok then
       -- A callback raised: a message that failed while being built can never be sent, so it goes;
       -- the queue carries on after the usual pace, then the error is passed on.
-      if queue[1] and queue[1].build and not queue[1].bodies then table.remove(queue, 1) end
+      if head.build and not head.bodies then
+        for i, message in ipairs(queue) do
+          if message == head then table.remove(queue, i) break end
+        end
+      end
       nextAt = GetTime() + PACE
       if #queue > 0 then
         waiting = true
