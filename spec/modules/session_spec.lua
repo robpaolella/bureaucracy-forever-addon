@@ -1632,6 +1632,41 @@ describe("The loot session (#242)", function()
       assert.equal(1, asks())
     end)
 
+    it("lets the player pass again after a /reload when their Pass was still waiting to be sent", function()
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      receive(B2)
+      receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
+      tick(3)
+      wow.bossFight(true)
+      assert.is_true(Session.Pass("s7k2m4", 2))
+      assert.is_true(Session.View()[1].copies[1].passed)
+      reload(function() wow.bossFight(false) end)
+      assert.is_false(Session.View()[1].copies[1].passed)
+      wow.addonMessages = {}
+      assert.same({ true }, { Session.Pass("s7k2m4", 2) })
+      tick(3)
+      local x = {}
+      for _, m in ipairs(sentTo()) do
+        if m[1]:find("^X;") then x[#x + 1] = m end
+      end
+      assert.equal(1, #x)
+      assert.equal(RAE, x[1][2])
+    end)
+
+    it("never sends two C less than 30 seconds apart, even when the game refused the first", function()
+      local times = {}
+      wow.state.sendResult = _G.Enum.SendAddonMessageResult.AddonMessageThrottle
+      wow.fire("PLAYER_ENTERING_WORLD", true, false)
+      for second = 1, 120 do
+        tick()
+        if second == 31 then Session.onIncomplete(RAE, "abc123") end
+        if second == 35 then wow.state.sendResult = nil end
+        if #sentTo() > #times then times[#times + 1] = second end
+      end
+      assert.equal(2, #times)
+      assert.is_true(times[2] - times[1] >= 30)
+    end)
+
     it("asks after the 10-second second look when an E's digest still differs", function()
       wow.fire("PLAYER_ENTERING_WORLD", true, false)
       tick(31)
@@ -1687,6 +1722,7 @@ describe("The loot session (#242)", function()
       receive(B2)
       receive("L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Cy Orchard")
       assert.is_true(Session.Pass("s7k2m4", 2))
+      tick(3)
       reload()
       assert.same({ true, "already" }, { Session.Pass("s7k2m4", 2) })
       assert.is_true(Session.View()[1].copies[1].passed)

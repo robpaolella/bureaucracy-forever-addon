@@ -129,11 +129,15 @@ describe("SessionStore", function()
     receive(B2)
     assert.is_true(Store.Lacking(RAE)) -- copy 1 of 2 isn't listed
     receive(B1)
-    receive(R1)
     receive(R2)
     assert.is_false(Store.Lacking(RAE))
     assert.same({}, Store.Summarize(RAE, decode("E;1792001305;;s7k2m4:ab3f1235")))
-    assert.is_true(Store.Differs(RAE)) -- the undo is missing
+    assert.is_true(Store.Differs(RAE)) -- copy 1's award and copy 2's undo are missing
+    -- A late message from before the E repairs only part of it: the difference stays.
+    receive(R1)
+    assert.is_true(Store.Differs(RAE))
+    receive(UNDO2)
+    assert.is_false(Store.Differs(RAE))
     assert.is_nil(Store.Summarize(RAE, decode("E;1792001300;;")))
     -- A change after the E: its digest no longer says what the loot master holds.
     Store.Apply(RAE, ns.Session.Kind("R").decode("R;s7k2m4;2;1792001400;N;;;;"))

@@ -19,10 +19,6 @@ local TWO32 = 2 ^ 32
 -- newest E: { at, sessions = { [sid] = digest } }. Replaced by the saved tables at ADDON_LOADED.
 local saved = { sessions = {}, answers = {}, summaries = {} }
 
--- In memory only: a count of every change applied, the count at each session's last change, and
--- the count when each owner's newest E arrived, so a later change shows that E's digest is stale.
-local serial, changedAt, summaryAt = 0, {}, {}
-
 ns.On("ADDON_LOADED", function(addon)
   if addon ~= ns.name then return end
   saved = ns.Session.saved
@@ -41,11 +37,6 @@ local function held(owner, sid)
   ns.Session.Keep()
   saved.sessions[key] = saved.sessions[key] or { owner = owner, sid = sid, items = {} }
   return saved.sessions[key]
-end
-
-local function touched(owner, sid)
-  serial = serial + 1
-  changedAt[owner .. ";" .. sid] = serial
 end
 
 -- The session, as held (read it, never change it), or nil.
@@ -96,7 +87,6 @@ end
 -- Forgets every session: the player left the group (10.7).
 function SessionStore.Clear()
   saved.sessions, saved.answers, saved.summaries = {}, {}, {}
-  changedAt, summaryAt = {}, {}
 end
 
 -- Whether the owner's newest E (10.12) ends a session opened at at that it doesn't list.
@@ -128,7 +118,6 @@ function SessionStore.Apply(owner, fields)
     if copy.stage and fields.rev <= copy.stage.rev then return false end
     copy.stage = fields
   end
-  touched(owner, fields.sid)
   return true
 end
 
@@ -187,7 +176,6 @@ function SessionStore.Summarize(owner, fields)
   local listed = {}
   for _, entry in ipairs(fields.sessions) do listed[entry.sid] = entry.digest end
   saved.summaries[owner] = { at = fields.at, sessions = listed }
-  summaryAt[owner] = serial
   local ended = {}
   for _, session in pairs(saved.sessions) do
     if session.owner == owner and not session.ended and summaryEnds(owner, session.sid, session.at) then
@@ -217,15 +205,24 @@ end
 
 -- Whether this copy should ask the owner for a catch-up (10.12): it lacks something, or a session
 -- the owner's newest E lists has another digest here (one not held counts as different). A session
--- changed since that E arrived is skipped: the E no longer says what it holds, and the next E will.
--- An ended session is skipped too: nothing a catch-up sends could change it.
+-- holding a rev later than the E's at is skipped: that message left after the E (a stamp is never
+-- more than a second ahead, and the queue sends one a second, so each sent before it has a rev at or
+-- before its at), so the E no longer says what it holds, and the next E will. An ended session is
+-- skipped too: nothing a catch-up sends could change it.
+local function newer(session, at)
+  for _, copy in pairs(session.items) do
+    if (copy.listing and copy.listing.rev > at) or (copy.stage and copy.stage.rev > at) then return true end
+  end
+  return false
+end
+
 function SessionStore.Differs(owner)
   if SessionStore.Lacking(owner) then return true end
   local summary = saved.summaries[owner]
   for sid, digest in pairs(summary and summary.sessions or {}) do
-    local key = owner .. ";" .. sid
-    local stale = (changedAt[key] or 0) > (summaryAt[owner] or 0)
-    if not stale and not SessionStore.Ended(owner, sid) and SessionStore.Digest(owner, sid) ~= digest then
+    local session = find(owner, sid)
+    if not session then return true end
+    if not session.ended and not newer(session, summary.at) and SessionStore.Digest(owner, sid) ~= digest then
       return true
     end
   end
