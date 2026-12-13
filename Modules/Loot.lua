@@ -466,29 +466,11 @@ local function newRow(parent)
   return row
 end
 
--- Picks the bag copy (its id) for an unresolved drop. When that leaves one other drop of its take
--- (the same item and corpse, never matched to a copy, awarded to no one) and one bag copy no drop
--- claims, the pairing is certain, so that copy is picked for it. A drop that had a copy, or an award,
--- is never paired by itself.
+-- Picks the bag copy (its id) for an unresolved drop. Each copy is picked by the loot master, never
+-- by elimination: a copy left over may be one of their own that was in the bags before (#229 review).
 function Loot.Pick(id, guid)
-  local drop = ns.Drops.Get(id)
-  if not drop or not ns.Drops.Pick(id, guid) then return false end
+  if not ns.Drops.Pick(id, guid) then return false end
   open[id] = nil
-  if drop.copy or drop.key then return true end
-  local others = {}
-  for _, d in ipairs(ns.Drops.List("unresolved")) do
-    if d.item == drop.item and d.corpse == drop.corpse and not d.copy and not d.key then
-      others[#others + 1] = d
-    end
-  end
-  local left = {}
-  for _, c in ipairs(unclaimed(drop.item)) do
-    if c.guid then left[#left + 1] = c end
-  end
-  if #others == 1 and #left == 1 and #unclaimed(drop.item) == 1 then
-    ns.Drops.Pick(others[1].id, left[1].guid)
-    open[others[1].id] = nil
-  end
   return true
 end
 
@@ -526,9 +508,7 @@ local function insetWords(row, model)
         inset.picks[n] = button
       end
     end
-    local other = model.index and model.unresolved == 2 and (model.index == 1 and 2 or 1)
-    Kit.SetText(inset.note, "Both are the same item; picking one tells the add-on which copy goes to whom."
-      .. (other and (" The other copy is then copy " .. other .. ".") or ""))
+    Kit.SetText(inset.note, "Both are the same item; picking one tells the add-on which copy goes to whom.")
     inset.note:Show()
   else
     local group = model.group

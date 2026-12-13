@@ -386,15 +386,24 @@ describe("the loot list", function()
       assert.same({ "Bag 1, slot 4", "Bag 3, slot 12" },
         { inset.picks[1].label:GetText(), inset.picks[2].label:GetText() })
       assert.equal(("Bag 3, slot 12"):len() * 6 + 20, inset.picks[2]:GetWidth())
-      assert.equal("Both are the same item; picking one tells the add-on which copy goes to whom. The other"
-        .. " copy is then copy 2.", inset.note:GetText())
+      assert.equal("Both are the same item; picking one tells the add-on which copy goes to whom.",
+        inset.note:GetText())
       -- The row grows to hold its inset; the next row moves down.
       assert.is_true(rows[1]:GetHeight() > 54)
       assert.equal(-rows[1]:GetHeight(), rows[2].points[1].y)
       wow.click(function() inset.picks[2].scripts.OnClick(inset.picks[2]) end)
       assert.equal("held", ns.Drops.Get(a).state)
       assert.equal("gB", ns.Drops.Get(a).copy)
-      -- The other copy is then the other drop's: both rows are answered again.
+      -- The other drop is picked by hand too, from the copy left: never by elimination.
+      assert.equal("unresolved", ns.Drops.Get(b).state)
+      wow.advance(1)
+      local second = drawn()[2]
+      assert.is_true(second.which:IsShown())
+      wow.click(function() second.pick.scripts.OnClick(second.pick) end)
+      wow.advance(1)
+      assert.equal(1, #second.inset.picks)
+      assert.equal("Bag 1, slot 4", second.inset.picks[1].label:GetText())
+      wow.click(function() second.inset.picks[1].scripts.OnClick(second.inset.picks[1]) end)
       assert.same({ "held", "gA" }, { ns.Drops.Get(b).state, ns.Drops.Get(b).copy })
       wow.advance(1)
       assert.same({ "Hard reserve: " .. MAELIS .. ". Award?", "Soft reserve: " .. BRANNOC .. ". Award?" },
@@ -422,7 +431,7 @@ describe("the loot list", function()
       assert.is_false(ns.Loot.Pick(ids[2], "g2")) -- that copy is taken
     end)
 
-    it("never pairs a copy with an older drop that had its own copy or an award", function()
+    it("never pairs a leftover copy with another drop by itself", function()
       load()
       local old = hold(6)
       assert(ns.Drops.Award(old, "k1", CORWIN))
