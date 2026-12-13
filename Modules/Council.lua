@@ -37,6 +37,10 @@ local ballots, mine = {}, {}
 -- The calls (sid;copy;call) whose T waits in the queue: it is built as it leaves, so it carries the
 -- newest tally, and no second one is queued.
 local tallying = {}
+-- The calls whose last T was built but the game hasn't yet taken all of: the token of that send.
+-- Saved (Session.saved.tallyUnsent), so a /reload that loses it from the queue sends it again even
+-- though this copy's store already holds it.
+local unsent = {}
 -- Seconds before a relay the full queue refused is tried again.
 local RETRY = 5
 local retrying = false
@@ -44,10 +48,11 @@ local relayAll
 
 ns.On("ADDON_LOADED", function(addon)
   if addon ~= ns.name then return end
-  for _, field in ipairs({ "relaying", "ballots", "votes" }) do
+  for _, field in ipairs({ "relaying", "ballots", "votes", "tallyUnsent" }) do
     if type(ns.Session.saved[field]) ~= "table" then ns.Session.saved[field] = {} end
   end
   relaying, ballots, mine = ns.Session.saved.relaying, ns.Session.saved.ballots, ns.Session.saved.votes
+  unsent = ns.Session.saved.tallyUnsent
 end)
 
 -- Choosing the council ---------------------------------------------------------------------------
@@ -310,7 +315,7 @@ end
 -- An answer the loot master's copy kept (a W or an X, from the player named by the game or its own
 -- player): a Want it is relayed as W; a Pass after wanting it, or after being added by hand, as -.
 -- An answer also changes the tally's counts.
-local tallySoon
+local tallySoon, prune
 ns.Session.onAnswer = function(fields, name)
   if not openRequest(fields.sid, fields.copy, fields.call) then return end
   local key = table.concat({ fields.sid, fields.copy, fields.call }, ";")
@@ -421,6 +426,7 @@ end
 -- Returns true (with "already" for the same vote again), or nil and why: "no loot master", "no call"
 -- (no open council request), "not on the council", "doesn't want it" or Session.Send's.
 function Council.Vote(sid, copy, person)
+  prune()
   local master = ns.Roles.LootMaster()
   if not master then return nil, "no loot master" end
   local open = councilCall(master, sid, copy)
@@ -466,12 +472,23 @@ end
 -- Forgets the votes of calls no longer open, and stops counting (keeping its at, so a late V changes
 -- nothing) each vote whose voter is off the council held, was last added after it, or has left the
 -- group, or whose person no longer wants it (10.10): such a vote never comes back, and its voter may
--- vote again. On every copy, forgets the player's own votes on calls no longer open.
-local function prune()
-  for key in pairs(mine) do
+-- vote again. On every copy, forgets the player's own votes on calls no longer open, and one for
+-- someone no longer listed, which the loot master's copy no longer counts: voting for them again is
+-- a new vote, and a /reload never sends the old one again.
+prune = function()
+  for key, given in pairs(mine) do
     local owner, sid, copy, call = key:match("^(.+);(%w+);(%d+);(%d+)$")
-    local open = owner and councilCall(owner, sid, tonumber(copy))
-    if not open or open.rev ~= tonumber(call) then mine[key] = nil end
+    copy, call = tonumber(copy), tonumber(call)
+    local open = owner and councilCall(owner, sid, copy)
+    if not open or open.rev ~= call then
+      mine[key] = nil
+    elseif given.person and not wants(owner, sid, copy, call, given.person) then
+      mine[key] = nil
+    end
+  end
+  for key in pairs(unsent) do
+    local sid, copy, call = key:match("^(%w+);(%d+);(%d+)$")
+    if not openRequest(sid, tonumber(copy), tonumber(call)) then unsent[key] = nil end
   end
   for key, voters in pairs(ballots) do
     local sid, copy, call = key:match("^(%w+);(%d+);(%d+)$")
@@ -528,18 +545,20 @@ local function said(tally)
 end
 
 -- Queues the T of the copy's open council request when what it would say differs from the tally held
--- and none waits: built as it leaves, so it carries the tally of that moment, and applied to this
--- copy's store then. Dropped unsent once the request closes or this copy stops running the session.
+-- and none waits, or when the last one built hasn't wholly left (a /reload lost it): built as it
+-- leaves, so it carries the tally of that moment, and applied to this copy's store then. Dropped
+-- unsent once the request closes or this copy stops running the session.
 local function sendTally(sid, copy, call)
   local key = table.concat({ sid, copy, call }, ";")
   if tallying[key] then return end
   local now = tallyOf(sid, copy, call)
   if not now.council then return end
   local held = ns.SessionStore.Tally(me(), sid, copy, call)
-  if held and said(held) == said(now) then return end
+  if held and said(held) == said(now) and not unsent[key] then return end
   local fields = { kind = "T", sid = sid, copy = copy, call = call }
   for field, value in pairs(now) do fields[field] = value end
   tallying[key] = true
+  local built
   local ok, why = ns.Session.Send("T", fields, { stamps = { rev = "copy:" .. sid .. ":" .. copy },
     still = function()
       local still = ns.Session.Running() and openRequest(sid, copy, call) ~= nil
@@ -548,11 +567,17 @@ local function sendTally(sid, copy, call)
     end,
     sent = function(values)
       tallying[key] = nil
+      ns.Session.Keep()
+      built = values.rev
+      unsent[key] = built
       for field, value in pairs(tallyOf(sid, copy, call)) do fields[field] = value end
       local applied = {}
       for field, value in pairs(fields) do applied[field] = value end
       applied.rev = values.rev
       ns.SessionStore.Apply(me(), applied)
+    end,
+    left = function()
+      if unsent[key] == built then unsent[key] = nil end
     end })
   if not ok then
     tallying[key] = nil
@@ -637,6 +662,9 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
 end)
 
 ns.Session.OnChange(relayAll)
+-- At once, so a vote for someone no longer listed stops counting even if they are listed again
+-- before the next look.
+ns.Session.OnChange(function() prune() end)
 ns.Session.OnChange(tallySoon)
 ns.On("PLAYER_ENTERING_WORLD", relayAll)
 ns.On("PLAYER_ENTERING_WORLD", tallySoon)
