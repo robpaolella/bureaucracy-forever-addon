@@ -11,8 +11,12 @@
 -- copy; only the loot master's are enabled. A held copy is awarded through the owed ledger (Owed), a
 -- corpse copy handed over as the pop-up does (Popup.Give, Popup.GiveDB); each click first posts the
 -- lines waiting from a boss fight (Owed.PostWaiting), and a copy with no boss asks for it first. The
--- More menu is #312's, roll-off buttons #298's. To trade, Awards and Reserves show an empty state until
--- their builds (#246, #247).
+-- More menu is #312's, roll-off buttons #298's. To trade (#230) lists the owed ledger's copies, most
+-- urgent first (Loot.TradeRows): the winner, why, and the time left as a word and a colour, with
+-- Handed over, Undo and a More menu that gives the copy to someone else (Loot.TradeAct, Loot.ElseList);
+-- the pop-up beside the game's trade window (Loot.TradeView, Loot.RefreshTrade) is drawn from
+-- Trade.State whether or not the window is open. Awards and Reserves show an empty state until their
+-- builds (#246, #247).
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded.
 local _, ns = ...
