@@ -41,7 +41,6 @@ local dbMode = "db" -- which button's list is open: "db" or "council"
 local generation = 0 -- bumped by every LOOT_OPENED and LOOT_CLOSED, so a stale wait does nothing
 local open = false -- the loot window is open and the pop-up belongs to it
 local elseOpen -- the award key whose Give to someone else list is open
-local dismissed = false -- the officer closed the pop-up with its X; it stays shut for this loot window
 
 -- A piece of text styled like a game font. If the client has no font by that name the text still
 -- appears, in a plain font: a missing name must never stop the add-on loading.
@@ -122,7 +121,6 @@ local function build()
   end
   -- Closing a Test drop's pop-up ends the Test drop: there is no loot window to bring it back.
   frame.close:HookScript("OnClick", function()
-    dismissed = true
     ns.TestDrop.Close()
   end)
 
@@ -1121,7 +1119,8 @@ function PopupFrame.Refresh()
   frame.foot:SetText(model.foot .. (model.practice and PRACTICE_TAG or ""))
   frame:SetHeight(y + frame.foot:GetStringHeight() + PAD)
   frame.model = model
-  if not dismissed then frame:Show() end
+  -- The loot list in the add-on's window answers the corpse now (#298): the pop-up stays hidden.
+  frame:Hide()
   return model
 end
 
@@ -1138,7 +1137,7 @@ end
 
 ns.On("LOOT_OPENED", function()
   generation = generation + 1
-  open, dismissed = true, false
+  open = true
   recheckSoon(PopupFrame.Refresh())
 end)
 

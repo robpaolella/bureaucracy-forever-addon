@@ -13,9 +13,14 @@
 -- Disenchant/bank with no pick remembered opens the same award menu, and the name chosen becomes the
 -- raid's pick. A held copy is awarded through the owed ledger (Owed), a corpse copy handed over as the
 -- pop-up does (Popup.Give, Popup.GiveDB, Popup.GiveCouncil); each click first posts the lines waiting
--- from a boss fight (Owed.PostWaiting), and a copy with no boss asks for it first. Roll-off buttons and
--- Start an open roll instead are #298's. To trade (#230) lists the owed ledger's copies, most
--- urgent first (Loot.TradeRows): the winner, why, and the time left as a word and a colour, with
+-- from a boss fight (Owed.PostWaiting), and a copy with no boss asks for it first. A copy whose answer
+-- is a roll-off or an open roll has Start roll-off or Start open roll (#298; More adds Start an open
+-- roll instead), one roll-off reading rolls at a time: the row then shows the rolls arriving in an inset
+-- (Loot.Roll: called, done, tie, hidden), Award to the highest (or the name picked in the table), Re-roll
+-- the tie, Call again and Stop, and rolls the game hid are typed in (Loot.TypeRoll). Practice mode's
+-- made-up reserves answer the corpse's copies, and a Test drop's made-up copies are listed like a real
+-- loot window's, their awards and roll-offs working as practice. To trade (#230) lists the owed ledger's
+-- copies, most urgent first (Loot.TradeRows): the winner, why, and the time left as a word and a colour, with
 -- Handed over, Undo and a More menu that gives the copy to someone else (Loot.TradeAct, Loot.ElseList);
 -- the pop-up beside the game's trade window (Loot.TradeView, Loot.RefreshTrade) is drawn from
 -- Trade.State whether or not the window is open. Awards (#246) lists the selected raid's awards by boss
@@ -77,6 +82,30 @@ Loot.DB_TITLE = "Disenchant/bank: choose the character to give to."
 Loot.COULDNT = "It couldn't be done."
 Loot.FIGHT_REFUSAL = "Chat is locked in the boss fight. Hand it out when the fight ends."
 Loot.GROUP_PILL, Loot.WHICH_PILL = "Group not fully known", "Which copy?"
+-- Roll-offs (#298), in design B's words.
+Loot.START_ROLL, Loot.START_OPEN, Loot.OPEN_INSTEAD = "Start roll-off", "Start open roll",
+  "Start an open roll instead"
+Loot.REROLL, Loot.CALL_AGAIN, Loot.STOP = "Re-roll the tie", "Call again", "Stop"
+Loot.ROLL_FIGHT = "Rolls are hidden in a boss fight. Start it when the fight ends."
+Loot.ROLL_FIGHT_AGAIN = "Rolls are hidden in a boss fight. Call it again when the fight ends."
+Loot.ROLL_BUSY = "Another roll-off is reading rolls. Finish or stop it first."
+Loot.ROLL_NONE = "Nobody has rolled yet."
+Loot.ROLL_NONE_TYPED = "Type at least one roll first."
+Loot.ROLL_SAME = "Two of the typed rolls are the same. Change one, or call it again."
+Loot.ROLL_BAD = "A typed roll must be a whole number from 1 to 100."
+Loot.ROLL_HIDDEN = "The boss fight hid these rolls. Type them in as chat showed them."
+Loot.ROLL_HINTS = {
+  called = "Rolls show as they arrive. You can award before everyone has rolled.",
+  done = "Award goes to the highest roll. Pick another name in the table to award them instead.",
+  tie = "Re-roll posts a new call for the %s tied players only.",
+  hidden = "Chat showed the rolls as hidden in the fight. Type each one in; the highest is chosen. A roll"
+    .. " you leave empty counts as not rolled.",
+}
+Loot.ROLL_HEADINGS = { hr = "Hard reserve roll-off", sr = "Soft reserve roll-off", open = "Open roll" }
+Loot.ROLL_PILLS = { called = { "neutral", "Rolling" }, done = { "neutral", "Rolled" },
+  tie = { "warn", "Tie" }, hidden = { "warn", "Rolls hidden" } }
+Loot.ROLL_REFUSALS = { ["another roll"] = Loot.ROLL_BUSY, ["line too long"] = "The call is too long for a"
+  .. " chat line.", ["no tie"] = "Nobody is tied now.", ["no roll-off"] = "That roll-off has ended." }
 Loot.ELIGIBILITY = "The game only lets you trade this to someone who was there. If the trade is"
   .. " refused, award it again to someone else."
 
@@ -88,6 +117,10 @@ local BAR, INSET_LEFT, INSET_SIDES, INSET_TOP, INSET_GAP = 3, 40, 12, 10, 8
 local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP, HINT_GAP = 12, 8, 14, 14, 6, 10
 local ITEM_FONT, ITEM_SIZE = "Archivo-Medium", 16
 local MAX_CANDIDATES, MORE_AFTER = 40, 3
+-- The inset's table: its header and row heights (a row with a field is taller), its text's inset from the
+-- sides and a field's width.
+local MINI = { head = 22, row = 28, field = 32, sides = 8, fieldWidth = 52 }
+
 local MORE_WIDTH = 28 -- More: a square with the caret
 -- The menus' widths, and the award menu's greatest height (design B's), past which it scrolls.
 local MORE_MENU, MORE_MENU_WHY, AWARD_MENU, DB_MENU, AWARD_MOST = 240, 350, 280, 360, 300
@@ -174,6 +207,8 @@ end
 
 -- A copy's answer as parts: what the rules say, with the winners in their class colours.
 function Loot.AnswerParts(row)
+  local roll = not row.unresolved and Loot.Roll(row)
+  if roll then return roll.parts end
   if row.unresolved then
     return { { Loot.UNRESOLVED:format(row.unresolved == 2 and "two" or row.unresolved) } }
   end
@@ -202,6 +237,12 @@ local function resolve(row, ctx, earlier, cands)
   for _, a in ipairs(earlier) do awards[#awards + 1] = a end
   local args = { item = row.item, reserves = ctx.reserves, awards = awards, roster = ctx.roster,
     candidates = cands }
+  -- Practice: the made-up group and reserves stand in for the corpse's, as the pop-up's do.
+  local made = row.slot and ns.Practice() and ns.Popup.MadeUp(row.item)
+  if made then
+    args.reserves, args.roster, args.candidates, cands = { [row.item] = made.holders }, made.roster,
+      made.candidates, nil
+  end
   if cands then
     for _, name in ipairs(cands) do
       if name == "Unknown" then args.candidates = nil end -- a name not loaded skips nobody
@@ -210,7 +251,8 @@ local function resolve(row, ctx, earlier, cands)
   local resolved = ns.Rules.Resolve(args)
   local mode, names = resolved.mode, {}
   for i, h in ipairs(resolved.contenders) do names[i] = h.char end
-  row.names = names
+  row.names, row.users = names, {}
+  for _, h in ipairs(resolved.contenders) do row.users[ns.Rules.Bare(h.char)] = h.user end
   if mode == "hr-single" or (mode == "sr" and #names == 1) then
     row.kind = mode == "sr" and "sr" or "hr"
     row.user = resolved.contenders[1].user
@@ -301,7 +343,8 @@ end
 -- (the corpse), cands }.
 local function corpse()
   local list = {}
-  if ns.LootWindow.fake or not masterLootOn() or ns.Selection.IsQuiet() then return list end
+  local fake = ns.LootWindow.fake ~= nil
+  if not fake and (not masterLootOn() or ns.Selection.IsQuiet()) then return list end
   local giving = {}
   for _, a in ipairs(ns.Tracking.Pending()) do
     if a.status == "pending" and not a.windowClosed then giving[a.slot] = true end
@@ -371,7 +414,8 @@ function Loot.Rows()
     end
     add(row, d.raid)
   end
-  local raidId = ns.Selection.Status().activeRaid
+  -- A Test drop ignores the raid selection, as the pop-up did.
+  local raidId = not ns.LootWindow.fake and ns.Selection.Status().activeRaid or nil
   for _, c in ipairs(corpse()) do
     local row = { key = "slot:" .. c.slot .. ":" .. tostring(c.source) .. ":" .. c.link, slot = c.slot,
       item = c.item, link = c.link, raid = raidId }
@@ -429,36 +473,58 @@ end
 
 -- A row's buttons, left to right as drawn: { key ("award", "pick", "db" or "more"), kind, words, reason
 -- (why it is greyed, or nil), tip (an enabled button's tooltip), pick (Disenchant/bank's remembered
--- pick; with none it opens the award menu) }. A roll-off or open roll shows no main button until #298.
+-- pick; with none it opens the award menu) }. The main button of a roll-off or open roll is key "roll"
+-- with its act ("start", "rollaward" or "reroll"; Loot.Roll's primary), and no Disenchant/bank while a
+-- roll-off shows.
 -- lootMaster: the player is the loot master, who alone may award.
 function Loot.Actions(row, lootMaster)
   local list = {}
   local reason = not lootMaster and Loot.ONLY_LM or nil
+  local roll = not row.unresolved and Loot.Roll(row)
   if row.unresolved then
     if row.drop then list[1] = { key = "pick", kind = "primary", words = Loot.PICK, reason = reason } end
+  elseif roll then
+    local a = roll.primary
+    list[1] = { key = "roll", act = a.act, kind = "primary", words = a.words, reason = reason or a.reason }
   elseif row.kind == "hr" or row.kind == "sr" then
     list[1] = { key = "award", kind = "primary", words = Loot.AWARD, reason = reason }
+  else
+    list[1] = { key = "roll", act = "start", kind = "primary", reason = reason or Loot.StartReason(row),
+      words = row.kind == "open" and Loot.START_OPEN or Loot.START_ROLL }
   end
-  local pick = ns.Popup.DBPick(row.raid)
-  local db = { key = "db", kind = "secondary", words = Loot.DB,
-    reason = reason or (row.unresolved and Loot.PICK_FIRST) or nil }
-  if not db.reason and pick then db.tip, db.pick = Loot.DB_TIP:format(pick), pick end
-  list[#list + 1] = db
+  -- While a roll-off shows in a row, Disenchant/bank isn't offered (More stays).
+  if not roll then
+    local pick = ns.Popup.DBPick(row.raid)
+    local db = { key = "db", kind = "secondary", words = Loot.DB,
+      reason = reason or (row.unresolved and Loot.PICK_FIRST) or nil }
+    if not db.reason and pick then db.tip, db.pick = Loot.DB_TIP:format(pick), pick end
+    list[#list + 1] = db
+  end
   list[#list + 1] = { key = "more", kind = "quiet", words = "", reason = reason, tip = Loot.MORE_TIP }
   return list
 end
 
 -- More's menu for a row, as drawn: { key ("someone" or "leave"), words, sub, reason (why it is greyed)
--- } and Kit.SEPARATOR. Start an open roll instead is #298's.
+-- } and Kit.SEPARATOR. Start an open roll instead (#298) is there for a copy that isn't an open roll
+-- already, with no roll-off showing.
 function Loot.MoreChoices(row)
-  return { { key = "someone", words = Loot.SOMEONE, reason = row.unresolved and Loot.PICK_FIRST or nil },
-    Kit.SEPARATOR, { key = "leave", words = Loot.LEAVE, sub = Loot.LEAVE_SUB } }
+  local choices = { { key = "someone", words = Loot.SOMEONE,
+    reason = row.unresolved and Loot.PICK_FIRST or nil } }
+  if row.kind ~= "open" and not Loot.Roll(row) then
+    choices[#choices + 1] = { key = "open", words = Loot.OPEN_INSTEAD,
+      reason = row.unresolved and Loot.PICK_FIRST or Loot.StartReason(row) }
+  end
+  choices[#choices + 1] = Kit.SEPARATOR
+  choices[#choices + 1] = { key = "leave", words = Loot.LEAVE, sub = Loot.LEAVE_SUB }
+  return choices
 end
 
 -- The reserve holders of an item in a raid, by bare name: trial and blocked holders don't count.
-local function holdersOf(raidId, item)
+local function holdersOf(raidId, item, slot)
   local snapshot = raidId and ns.Raids.Get(raidId)
   local reserves = snapshot and snapshot.reserves or {}
+  -- Practice: a corpse copy's made-up reserves stand in for the raid's.
+  if slot and ns.Practice() then reserves = { [item] = ns.Popup.MadeUp(item).holders } end
   local byName = {}
   for _, h in ipairs(reserves[item] or reserves[tostring(item)] or {}) do
     if not h.trial and not h.blocked then byName[ns.Rules.Bare(h.char)] = h end
@@ -485,7 +551,7 @@ end
 -- The method is the name's reserve, else Open roll with the roll the add-on read, else Loot council
 -- (the loot master's own choice), as To trade's Give to someone else.
 local function awardList(row, action)
-  local holders = holdersOf(row.raid, row.item)
+  local holders = holdersOf(row.raid, row.item, row.slot)
   local cands = row.slot and candidatesOf(row.slot)
   local list = { title = action == "db" and Loot.DB_TITLE or Loot.AWARD_TITLE, near = {}, away = {},
     raid = row.raid }
@@ -528,6 +594,7 @@ end
 -- Whether the copy's boss must be asked first: a held copy with none recorded, or a corpse whose
 -- items point to no one boss, in a loaded raid.
 local function needsBoss(row)
+  if row.slot and ns.LootWindow.fake then return false end -- a Test drop's boss is made up
   if row.drop then return not row.boss and row.raid ~= nil and ns.Popup.BossMenu(nil, row.raid) ~= nil end
   return ns.Popup.WindowBoss() == nil and ns.Popup.BossMenu(nil, row.raid) ~= nil
 end
@@ -572,9 +639,15 @@ end
 -- "not listed" (the name isn't in the menu, or wasn't at the kill), "answer changed", "pick changed"
 -- (a menu's expect: the raid, or for Disenchant/bank the pick, changed while it was open) or
 -- the refusals of Owed.Award, Popup.SetDBPick, Popup.PickBoss, Popup.Give, Popup.GiveDB and
--- Popup.GiveCouncil. A refusal records nothing and leaves its note in the row (Loot.Note).
+-- Popup.GiveCouncil. A refusal records nothing and leaves its note in the row (Loot.Note). The
+-- roll-off actions (#298: "start", "open", "call", "stop", "reroll" and "rollaward") are Rolls' and, for
+-- "rollaward", the award's: it records, sends and announces once, as Award does, to the highest roll
+-- (or the name picked), with the roll.
+local rollAct, rollState
+local ROLL_ACTS = { start = true, open = true, call = true, stop = true, reroll = true, rollaward = true }
 function Loot.Act(key, action, boss, expect, char)
   ns.Owed.PostWaiting()
+  if ROLL_ACTS[action] then return rollAct(key, action, boss, expect) end
   local row = rowOf(key)
   if not row then return nil, "changed" end
   local function refuse(why)
@@ -621,6 +694,238 @@ function Loot.Act(key, action, boss, expect, char)
   notes[key] = nil
   ns.Window.Refresh()
   return done, why
+end
+
+-- Roll-offs (#298) -----------------------------------------------------------------------------
+
+-- rollState: row key -> { typed (bare name -> the roll typed in while the game hid the rolls), picked (the
+-- name picked in the table to award instead of the highest) }.
+rollState = { typed = {}, picked = {} }
+do
+local bareOf = ns.Rules.Bare
+local ROLL_METHOD = { hr = "HR", sr = "SR", open = "OPEN_ROLL" }
+
+local function rollKey(row) return row.drop or (row.slot .. ":" .. row.item) end
+local function firstOf(name) return name:match("^(%S+)") or name end
+
+-- Why a row's Start roll-off (or Start an open roll instead) is greyed: a boss fight hides the rolls,
+-- and one roll-off reads at a time. Nil when it may start.
+function Loot.StartReason(row)
+  if ns.Popup.ChatLocked() then return Loot.ROLL_FIGHT end
+  local reading = ns.Rolls.Reading()
+  if reading and reading ~= rollKey(row) then return Loot.ROLL_BUSY end
+end
+
+-- A typed roll: a whole number from 1 to 100, or nil.
+local function typedRoll(text)
+  text = strtrim(text or "")
+  local n = text:match("^%d+$") and tonumber(text)
+  return n and n >= 1 and n <= 100 and n or nil
+end
+
+-- How many awards a player has won in the raid so far tonight (disenchant/bank and voided ones don't
+-- count), or in a Test drop's no-raid list.
+local function wonTonight(raidId, name)
+  local snapshot = raidId and ns.Raids.Get(raidId)
+  local n = 0
+  for _, awards in ipairs({ snapshot and snapshot.awards or {},
+    raidId and ns.Raids.Awards(raidId) or ns.Raids.NoRaidAwards() }) do
+    for _, a in ipairs(awards) do
+      if a.char and not a.voided and a.method ~= "DISENCHANT_BANK" and bareOf(a.char) == bareOf(name) then
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+-- A row's roll-off as the row shows it, or nil when none reads for it: { key, result (Rolls.Result),
+-- state ("called", "done", "tie" or "hidden"), heading, at (the call's time, "21:52"), chat, entries
+-- (each: name, roll (read, or typed in while hidden), passed, text (what was typed), bad, mark (HR or
+-- SR), won, user), top (the entries sharing the highest roll), best, winner (the entry "Award to" names:
+-- the one picked in the table, else the single highest), parts (the row's answer), pill ({ tone, word }),
+-- hint, again (why Call again is greyed, or nil), primary ({ act, words, reason }) }.
+function Loot.Roll(row)
+  local r = ns.Rolls.Result(row.drop or row.slot, row.item)
+  if not r or r.over or r.forKey or r.item ~= row.item then return nil end
+  local hidden = r.hidden
+  local holders = holdersOf(row.raid, row.item, row.slot)
+  local mine = rollState.typed[row.key] or {}
+  local entries, best, top, anyBad, waiting = {}, 0, {}, false, false
+  for i, e in ipairs(r.entries) do
+    local text = hidden and (mine[bareOf(e.name)] or "") or nil
+    local roll = hidden and typedRoll(text) or e.roll
+    local h = holders[bareOf(e.name)]
+    local entry = { name = e.name, roll = roll, passed = e.passed, text = text, mark = h and h.kind or nil,
+      won = wonTonight(row.raid, e.name), user = row.users and row.users[bareOf(e.name)] or nil }
+    entry.bad = hidden and text ~= "" and roll == nil or nil
+    anyBad = anyBad or entry.bad == true
+    waiting = waiting or (roll == nil and not e.passed)
+    if roll and roll > best then
+      best, top = roll, { entry }
+    elseif roll and roll == best then
+      top[#top + 1] = entry
+    end
+    entries[i] = entry
+  end
+  if not hidden then
+    local order = {}
+    for i, e in ipairs(entries) do order[e] = i end
+    table.sort(entries, function(a, b)
+      if (a.roll ~= nil) ~= (b.roll ~= nil) then return a.roll ~= nil end
+      if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
+      return order[a] < order[b]
+    end)
+  end
+  local state = "called"
+  if hidden then
+    state = "hidden"
+  elseif #top > 1 then
+    state = "tie"
+  elseif r.total and not waiting and best > 0 then
+    state = "done"
+  end
+  local view = { key = row.key, result = r, state = state, heading = Loot.ROLL_HEADINGS[r.kind],
+    at = date("%H:%M", r.at or time()), chat = ns.Popup.ChatName(), entries = entries, top = top, best = best,
+    pill = Loot.ROLL_PILLS[state] }
+  local locked = ns.Popup.ChatLocked()
+  view.again = locked and Loot.ROLL_FIGHT_AGAIN or nil
+  -- The winner: the name picked, else the single highest roll.
+  local pick = rollState.picked[row.key]
+  if state == "called" or state == "done" then
+    for _, e in ipairs(entries) do
+      if pick and e.roll and bareOf(e.name) == bareOf(pick) then view.winner = e end
+    end
+  end
+  if not view.winner and #top == 1 then view.winner = top[1] end
+  -- The row's words and its main button.
+  local n = r.rolled
+  if state == "called" then
+    local at = view.at
+    if r.total then
+      view.parts = { { string.format("Roll-off called at %s: %d of %d have rolled.", at, n, r.total) } }
+    else
+      view.parts = { { string.format("Open roll called at %s: %d %s rolled.", at, n,
+        n == 1 and "has" or "have") } }
+    end
+  elseif state == "done" then
+    view.parts = { { "Everyone rolled. Highest: " }, who(top[1].name), { ", " .. best .. "." } }
+  elseif state == "tie" then
+    local names = {}
+    for i, e in ipairs(top) do names[i] = e.name end
+    view.parts = { { "A tie at " .. best .. ": " } }
+    for _, part in ipairs(nameParts(names)) do view.parts[#view.parts + 1] = part end
+    view.parts[#view.parts + 1] = { "." }
+  else
+    view.parts = { { Loot.ROLL_HIDDEN } }
+  end
+  if state == "tie" then
+    view.primary = { act = "reroll", words = Loot.REROLL, reason = locked and Loot.ROLL_FIGHT_AGAIN or nil }
+    view.hint = Loot.ROLL_HINTS.tie:format(#top == 2 and "two" or #top)
+  else
+    local w = view.winner
+    if w then
+      view.primary = { act = "rollaward", words = "Award to " .. firstOf(w.name) }
+    else
+      view.primary = { act = "rollaward", words = Loot.AWARD, reason = not hidden and Loot.ROLL_NONE
+        or anyBad and Loot.ROLL_BAD or #top > 1 and Loot.ROLL_SAME or Loot.ROLL_NONE_TYPED }
+    end
+    if hidden and w and anyBad then
+      view.primary.reason = Loot.ROLL_BAD
+    end
+    view.hint = Loot.ROLL_HINTS[state]
+  end
+  return view
+end
+
+-- Types a roll in for a player while the game hides the rolls ("" clears it).
+function Loot.TypeRoll(key, name, text)
+  rollState.typed[key] = rollState.typed[key] or {}
+  rollState.typed[key][bareOf(name)] = text
+  ns.Window.Refresh()
+end
+
+-- Picks a name in a roll-off's table to award instead of the highest; picking it again lets go. Returns
+-- true, or false when that row shows no roll-off, or the name hasn't rolled.
+function Loot.PickRoll(key, name)
+  local row = rowOf(key)
+  local view = row and Loot.Roll(row)
+  if not view or (view.state ~= "called" and view.state ~= "done") then return false end
+  for _, e in ipairs(view.entries) do
+    if e.roll and bareOf(e.name) == bareOf(name) then
+      local same = rollState.picked[key] ~= nil and bareOf(rollState.picked[key]) == bareOf(name)
+      rollState.picked[key] = not same and e.name or nil
+      ns.Window.Refresh()
+      return true
+    end
+  end
+  return false
+end
+
+-- A roll-off button was clicked ("start", "open" (More's Start an open roll instead), "call" (Call
+-- again), "stop", "reroll" or "rollaward"); Loot.Act's refusals and boss question, as for an award.
+rollAct = function(key, action, boss, expect)
+  local row = rowOf(key)
+  if not row then return nil, "changed" end
+  local function refuse(why)
+    notes[key] = Loot.ROLL_REFUSALS[why] or refusal(why)
+    ns.Log("Loot: " .. action .. " on " .. tostring(row.link) .. " refused: " .. tostring(why))
+    ns.Window.Refresh()
+    return nil, why
+  end
+  local view = Loot.Roll(row)
+  local id = row.drop or row.slot
+  if not ns.Popup.IsLootMaster() or row.unresolved then return refuse("not ready") end
+  local done, why
+  if action == "start" or action == "open" or action == "call" then
+    local instead = action == "open" or (action == "call" and view and view.result.kind == "open")
+    if (action == "call") ~= (view ~= nil) or (action == "open" and (row.kind == "open")) then
+      return refuse("not ready")
+    end
+    if action == "start" and (row.kind == "hr" or row.kind == "sr") then return refuse("not ready") end
+    if row.drop then
+      done, why = ns.Rolls.StartCopy(row.drop, instead)
+    else
+      done, why = ns.Rolls.Start(row.slot, row.item, nil, instead)
+    end
+    if done then rollState.typed[key], rollState.picked[key] = nil, nil end
+  elseif action == "stop" then
+    if not view then return refuse("not ready") end
+    ns.Rolls.End(id, row.item)
+    rollState.typed[key], rollState.picked[key], done = nil, nil, true
+  elseif action == "reroll" then
+    if not (view and view.state == "tie") then return refuse("not ready") end
+    done, why = ns.Rolls.Reroll(id, row.item)
+    if done then rollState.picked[key] = nil end
+  else
+    if not (view and view.primary.act == "rollaward") or view.primary.reason then
+      return refuse("not ready")
+    end
+    local w = view.winner
+    local meant = table.concat({ tostring(row.raid), "rollaward", w.name, tostring(w.roll) }, ";")
+    if expect and expect ~= meant then return refuse("answer changed") end
+    if not boss and needsBoss(row) then return nil, "boss", meant end
+    local method = ROLL_METHOD[view.result.kind]
+    if row.drop then
+      done, why = ns.Owed.Award(row.drop, { char = w.name, user = w.user, method = method, roll = w.roll,
+        boss = boss })
+    else
+      done = true
+      if boss then done, why = ns.Popup.PickBoss(boss) end
+      if done and view.result.hidden then
+        done, why = ns.Popup.GiveHidden(row.slot, row.item, w.name, tostring(w.roll))
+      elseif done then
+        ns.Popup.PickWinner(row.slot, row.item, w.name)
+        done, why = ns.Popup.Give(row.slot, row.item, w.name, w.roll)
+      end
+    end
+    if done then rollState.typed[key], rollState.picked[key] = nil, nil end
+  end
+  if not done then return refuse(why) end
+  notes[key] = nil
+  ns.Window.Refresh()
+  return done, why
+end
 end
 
 -- To trade (#230) ----------------------------------------------------------------------------
@@ -938,6 +1243,7 @@ local function openMore(anchor, key)
   end
   Loot.moreMenu = openMenu("more", anchor, key, items, function(item)
     if item.id == "someone" then openAward(anchor, key, "else") end
+    if item.id == "open" then Loot.Act(key, "open") end
   end, model.unresolved and MORE_MENU_WHY or MORE_MENU)
 end
 
@@ -950,8 +1256,9 @@ local function onAction(button)
     if button.action == "more" then return openMore(button, row.key) end
     return openAward(button, row.key, "db")
   end
-  local _, why, meant = Loot.Act(row.key, button.action)
-  if why == "boss" then askBoss(button, row.key, button.action, meant) end
+  local action = button.action == "roll" and button.act or button.action
+  local _, why, meant = Loot.Act(row.key, action)
+  if why == "boss" then askBoss(button, row.key, action, meant) end
 end
 
 -- A row's inset, made once with its row.
@@ -984,6 +1291,10 @@ local function newRow(parent)
   row.tag = Kit.Tag(row, "Copy 1 of 2")
   row.group = Kit.StatusPill(row, "warn", Loot.GROUP_PILL)
   row.which = Kit.StatusPill(row, "warn", Loot.WHICH_PILL)
+  row.rollPills = {}
+  for state, pill in pairs(Loot.ROLL_PILLS) do
+    row.rollPills[state] = Kit.StatusPill(row, pill[1], pill[2])
+  end
   row.answer = Kit.Text(row, "body")
   row.pick = KitControls.Button(row, "primary", Loot.PICK, { small = true, onClick = function(self)
     ns.Owed.PostWaiting()
@@ -993,6 +1304,8 @@ local function newRow(parent)
   end })
   row.award = KitControls.Button(row, "primary", Loot.AWARD, { small = true, onClick = onAction })
   row.award.action = "award"
+  row.roll = KitControls.Button(row, "primary", Loot.START_ROLL, { small = true, onClick = onAction })
+  row.roll.action = "roll"
   row.db = KitControls.Button(row, "secondary", Loot.DB, { small = true, onClick = onAction })
   row.db.action = "db"
   row.more = KitControls.Button(row, "quiet", "", { small = true, onClick = onAction })
@@ -1063,12 +1376,107 @@ local function copyButton(row, i)
   return inset.copies[i]
 end
 
--- What a row's inset says: the group at its kill, or which copy is which.
-local function insetWords(row, model)
+-- The roll-off's part of an inset (design B's roll-called, roll-done, roll-tie and roll-hidden): a
+-- small table of the players with their rolls (a field for each roll while the game hides them), then
+-- the hint with Call again and Stop. Made once with its inset.
+local function newRollLine(part, row)
+  local inset = row.inset
+  local line = CreateFrame("Button", nil, inset)
+  line.fill = Kit.Line(line, "teal-wash", 10, 10, "BACKGROUND")
+  line.sep = Kit.Line(line, "line-faint", 10, 1)
+  line.name = Kit.Text(line, "body", "fg-2")
+  line.hr, line.sr = Kit.Pill(line, "hr", "HR"), Kit.Pill(line, "sr", "SR")
+  line.roll = Kit.Text(line, "body", "fg-2")
+  line.won = Kit.Text(line, "body", "fg-2")
+  line.field = KitControls.Field(line, MINI.fieldWidth, {})
+  line.field:HookScript("OnTextChanged", function(self, byUser)
+    if byUser and line.entry then Loot.TypeRoll(row.key, line.entry.name, self:GetText()) end
+  end)
+  line:SetScript("OnClick", function(self)
+    if self.entry then Loot.PickRoll(row.key, self.entry.name) end
+  end)
+  part.lines[#part.lines + 1] = line
+  return line
+end
+
+local function rollPart(row)
+  local inset = row.inset
+  if inset.rollPart then return inset.rollPart end
+  local part = { lines = {}, cols = {} }
+  for i = 1, 4 do part.cols[i] = Kit.Text(inset, "label", "fg-3") end
+  part.rule = Kit.Line(inset, "line", 10, 1)
+  part.hint = Kit.Text(inset, "help", "fg-3")
+  part.call = KitControls.Button(inset, "quiet", Loot.CALL_AGAIN, { small = true, ground = "ink-850",
+    onClick = function() Loot.Act(row.key, "call") end })
+  part.stop = KitControls.Button(inset, "quiet", Loot.STOP, { small = true, ground = "ink-850",
+    onClick = function() Loot.Act(row.key, "stop") end })
+  inset.rollPart = part
+  return part
+end
+
+local ROLL_COLS = { "Player", "Reserve", "Roll", "Won tonight" }
+
+-- Fills the roll-off's part with its words: the heading, the table and the hint.
+local function rollWords(row, roll)
+  local inset, part = row.inset, rollPart(row)
+  local hidden = roll.state == "hidden"
+  Kit.SetText(inset.title, plain(roll.heading) .. hex("fg-3") .. " · called in " .. roll.chat .. " at "
+    .. roll.at .. (roll.state == "tie" and " · tie re-rolls only the tied players" or "") .. "|r")
+  inset.text:Hide()
+  inset.note:Hide()
+  part.shown = #roll.entries
+  part.hidden = hidden
+  for i, col in ipairs(part.cols) do
+    local words = ROLL_COLS[i]
+    if hidden then words = ({ ROLL_COLS[1], ROLL_COLS[3] })[i] end
+    col:SetShown(words ~= nil)
+    if words then Kit.SetText(col, words) end
+  end
+  for i, e in ipairs(roll.entries) do
+    local line = part.lines[i] or newRollLine(part, row)
+    line.entry = e
+    local top = (roll.winner == e) or (roll.state == "tie" and e.roll == roll.best)
+    line.fill:SetShown(top)
+    line.sep:SetShown(i < #roll.entries)
+    Kit.SetText(line.name, nameWords(e.name))
+    line.hr:SetShown(not hidden and e.mark == "HR")
+    line.sr:SetShown(not hidden and e.mark == "SR")
+    line.roll:SetShown(not hidden)
+    line.won:SetShown(not hidden)
+    line.field:SetShown(hidden)
+    if hidden then
+      if line.field:GetText() ~= e.text then line.field:SetText(e.text) end
+    else
+      Kit.SetText(line.roll, e.roll and tostring(e.roll) or (e.passed and "Passed" or "Not rolled yet"))
+      line.roll:SetTextColor(Kit.Color(e.roll and "fg-2" or "fg-3"))
+      Kit.SetText(line.won, tostring(e.won))
+    end
+    line:Show()
+  end
+  for i = #roll.entries + 1, #part.lines do part.lines[i]:Hide() end
+  Kit.SetText(part.hint, roll.hint)
+  if roll.again then
+    KitControls.DisableButton(part.call, roll.again, "tooltip")
+  elseif part.call.reason then
+    KitControls.EnableButton(part.call)
+  end
+end
+
+-- What a row's inset says: the roll-off, the group at its kill, or which copy is which.
+local function insetWords(row, model, roll)
   local inset = row.inset
   for _, button in ipairs(inset.copies) do button:Hide() end
   inset.picks = {}
-  if model.unresolved then
+  inset.rolling = roll ~= nil
+  local part = inset.rollPart
+  if part and not roll then
+    for _, piece in ipairs({ part.rule, part.hint, part.call, part.stop }) do piece:Hide() end
+    for _, col in ipairs(part.cols) do col:Hide() end
+    for _, line in ipairs(part.lines) do line:Hide() end
+  end
+  if roll then
+    rollWords(row, roll)
+  elseif model.unresolved then
     Kit.SetText(inset.title, "Which " .. plain(model.name) .. " is "
       .. (model.index and ("copy " .. model.index) or "this copy") .. "?")
     inset.text:Hide()
@@ -1116,16 +1524,22 @@ local function fillActions(row, model, lootMaster)
       KitControls.EnableButton(button)
     end
     button.tip, button.pick = a.tip, a.pick
+    if a.key == "roll" then
+      button.act = a.act
+      Kit.SetText(button.label, a.words)
+    end
     row.actions[#row.actions + 1] = button
   end
-  for _, key in ipairs({ "pick", "award", "db", "more" }) do row[key]:SetShown(shown[key] == true) end
+  for _, key in ipairs({ "pick", "award", "roll", "db", "more" }) do row[key]:SetShown(shown[key] == true) end
 end
 
 -- Fills a row from its model; its sizes are fitted in layRow.
 local function fillRow(row, model, first, lootMaster)
   row.model, row.key = model, model.key
   row.line:SetShown(not first)
-  row.bar:SetShown(model.group ~= nil or model.unresolved ~= nil)
+  local roll = not model.unresolved and Loot.Roll(model) or nil
+  row.bar:SetShown(model.group ~= nil or model.unresolved ~= nil
+    or (roll ~= nil and (roll.state == "tie" or roll.state == "hidden")))
   paintIcon(row.icon, model)
   row.hr:SetShown(model.kind == "hr" or model.kind == "hrroll")
   row.sr:SetShown(model.kind == "sr" or model.kind == "srroll")
@@ -1133,12 +1547,94 @@ local function fillRow(row, model, first, lootMaster)
   if model.copy then tagWords(row.tag, model.copy) end
   row.group:SetShown(model.group ~= nil)
   row.which:SetShown(model.unresolved ~= nil)
+  for state, pill in pairs(row.rollPills) do pill:SetShown(roll ~= nil and roll.state == state) end
   fillActions(row, model, lootMaster)
   row.note:SetShown(notes[model.key] ~= nil)
   if notes[model.key] then Kit.SetText(row.note, notes[model.key]) end
-  row.inset:SetShown(open[model.key] == true and (model.group ~= nil or model.unresolved ~= nil))
-  if row.inset:IsShown() then insetWords(row, model) end
+  row.inset:SetShown(roll ~= nil or (open[model.key] == true and (model.group ~= nil
+    or model.unresolved ~= nil)))
+  if row.inset:IsShown() then insetWords(row, model, roll) end
   row:Show()
+end
+
+-- Lays the roll-off's part out inside its inset, from the heading down. Returns the inset's height, or
+-- false to try again once the fonts have loaded.
+local function layRollPart(inset)
+  local part = inset.rollPart
+  local inner = inset:GetWidth() - 2 * INSET_SIDES
+  local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
+  local hidden = part.hidden
+  -- The columns: Player, Reserve, Roll and Won tonight (right-aligned numbers), or Player and Roll.
+  local rollRight = hidden and inner - MINI.sides or inner - 170
+  local function place(text, x, y, right)
+    text:ClearAllPoints()
+    text:SetJustifyH(right and "RIGHT" or "LEFT")
+    text:SetPoint(right and "RIGHT" or "LEFT", inset, "TOPLEFT", INSET_SIDES + x, y)
+  end
+  local at = { { MINI.sides }, { 300 }, { rollRight, true }, { inner - MINI.sides, true } }
+  if hidden then at = { { MINI.sides }, { rollRight, true } } end
+  for i, col in ipairs(part.cols) do
+    if at[i] and col:IsShown() then place(col, at[i][1], -(h + MINI.head / 2), at[i][2]) end
+  end
+  part.rule:SetWidth(inner)
+  part.rule:ClearAllPoints()
+  part.rule:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -(h + MINI.head))
+  part.rule:Show()
+  h = h + MINI.head + 1
+  local tall = hidden and MINI.field or MINI.row
+  for i = 1, part.shown do
+    local line = part.lines[i]
+    line:SetSize(inner, tall)
+    line:ClearAllPoints()
+    line:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
+    line.fill:SetSize(inner, tall)
+    line.fill:ClearAllPoints()
+    line.fill:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
+    line.sep:SetWidth(inner)
+    line.sep:ClearAllPoints()
+    line.sep:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
+    line.name:ClearAllPoints()
+    line.name:SetPoint("LEFT", line, "LEFT", MINI.sides, 0)
+    for _, pill in ipairs({ line.hr, line.sr }) do
+      pill:ClearAllPoints()
+      pill:SetPoint("LEFT", line, "LEFT", 300, 0)
+    end
+    if hidden then
+      line.field:ClearAllPoints()
+      line.field:SetPoint("RIGHT", line, "RIGHT", -MINI.sides, 0)
+    else
+      line.roll:ClearAllPoints()
+      line.roll:SetJustifyH("RIGHT")
+      line.roll:SetPoint("RIGHT", line, "LEFT", rollRight, 0)
+      line.won:ClearAllPoints()
+      line.won:SetJustifyH("RIGHT")
+      line.won:SetPoint("RIGHT", line, "RIGHT", -MINI.sides, 0)
+    end
+    h = h + tall
+  end
+  -- The hint, with Call again and Stop at the right.
+  local widths = 0
+  for _, button in ipairs({ part.call, part.stop }) do
+    local w = Kit.Width(button.label)
+    if not w then return false end
+    button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+    widths = widths + button:GetWidth() + Kit.space.controls
+  end
+  part.hint:SetWidth(inner - widths)
+  if not Kit.Width(part.hint) then return false end
+  local hintHeight = math.ceil(part.hint:GetStringHeight())
+  local band = math.max(hintHeight, Kit.size.buttonSmall.height)
+  h = h + INSET_GAP + 2
+  part.hint:ClearAllPoints()
+  part.hint:SetPoint("LEFT", inset, "TOPLEFT", INSET_SIDES, -(h + band / 2))
+  part.hint:Show()
+  part.stop:ClearAllPoints()
+  part.stop:SetPoint("RIGHT", inset, "TOPRIGHT", -INSET_SIDES, -(h + band / 2))
+  part.call:ClearAllPoints()
+  part.call:SetPoint("RIGHT", part.stop, "LEFT", -Kit.space.controls, 0)
+  part.stop:Show()
+  part.call:Show()
+  return h + band + INSET_TOP
 end
 
 -- Lays out what goes under a row's two lines: a refusal's note and the inset. Returns the row's
@@ -1157,6 +1653,15 @@ local function layExtras(row, room)
   if inset:IsShown() then
     local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
     local below = inset.text:IsShown() and inset.text or inset.note
+    if inset.rolling then
+      h = layRollPart(inset)
+      if not h then return false end
+      -- A roll-off's words are in its heading, whose width fits the inset.
+      inset:SetHeight(h)
+      inset:ClearAllPoints()
+      inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(top - 1))
+      return top - 1 + h + SIDES
+    end
     if inset.text:IsShown() then
       if not Kit.Width(inset.text) then return false end
       inset.text:ClearAllPoints()
@@ -1206,7 +1711,8 @@ local function layRow(row, y)
     if not w then return false end
     row.tag:SetWidth(w + 12)
   end
-  for _, pill in ipairs({ row.hr, row.sr, row.tag, row.group, row.which }) do
+  for _, pill in ipairs({ row.hr, row.sr, row.tag, row.group, row.which, row.rollPills.called,
+    row.rollPills.done, row.rollPills.tie, row.rollPills.hidden }) do
     if pill:IsShown() then
       if pill:GetWidth() <= 0 then return false end
       pills[#pills + 1] = pill
@@ -2433,8 +2939,10 @@ function Loot.Refresh(section)
       if model.choices or model.picker then keys[model.key] = true end
     end
   end
-  for key in pairs(notes) do
-    if not keys[key] then notes[key] = nil end
+  for _, kept in ipairs({ notes, rollState.typed, rollState.picked }) do
+    for key in pairs(kept) do
+      if not keys[key] then kept[key] = nil end
+    end
   end
   -- The boss list closes once its copy has left the list (another corpse, a hand-out elsewhere).
   if asking and not keys[asking.key] then
@@ -2876,6 +3384,7 @@ end
 
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
 ns.Drops.OnChange(function() ns.Window.Refresh() end)
+ns.Rolls.OnChange(function() ns.Window.Refresh() end)
 for _, event in ipairs({ "confirmed", "unconfirmed", "late" }) do
   ns.Tracking.On(event, function() ns.Window.Refresh() end)
 end

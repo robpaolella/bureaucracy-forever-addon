@@ -157,7 +157,7 @@ describe("Test drop (#108)", function()
     setup()
     open()
     local frame = ns.PopupFrame.frame
-    assert.is_true(frame:IsShown())
+    assert.is_false(frame:IsShown()) -- the loot list answers the corpse now (#298)
     assert.are.equal("[Practice] Loot · Test drop", frame.title:GetText())
     wow.click(function() frame.close.hooks.OnClick[1](frame.close) end)
     assert.is_false(ns.TestDrop.IsOpen())

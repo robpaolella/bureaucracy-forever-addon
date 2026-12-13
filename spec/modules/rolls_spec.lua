@@ -86,6 +86,28 @@ describe("Rolls", function()
       assert.are.equal("Open roll for " .. link(3) .. ": everyone /roll", wow.sent[1].text)
     end)
 
+    it("calls an open roll instead on a roll-off row, when asked (#298)", function()
+      setup()
+      local result
+      wow.click(function() result = ns.Rolls.Start(1, 1, nil, true) end)
+      assert.are.equal("open", result.kind)
+      assert.are.equal("Open roll for " .. link(1) .. ": everyone /roll", wow.sent[1].text)
+      local _, why
+      wow.click(function() _, why = ns.Rolls.Start(2, 2) end)
+      assert.are.equal("another roll", why)
+    end)
+
+    it("says when it was called, and which roll-off reads rolls (#298)", function()
+      setup()
+      assert.is_nil(ns.Rolls.Reading())
+      local before = time()
+      local result = call(1)
+      assert.are.equal(before, result.at)
+      assert.are.equal("1:1", ns.Rolls.Reading())
+      ns.Rolls.End(1, 1)
+      assert.is_nil(ns.Rolls.Reading())
+    end)
+
     it("starts with [Practice] in practice mode", function()
       setup()
       wow.slash("/bf practice")
