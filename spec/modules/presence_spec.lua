@@ -398,6 +398,20 @@ describe("Presence (#243)", function()
       assert.equal(2, #sent())
     end)
 
+    for _, channel in ipairs({ "group", "GUILD" }) do
+      it("sends no answer for an ask a message that left meanwhile covered, on " .. channel, function()
+        wow.state.inGuild = channel == "GUILD"
+        if channel == "GUILD" then wow.state.group, wow.state.groupIsRaid = nil, false end
+        wow.fire("PLAYER_ENTERING_WORLD", true, false)
+        wow.fire("ENCOUNTER_START", 1, "Lucifron")
+        tick(30)
+        receive("P;1;1.0.0", channel == "GUILD" and CY or ANA, channel == "GUILD" and "GUILD" or "RAID")
+        wow.fire("ENCOUNTER_END", 1, "Lucifron")
+        tick(200)
+        assert.same({ { "P;1;" .. ns.version, channel == "GUILD" and "GUILD" or "RAID" } }, sent())
+      end)
+    end
+
     it("tells the screens when this player joins or leaves a group", function()
       wow.state.group, wow.state.groupIsRaid = nil, false
       wow.fire("PLAYER_ENTERING_WORLD", true, false)

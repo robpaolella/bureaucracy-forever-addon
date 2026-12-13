@@ -69,6 +69,8 @@ local function send(channel, reply)
     left = function()
       if channel.queued == fields then channel.queued = nil end
       channel.lastAt = GetTime()
+      -- Every ask heard before it left is answered by it.
+      if channel.waiting and channel.waiting.reply == 0 then channel.waiting = nil end
       if channel == guild and ns.db then ns.db.presenceGuildAt = time() end
     end })
   if not ok and channel.queued == fields then channel.queued = nil end
@@ -83,8 +85,11 @@ local function queue(channel, reply, delay)
     channel.waiting.reply = math.max(channel.waiting.reply, reply)
     return
   end
-  channel.waiting = { reply = reply }
+  local mine = { reply = reply }
+  channel.waiting = mine
   local function go()
+    -- A message that left meanwhile covered it.
+    if channel.waiting ~= mine then return end
     local wait = channel.lastAt and channel.lastAt + channel.min - GetTime() or 0
     if wait > 0 then return C_Timer.After(wait, go) end
     if not channel.eligible() then
