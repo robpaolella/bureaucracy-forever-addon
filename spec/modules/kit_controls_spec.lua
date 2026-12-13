@@ -341,9 +341,35 @@ describe("the toolkit's controls (#272)", function()
       assert.equal(-188, award.points[1].y)
       assert.is_true(award.reasonText:IsShown())
       assert.equal(1, #copy.points)
-      assert.equal(-188, copy.points[1].y)
-      -- side by side: Copy awards starts past the wider of Award and its reason line
-      assert.equal(Kit.space.card + math.max(award:GetWidth(), #"Only the loot master can award." * 6) + 10, copy.points[1].x)
+      -- side by side: Copy awards hangs off the right end of Award's reason line, 10 across, a
+      -- button and its gap up, so it is on Award's row
+      local at = copy.points[1]
+      assert.equal(award.reasonText, at.relativeTo)
+      assert.same({ "TOPLEFT", "TOPRIGHT", 10, 32 }, { at.point, at.relativePoint, at.x, at.y })
+      assert.is_true(copy:GetWidth() > 0)
+      assert.is_true(copy.reasonText:IsShown())
+    end)
+
+    it("keeps Copy awards on Award's row, right of its reason, at 60%, 100% and 140%, measured or not", function()
+      for _, stuck in ipairs({ false, true }) do
+        ns = wow.start()
+        Kit, C = ns.Kit, ns.KitControls
+        wow.state.fontsStuck = stuck
+        wow.slash("/bf toolkit")
+        if not stuck then ready() end
+        local award, copy = disabledRow()
+        if not stuck then assert.is_true(copy:GetWidth() > 0) end
+        for _, scale in ipairs({ 0.6, 1.0, 1.4 }) do
+          ns.KitSample.SetScale(scale)
+          -- a place hung off the reason line moves with the card, so it is the same at each scale
+          assert.equal(1, #copy.points)
+          assert.equal(award.reasonText, copy.points[1].relativeTo)
+          assert.same({ "TOPLEFT", "TOPRIGHT", 10, 32 },
+            { copy.points[1].point, copy.points[1].relativePoint, copy.points[1].x, copy.points[1].y })
+          assert.equal(copy:GetParent(), award:GetParent())
+          assert.is_true(copy:IsShown() and copy.reasonText:IsShown())
+        end
+      end
     end)
 
     it("places the disabled buttons and their reasons even when no text can be measured", function()
@@ -357,8 +383,8 @@ describe("the toolkit's controls (#272)", function()
           button.reasonText.points[1].relativeTo, button.reasonText.points[1].relativePoint,
           button.reasonText.points[1].y })
       end
-      -- and side by side: Copy awards starts past where Award's reason line can end
-      assert.is_true(copy.points[1].x >= Kit.space.card + #"Only the loot master can award." * 6 + 10)
+      -- and side by side: Copy awards hangs off Award's reason line, whatever it measures
+      assert.equal(award.reasonText, copy.points[1].relativeTo)
     end)
 
     it("makes the paste box 56 high, and keeps it so if the game resizes it", function()
