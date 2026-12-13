@@ -32,7 +32,8 @@ local function keyOf(slot, item)
   return slot .. ":" .. tostring(item)
 end
 
--- Rolls.OnChange(fn): fn runs after a call, a re-roll, a Pass or an end (the loot session, #242).
+-- Rolls.OnChange(fn): fn runs after any change to a roll-off: a call, a re-roll, a roll read, a Pass
+-- or an end (the loot session, #242).
 local hooks = {}
 function Rolls.OnChange(fn) hooks[#hooks + 1] = fn end
 local function changed()
@@ -307,7 +308,10 @@ end
 local function handleRoll(text)
   if issecretvalue and issecretvalue(text) then
     -- A hidden system message may be a roll: the officer has to read it in the chat window.
-    if current and not current.over then current.hidden = true end
+    if current and not current.over and not current.hidden then
+      current.hidden = true
+      changed()
+    end
     return
   end
   if type(text) ~= "string" then return end
@@ -335,6 +339,7 @@ local function handleRoll(text)
   else
     off.counted[#off.counted + 1] = { name = name, roll = roll }
   end
+  changed()
 end
 
 ns.On("CHAT_MSG_SYSTEM", handleRoll)
@@ -342,7 +347,7 @@ ns.On("CHAT_MSG_SYSTEM", handleRoll)
 -- A hand-out the game confirmed, gave up on or confirmed late, ends the roll-off for that slot:
 -- later rolls are for the next one.
 local function handedOut(attempt)
-  if current and current.slot == attempt.slot then current.over = true end
+  if current and current.slot == attempt.slot then Rolls.End(current.key) end
 end
 ns.Tracking.On("confirmed", handedOut)
 ns.Tracking.On("unconfirmed", handedOut)
@@ -353,7 +358,7 @@ ns.Tracking.On("late", handedOut)
 ns.Tracking.On("outside", function(info)
   local item = info.link and tonumber(info.link:match("item:(%d+)"))
   for _, off in pairs(offs) do
-    if off.slot and off.item == item then off.over = true end
+    if off.slot and off.item == item then Rolls.End(off.key) end
   end
 end)
 
