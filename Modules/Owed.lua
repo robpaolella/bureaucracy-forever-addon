@@ -321,7 +321,8 @@ Owed.REMINDER_TITLE = "Trades running out"
 Owed.REMINDER_LEAD = "These items must be traded soon, or their winners can't receive them."
 Owed.REMINDER_SMALL = "Open a trade with each winner: the add-on puts their items in. This comes at 30 and 10"
   .. " minutes left, never during a boss fight."
-local ROW, ITEM, TIME, TO, ICON = 28, 150, 76, 22, 16 -- a row's height, and its columns' widths (the time's is kept clear)
+-- A row's height, and its columns' widths (the time's is kept clear of the winner).
+local ROW, ITEM, TIME, TO, ICON = 28, 150, 76, 22, 16
 
 -- The reminder's rows as data: { item (its name in its quality colour), winner, colour (the winner's
 -- class colour), left (the words), tone ("stop" under 10 minutes, else "warn") }.
