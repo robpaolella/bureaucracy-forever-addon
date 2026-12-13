@@ -17,6 +17,9 @@ describe("the council table", function()
   local function holder(char, kind)
     return { user = (char:lower():gsub("%s", "")), char = char, kind = kind, trial = false }
   end
+  local function member(char, class)
+    return { user = (char:lower():gsub("%s", "")), char = char, role = "dps", class = class }
+  end
   local function strip(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 
   local function load()
@@ -28,6 +31,7 @@ describe("the council table", function()
       bosses = { { id = "b_anetheron", name = "Anetheron", trash = false, items = { 1, CLOAK } } },
       reserves = { [CLOAK] = { holder(WIL, "HR"), holder(IVO, "HR") } },
       awards = {},
+      roster = { member(WIL, "warlock"), member(IVO, "rogue"), member(TESSALY, "mage") },
     }, "0.1.0")), "pasted")
     assert(ns.Selection.ChooseRaid("raid00001"))
   end
@@ -207,6 +211,7 @@ describe("the council table", function()
     local shown = lines(part)
     assert.equal(3, #shown)
     assert.equal(IVO, strip(shown[1].name:GetText()))
+    assert.same({ true, "classicon-rogue" }, { shown[1].icon:IsShown(), shown[1].icon.atlas })
     assert.equal("Tattered Cape", shown[1].wears:GetText())
     assert.equal("0", shown[1].won:GetText())
     assert.is_true(shown[1].hr:IsShown())
@@ -214,7 +219,7 @@ describe("the council table", function()
     assert.is_true(shown[1].vote:IsShown())
     -- The inset grows with the table: heading, column labels, three lines and the hint with its buttons.
     assert.equal(10 + 12 + 8 + 22 + 1 + 3 * 28 + 8 + 2 + 24 + 10, r.inset:GetHeight())
-    assert.equal(8, shown[1].name.points[1].x)
+    assert.equal(8 + 14 + 6, shown[1].name.points[1].x) -- after the class icon
     local cols = {}
     for i, col in ipairs(part.cols) do cols[i] = col:GetText() end
     assert.same({ "WANTS IT", "WEARS NOW", "WON TONIGHT", "RESERVE", "VOTES" }, cols) -- labels are upper case
@@ -263,6 +268,15 @@ describe("the council table", function()
     assert.equal("A tie: pick a name in the table to award.", row().lcaward.reason)
     local shown = lines(tableOf(row()))
     press(shown[2]) -- Wilhelminaar, by name
+    assert.equal("Award to Wilhelminaar", row().lcaward.label:GetText())
+    -- The pick is kept through a /reload.
+    local saved, time = BureaucracyForeverDB, wow.state.time
+    start(saved)
+    wow.state.time = time
+    wow.setBag(0, 1, { id = CLOAK, link = link(CLOAK, "Nightmare Cloak"), guid = "g1" })
+    wow.fire("PLAYER_ENTERING_WORLD", false, true)
+    tick(6)
+    open()
     assert.equal("Award to Wilhelminaar", row().lcaward.label:GetText())
     press(lines(tableOf(row()))[2])
     assert.equal("Award", row().lcaward.label:GetText())
@@ -354,6 +368,12 @@ describe("the council table", function()
     frame:SetSize(780, 300)
     local part = ns.CouncilTable.New(frame)
     ns.CouncilTable.Fill(part, member)
+    -- A pill is a frame: laying it out never calls a text's methods on it.
+    for _, line in ipairs(part.lines) do
+      for _, pill in ipairs({ line.hr, line.sr }) do
+        pill.SetJustifyH = function() error("a pill has no SetJustifyH") end
+      end
+    end
     assert.truthy(ns.CouncilTable.Lay(part, 780, 12))
     assert.is_false(part.add:IsShown())
     assert.is_false(part.back:IsShown())

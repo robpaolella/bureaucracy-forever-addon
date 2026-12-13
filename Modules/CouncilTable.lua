@@ -1,10 +1,11 @@
 -- CouncilTable: the loot council's table (#233), as design B's council state draws it inside the loot
 -- master's row (design/213-loot, revision 1) and design C's council view shows it to a council member
 -- (design/214-members-council, revision 1; #326): the heading with when it was sent and the counts,
--- each person who wants the item (what they wear, what they've won this raid, their reserve, the votes
--- for them with the voters' first names), a Vote button for a council member, and a hint. Built once:
--- with the loot master's actions (actions = true) it adds Add someone by hand and Take it back under
--- the table, and clicking a person picks them for the row's award; without, neither shows.
+-- each person who wants the item (their class icon, what they wear, what they've won this raid, their
+-- reserve, the votes for them with the voters' first names), a Vote button for a council member, and a
+-- hint. Built once: with the loot master's actions (actions = true) it adds Add someone by hand and
+-- Take it back under the table, and clicking a person picks them for the row's award; without, neither
+-- shows.
 -- CouncilTable.View is the model, from Council.Seen, Council.Votes and Council.Members; New, Fill and
 -- Lay draw it into a frame the caller places (Loot's row inset).
 local _, ns = ...
@@ -40,7 +41,15 @@ local COL = { wears = 220, won = 426, reserve = 444, votes = 518 }
 local MINI = { head = 22, row = 28, sides = 8 }
 local TOP, GAP, CHIP_GAP, COUNT_GAP, ADD_MENU = 10, 8, 4, 6, 260
 
-local picked = {} -- sid;copy;call -> the name the loot master picked to award, this session
+local ICON, ICON_GAP = 14, 6 -- the game's class icon before a name (atlas classicon-<class>)
+
+-- The names the loot master picked to award, by sid;copy;call: saved in BureaucracyForeverDB.session,
+-- so a /reload keeps the pick; a call no longer open is forgotten at the next pick.
+local function picks()
+  local saved = ns.Session.saved
+  if type(saved.councilPicked) ~= "table" then saved.councilPicked = {} end
+  return saved.councilPicked
+end
 
 local function firstOf(name) return name:match("^(%S+)") or name end
 local function me() return bare(ns.PlayerName() or "") end
@@ -62,7 +71,7 @@ end
 -- The table of the game-named loot master's council request for a copy (sid, copy), or nil when the
 -- copy has none open and none waiting (requested: the loot master's own request still in the queue).
 -- actions: the loot master's view. { sid, copy, call, pending (the request hasn't left yet), summary
--- (the heading's line), people = { { name, worn (words), won, reserve ("HR", "SR" or nil), votes,
+-- (the heading's line), people = { { name, class, worn (words), won, reserve ("HR", "SR" or nil), votes,
 -- voters = { { words, mine } }, mine (the player's vote is for them), top } } (most votes first),
 -- canVote (the player is on the council), hint, actions, winner (the person Award goes to: the one
 -- picked, else the single most votes), tie }.
@@ -89,7 +98,8 @@ function CouncilTable.View(sid, copy, options)
   for _, seen in ipairs(ns.Council.Seen(sid, copy, votes.call)) do
     local worn = {}
     for i, text in ipairs(seen.worn or {}) do worn[i] = itemName(text) end
-    local person = { name = seen.name, worn = #worn > 0 and table.concat(worn, ", ") or CouncilTable.NONE,
+    local person = { name = seen.name, class = seen.class,
+      worn = #worn > 0 and table.concat(worn, ", ") or CouncilTable.NONE,
       won = #(seen.won or {}), reserve = seen.reserve, votes = 0, voters = {},
       mine = votes.mine == seen.name }
     byName[seen.name] = person
@@ -114,8 +124,9 @@ function CouncilTable.View(sid, copy, options)
   -- The award: the name picked, else the single most votes.
   local key = table.concat({ sid, copy, votes.call }, ";")
   local top = view.people[1]
-  if view.actions and picked[key] and byName[picked[key]] then
-    view.winner = byName[picked[key]]
+  local pick = picks()[key]
+  if view.actions and pick and byName[pick] then
+    view.winner = byName[pick]
   elseif top and not (view.people[2] and view.people[2].votes == top.votes) then
     view.winner = top
   end
@@ -160,8 +171,15 @@ function CouncilTable.Pick(sid, copy, name)
   if not votes then return false end
   for _, seen in ipairs(ns.Council.Seen(sid, copy, votes.call)) do
     if seen.name == bare(name) then
+      local saved, master = picks(), ns.Roles.LootMaster()
+      for key in pairs(saved) do
+        local s, c, call = key:match("^(%w+);(%d+);(%d+)$")
+        local open = master and ns.SessionStore.OpenCall(master, s, tonumber(c))
+        if not (open and open.rev == tonumber(call)) then saved[key] = nil end
+      end
       local key = table.concat({ sid, copy, votes.call }, ";")
-      picked[key] = picked[key] ~= seen.name and seen.name or nil
+      ns.Session.Keep()
+      saved[key] = saved[key] ~= seen.name and seen.name or nil
       ns.Window.Refresh()
       return true
     end
@@ -188,6 +206,8 @@ local function newLine(part)
   local line = CreateFrame("Button", nil, parent)
   line.fill = Kit.Line(line, "teal-wash", 10, 10, "BACKGROUND")
   line.sep = Kit.Line(line, "line-faint", 10, 1)
+  line.icon = line:CreateTexture(nil, "ARTWORK")
+  line.icon:SetSize(ICON, ICON)
   line.name = Kit.Text(line, "body", "fg-2")
   line.wears = Kit.Text(line, "help", "fg-3")
   line.won = Kit.Text(line, "body", "fg-2")
@@ -283,6 +303,8 @@ function CouncilTable.Fill(part, view)
     line.fill:SetShown(person.top == true)
     line.sep:SetShown(i < #view.people)
     Kit.SetText(line.name, ns.Window.ClassColour(person.name) .. plain(person.name) .. "|r")
+    if person.class then line.icon:SetAtlas("classicon-" .. person.class) end
+    line.icon:SetShown(person.class ~= nil)
     Kit.SetText(line.wears, person.worn)
     Kit.SetText(line.won, tostring(person.won))
     line.hr:SetShown(person.reserve == "HR")
@@ -350,11 +372,17 @@ function CouncilTable.Lay(part, width, sides)
       text:SetJustifyH(right and "RIGHT" or "LEFT")
       text:SetPoint(right and "RIGHT" or "LEFT", line, "LEFT", x, 0)
     end
-    at(line.name, MINI.sides)
+    line.icon:ClearAllPoints()
+    line.icon:SetPoint("LEFT", line, "LEFT", MINI.sides, 0)
+    at(line.name, MINI.sides + ICON + ICON_GAP)
     at(line.wears, COL.wears)
     Kit.SetCutText(line.wears, line.person.worn, COL.won - 40 - COL.wears)
     at(line.won, COL.won, true)
-    for _, piece in ipairs({ line.hr, line.sr, line.none }) do at(piece, COL.reserve) end
+    for _, pill in ipairs({ line.hr, line.sr }) do
+      pill:ClearAllPoints()
+      pill:SetPoint("LEFT", line, "LEFT", COL.reserve, 0)
+    end
+    at(line.none, COL.reserve)
     at(line.count, COL.votes)
     local count = Kit.Width(line.count)
     if not count then return false end

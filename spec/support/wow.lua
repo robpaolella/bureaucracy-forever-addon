@@ -113,6 +113,7 @@ function frameMethods.GetVerticalScrollRange(self)
 end
 function frameMethods.GetScript(self, name) return self.scripts[name] end
 function frameMethods.SetTexture(self, texture) self.texture = texture end
+function frameMethods.SetAtlas(self, atlas) self.atlas = atlas end
 function frameMethods.GetParent(self) return self.parent end
 function frameMethods.SetID(self, id) self.id = id end
 function frameMethods.GetID(self) return self.id end
