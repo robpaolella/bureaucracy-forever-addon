@@ -508,4 +508,115 @@ describe("Rolls", function()
       assert.is_nil(ns.Rolls.Result(1, 1))
     end)
   end)
+
+  describe("a held copy's roll-off (#242)", function()
+    local slots
+    -- Items 1 (two hard reserves), 2 (two soft reserves), 3 (nobody) and 4 (one hard reserve), held.
+    local function hold(item)
+      local id = assert(ns.Drops.Record({ item = item, link = link(item), corpse = "c1", index = 1,
+        boss = "luc" }))
+      assert(ns.Drops.Take(id))
+      slots = slots + 1
+      wow.setBag(0, slots, { id = item, link = link(item), guid = "g" .. slots })
+      wow.advance(1)
+      return id
+    end
+    local function start(id, open)
+      local result, why
+      wow.click(function() result, why = ns.Rolls.StartCopy(id, open) end)
+      return result, why
+    end
+
+    before_each(function()
+      setup({
+        [1] = { holder("Ashla Brightwater", "HR"), holder("Doran Vale", "HR") },
+        [2] = { holder("Bram Ironvein", "SR"), holder("Mirel Stone", "SR") },
+        [4] = { holder("Mirel Stone", "HR") },
+      })
+      wow.closeLoot()
+      slots = 0
+    end)
+
+    it("calls the loot list's answer, keyed by the drop, and reads rolls as a slot's does", function()
+      local id = hold(2)
+      local result = assert(start(id))
+      assert.same({ id, "sr", 1, 2 }, { result.drop, result.kind, result.round, result.total })
+      assert.are.equal("Roll for " .. link(2) .. ": Bram Ironvein and Mirel Stone (soft reserve)",
+        wow.sent[1].text)
+      roll("Mirel Stone", 60)
+      assert.are.equal("Mirel Stone", ns.Rolls.Result(id).winner)
+      -- An open roll instead, and a held copy nobody reserved.
+      ns.Rolls.End(id)
+      assert.same({ "open" }, { start(id, true).kind })
+      ns.Rolls.End(id)
+      assert.same({ "open" }, { start(hold(3)).kind })
+    end)
+
+    it("refuses one winner, an unknown copy, a second reading roll-off and the fight lock", function()
+      local single, rolled = hold(4), hold(1)
+      assert.same({ nil, "not a roll" }, { start(single) })
+      assert.same({ nil, "not ready" }, { start("dr-99") })
+      assert.truthy(start(rolled))
+      assert.same({ nil, "another roll" }, { start(hold(2)) })
+      ns.Rolls.End(rolled)
+      wow.bossFight(true)
+      assert.same({ nil, "fight" }, { start(rolled) })
+    end)
+
+    it("marks a Pass from someone in it, not from someone not, and still counts a later roll", function()
+      local id = hold(1)
+      assert.same({ nil, "no roll-off" }, { ns.Rolls.Pass(id, "Doran Vale") })
+      start(id)
+      assert.same({ nil, "not in it" }, { ns.Rolls.Pass(id, "Mirel Stone") })
+      assert.is_true(ns.Rolls.Pass(id, "Doran Vale"))
+      local r = ns.Rolls.Result(id)
+      assert.same({ "Doran Vale" }, r.passed)
+      assert.same({ { name = "Ashla Brightwater" }, { name = "Doran Vale", passed = true } }, r.entries)
+      roll("Doran Vale", 40)
+      assert.are.equal("Doran Vale", ns.Rolls.Result(id).winner)
+      -- A re-roll is a new call: nobody has passed it.
+      roll("Ashla Brightwater", 40)
+      local number = ns.Rolls.Result(id).call
+      wow.click(function() ns.Rolls.Reroll(id) end)
+      assert.same({ {}, number + 1 }, { ns.Rolls.Result(id).passed, ns.Rolls.Result(id).call })
+    end)
+
+    it("tells its listeners of each call, roll read, hidden roll, Pass and end", function()
+      local heard = 0
+      ns.Rolls.OnChange(function() heard = heard + 1 end)
+      local id = hold(1)
+      start(id)
+      roll("Doran Vale", 40)
+      ns.Rolls.Pass(id, "Ashla Brightwater")
+      wow.fire("CHAT_MSG_SYSTEM", wow.secret)
+      ns.Rolls.End(id)
+      ns.Rolls.End(id)
+      assert.are.equal(5, heard)
+      -- A slot's roll-off ended by its hand-out tells them too.
+      wow.openLoot({ { id = 3, link = link(3), quality = 4, sourceGuid = "corpse2", candidates = GROUP } })
+      assert(ns.Popup.PickBoss("luc"))
+      wow.click(function() assert(ns.Rolls.Start(1, 3)) end)
+      roll("Doran Vale", 40)
+      heard = 0
+      wow.click(function() assert(ns.Popup.Give(1, 3, "Doran Vale", 40)) end)
+      wow.advance(ns.Tracking.confirmWait)
+      assert.are.equal(1, heard)
+      assert.is_true(ns.Rolls.Result(1, 3).over)
+    end)
+
+    it("keeps reading through the loot window opening and closing, and ends once awarded", function()
+      local id = hold(1)
+      start(id)
+      wow.openLoot({ { id = 3, link = link(3), quality = 4, sourceGuid = "corpse2", candidates = GROUP } })
+      wow.closeLoot()
+      roll("Doran Vale", 40)
+      assert.are.equal(1, ns.Rolls.Result(id).rolled)
+      assert.is_false(ns.Rolls.Result(id).over)
+      wow.click(function()
+        assert(ns.Owed.Award(id, { char = "Doran Vale", user = "doranvale", method = "HR", roll = 40 }))
+      end)
+      assert.is_true(ns.Rolls.Result(id).over)
+      assert.truthy(start(hold(2)))
+    end)
+  end)
 end)

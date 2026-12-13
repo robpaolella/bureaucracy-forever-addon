@@ -1,6 +1,10 @@
--- Rolls: the roll-off engine (#13). Calls a roll for a pop-up row in raid chat, reads the players'
--- /roll lines, and returns the roll-off as data (Rolls.Result) for the pop-up to draw (#90). It draws
--- nothing and records nothing: the pick and the roll recorded with the award are #90's.
+-- Rolls: the roll-off engine (#13). Calls a roll in raid chat, reads the players' /roll lines, and
+-- returns the roll-off as data (Rolls.Result) for the screens to draw (#90). A roll-off is keyed by
+-- its item copy: a held drop's record id (Rolls.StartCopy, #242), or the old pop-up's loot-window
+-- slot and item (Rolls.Start); every function taking (slot, item) takes a drop's id alone too. A
+-- player may Pass (Rolls.Pass, from the loot session): they are marked passed, and a roll they make
+-- after it still counts. It draws nothing and records nothing: the pick and the roll recorded with
+-- the award are #90's. In memory only (#316 keeps roll-offs through /reload).
 local _, ns = ...
 
 local Rolls = {}
@@ -20,8 +24,21 @@ local bare = ns.Rules.Bare
 local offs = {} -- roll-offs by key, so a result can be read later
 local current -- the roll-off now reading rolls: the newest one not over
 local early = {} -- rolls seen while none was reading, kept to show with the next call
+local calls = 0 -- each call and re-roll's number, this session
 
-local function keyOf(slot, item) return slot .. ":" .. tostring(item) end
+-- A drop's id is its roll-off's key; a loot-window slot's is its slot and item.
+local function keyOf(slot, item)
+  if type(slot) == "string" then return slot end
+  return slot .. ":" .. tostring(item)
+end
+
+-- Rolls.OnChange(fn): fn runs after any change to a roll-off: a call, a re-roll, a roll read, a Pass
+-- or an end (the loot session, #242).
+local hooks = {}
+function Rolls.OnChange(fn) hooks[#hooks + 1] = fn end
+local function changed()
+  for _, fn in ipairs(hooks) do fn() end
+end
 
 -- Whether practice mode is on (#17): the calls then start with "[Practice] ".
 function Rolls.IsPractice() return ns.Practice() end
@@ -68,6 +85,22 @@ local function post(line)
   return channel
 end
 
+-- Starts reading rolls for a call just posted: off is the new roll-off, everyone the names a
+-- hidden open roll lists. Rolls typed before it are listed as such.
+local function begin(off, everyone)
+  calls = calls + 1
+  off.round, off.call, off.counted, off.ignored, off.passed, off.hidden = 1, calls, {}, {}, {}, false
+  off.everyone = everyone
+  for _, e in ipairs(early) do
+    off.ignored[#off.ignored + 1] = { name = e.name, roll = e.roll, reason = REASON_EARLY }
+  end
+  early = {}
+  offs[off.key] = off
+  current = off
+  changed()
+  return Rolls.Result(off.key)
+end
+
 function Rolls.CallLine(link, kind, names)
   if kind == "open" then
     return fit({}, function() return "Open roll for " .. link .. ": everyone /roll" end)
@@ -109,24 +142,47 @@ function Rolls.Start(slot, item, forKey)
   local line = Rolls.CallLine(row.link, kind, eligible)
   if not line then return nil, "line too long" end
   post(line)
-  local off = { slot = slot, item = item, link = row.link, kind = kind, eligible = eligible, round = 1,
-    counted = {}, ignored = {}, hidden = false, key = keyOf(slot, item), forKey = forKey,
-    guid = (ns.LootWindow.SourceInfo(slot)) }
-  for _, e in ipairs(early) do
-    off.ignored[#off.ignored + 1] = { name = e.name, roll = e.roll, reason = REASON_EARLY }
-  end
-  early = {}
+  local off = { slot = slot, item = item, link = row.link, kind = kind, eligible = eligible,
+    key = keyOf(slot, item), forKey = forKey, guid = (ns.LootWindow.SourceInfo(slot)) }
+  local everyone
   if kind == "open" then
-    off.everyone = {}
+    everyone = {}
     for i = 1, 40 do
       local name = ns.LootWindow.Candidate(slot, i)
       if not name then break end
-      off.everyone[#off.everyone + 1] = name
+      everyone[#everyone + 1] = name
     end
   end
-  offs[keyOf(slot, item)] = off
-  current = off
-  return Rolls.Result(slot, item)
+  return begin(off, everyone)
+end
+
+-- The loot master calls a roll-off for a held copy (#242, for the loot list, #298): its drop's id,
+-- and open to call an open roll whatever the reserves say. The copy's answer is the loot list's
+-- (Loot.Rows). Returns the result, or nil and why: "fight", "not ready" (no such copy waiting for
+-- an award, or the add-on can't tell its copies apart), "not a roll" (one winner: award it),
+-- "another roll" or "line too long".
+function Rolls.StartCopy(id, open)
+  if ns.Popup.ChatLocked() then return nil, "fight" end
+  local row
+  for _, r in ipairs(ns.Loot.Rows()) do
+    if r.drop == id then row = r end
+  end
+  if not row or row.unresolved then return nil, "not ready" end
+  if current and not current.over and current.key ~= id then return nil, "another roll" end
+  local kind = (open or row.kind == "open") and "open" or (row.kind == "hrroll" and "hr")
+    or (row.kind == "srroll" and "sr") or nil
+  if not kind then return nil, "not a roll" end
+  local eligible
+  if kind ~= "open" then
+    eligible = {}
+    for i, name in ipairs(row.names) do eligible[i] = name end
+  end
+  local link = row.link or select(2, ns.GetItemInfo(row.item)) or ("item " .. row.item)
+  local line = Rolls.CallLine(link, kind, eligible)
+  if not line then return nil, "line too long" end
+  post(line)
+  return begin({ drop = id, item = row.item, link = link, kind = kind, eligible = eligible, key = id },
+    kind == "open" and ns.Popup.Roster() or nil)
 end
 
 -- The tie, if any: the names that share the highest counted roll (two or more), and that roll.
@@ -165,22 +221,28 @@ function Rolls.Reroll(slot, item)
   local line, off, tied = tieLine(slot, item)
   if not line then return nil, off end
   post(line)
+  calls = calls + 1
   off.round, off.counted, off.eligible, off.tiedOnly = off.round + 1, {}, tied, true
-  off.over = false
+  off.over, off.call, off.passed = false, calls, {}
   current = off
+  changed()
   return Rolls.Result(slot, item)
 end
 
--- A roll-off's data for the pop-up: { item, link, kind ("hr", "sr" or "open"), round, entries (each:
--- name, roll or nil while waiting; for an open roll, the players who rolled), rolled, total (nil for
--- an open roll), ignored (each: name, roll, reason), winner (the highest roll; nil on a tie or when
--- hidden), tie (the tied names, or nil), hidden (a roll arrived hidden: pick from entries), forKey (the
--- not confirmed award it was called for, or nil) }, or nil.
+-- A roll-off's data for the screens: { slot or drop (its copy), item, link, kind ("hr", "sr" or
+-- "open"), round, call (its number this session: a new one for each call and re-roll), over (it no
+-- longer reads rolls), entries (each: name, roll or nil while waiting, passed; for an open roll, the
+-- players who rolled), rolled, total (nil for an open roll), passed (the names that passed this call),
+-- ignored (each: name, roll, reason), winner (the highest roll; nil on a tie or when hidden), tie
+-- (the tied names, or nil), hidden (a roll arrived hidden: pick from entries), forKey (the not
+-- confirmed award it was called for, or nil) }, or nil.
 function Rolls.Result(slot, item)
   local off = offs[keyOf(slot, item)]
   if not off then return nil end
-  local result = { slot = slot, item = item, link = off.link, kind = off.kind, round = off.round,
-    entries = {}, rolled = #off.counted, ignored = {}, hidden = off.hidden, forKey = off.forKey }
+  local result = { slot = off.slot, drop = off.drop, item = off.item, link = off.link, kind = off.kind,
+    round = off.round, call = off.call, over = off.over == true, entries = {}, rolled = #off.counted,
+    ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey }
+  for _, name in ipairs(off.passed) do result.passed[#result.passed + 1] = name end
   for i, e in ipairs(off.ignored) do result.ignored[i] = e end
   local byName = {}
   for _, r in ipairs(off.counted) do byName[bare(r.name)] = r.roll end
@@ -194,7 +256,8 @@ function Rolls.Result(slot, item)
     end
   end
   for _, name in ipairs(names) do
-    result.entries[#result.entries + 1] = { name = name, roll = byName[bare(name)] }
+    result.entries[#result.entries + 1] = { name = name, roll = byName[bare(name)],
+      passed = contains(off.passed, name) or nil }
   end
   if off.eligible then result.total = #off.eligible end
   if not off.hidden then
@@ -218,17 +281,37 @@ function Rolls.RollOf(item, name)
   end
 end
 
+-- A player passes on a held copy's roll-off, named by its drop's id (an X the loot session accepted,
+-- or the loot master's own Pass): they are marked passed on its current call, and a roll they make
+-- after it still counts. Returns true, or nil and why: "no roll-off" (none, or it is over) or "not
+-- in it" (an eligible list that doesn't name them).
+function Rolls.Pass(id, name)
+  local off = offs[id]
+  if not off or off.over then return nil, "no roll-off" end
+  if off.eligible and not contains(off.eligible, name) then return nil, "not in it" end
+  if not contains(off.passed, name) then off.passed[#off.passed + 1] = bare(name) end
+  changed()
+  return true
+end
+
 -- The officer is done with a row's roll-off (the item went another way): it stops reading rolls and
--- the next call may start. Its result stays readable until its item leaves the loot window.
+-- the next call may start. Its result stays readable until its item leaves the loot window (a held
+-- copy's, for this session).
 function Rolls.End(slot, item)
   local off = offs[keyOf(slot, item)]
-  if off then off.over = true end
+  if off and not off.over then
+    off.over = true
+    changed()
+  end
 end
 
 local function handleRoll(text)
   if issecretvalue and issecretvalue(text) then
     -- A hidden system message may be a roll: the officer has to read it in the chat window.
-    if current and not current.over then current.hidden = true end
+    if current and not current.over and not current.hidden then
+      current.hidden = true
+      changed()
+    end
     return
   end
   if type(text) ~= "string" then return end
@@ -256,6 +339,7 @@ local function handleRoll(text)
   else
     off.counted[#off.counted + 1] = { name = name, roll = roll }
   end
+  changed()
 end
 
 ns.On("CHAT_MSG_SYSTEM", handleRoll)
@@ -263,7 +347,7 @@ ns.On("CHAT_MSG_SYSTEM", handleRoll)
 -- A hand-out the game confirmed, gave up on or confirmed late, ends the roll-off for that slot:
 -- later rolls are for the next one.
 local function handedOut(attempt)
-  if current and current.slot == attempt.slot then current.over = true end
+  if current and current.slot == attempt.slot then Rolls.End(current.key) end
 end
 ns.Tracking.On("confirmed", handedOut)
 ns.Tracking.On("unconfirmed", handedOut)
@@ -274,7 +358,17 @@ ns.Tracking.On("late", handedOut)
 ns.Tracking.On("outside", function(info)
   local item = info.link and tonumber(info.link:match("item:(%d+)"))
   for _, off in pairs(offs) do
-    if off.item == item then off.over = true end
+    if off.slot and off.item == item then Rolls.End(off.key) end
+  end
+end)
+
+-- A held copy's roll-off ends once the copy is awarded or no longer held: the next call may start.
+ns.Drops.OnChange(function()
+  for id, off in pairs(offs) do
+    if off.drop and not off.over then
+      local drop = ns.Drops.Get(id)
+      if not drop or drop.key or drop.state == "delivered" then Rolls.End(id) end
+    end
   end
 end)
 
@@ -287,13 +381,17 @@ local windowIsTest = false
 
 ns.On("LOOT_OPENED", function()
   windowIsTest = ns.LootWindow.fake ~= nil
-  local old = {}
-  for _, off in pairs(offs) do
-    old[#old + 1] = { slot = off.slot, item = off.item, guid = off.guid, off = off }
+  local old, kept = {}, {}
+  for key, off in pairs(offs) do
+    if off.slot then
+      old[#old + 1] = { slot = off.slot, item = off.item, guid = off.guid, off = off }
+    else
+      kept[key] = off -- a held copy's: not in the window
+    end
   end
   table.sort(old, function(a, b) return a.slot < b.slot end)
   local moved = ns.Popup.MatchSlots(old, ns.Popup.LootItems(), ns.Popup.previousWindow)
-  offs = {}
+  offs = kept
   for i, o in ipairs(old) do
     local off = o.off
     if moved[i] then
@@ -308,5 +406,10 @@ ns.On("LOOT_OPENED", function()
 end)
 
 ns.On("LOOT_CLOSED", function()
-  if windowIsTest then offs, current, early = {}, nil, {} end
+  if not windowIsTest then return end
+  for key, off in pairs(offs) do
+    if off.slot then offs[key] = nil end
+  end
+  if current and current.slot then current = nil end
+  early = {}
 end)
