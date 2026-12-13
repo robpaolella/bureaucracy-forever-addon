@@ -235,6 +235,10 @@ describe("long names in the members' council pop-up", function()
     noOverlap(b.lineBox)
     assert.is_false(b.timeValue.wordWrap)
     assert.is_true(b.timeValue:GetWidth() < b.timeValue:GetStringWidth())
+    -- The worn item's icon sits between the label and the name, with room kept for it.
+    assert.is_true(b.lineIcon:IsShown())
+    assert.is_true(8 + b.timeLabel:GetStringWidth() + 6 + 16 + 6 + b.timeValue:GetWidth() + 8
+      <= b.lineBox:GetWidth())
     noOverlap(ns.RollPopup.frame)
     noOverlap(b.frame)
   end)

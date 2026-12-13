@@ -294,7 +294,8 @@ describe("Requests", function()
 
     before_each(function()
       wow.state.items[CLOAK] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
-      wow.state.items[WORN] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      wow.state.items[WORN] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1,
+        icon = 133762 }
       wow.state.worn = { [15] = "|cff0070dd|Hitem:16900::::::::60:::::::|h[Stormweave Cloak]|h|r" }
       wow.state.class = { "Shaman", "SHAMAN" }
       receive(B1)
@@ -308,6 +309,7 @@ describe("Requests", function()
       assert.equal("The loot council is deciding on this item. Would you like it?", r.text)
       assert.equal("You wear", r.wear.label)
       assert.truthy(r.wear.value:find("Stormweave Cloak", 1, true))
+      assert.equal(133762, r.wear.icon)
       assert.same({ { "pass", "Pass" }, { "want", "Want it" } }, ids(r))
       assert.is_true(r.buttons[2].primary)
       assert.equal(1, #Requests.Waiting())
@@ -420,6 +422,18 @@ describe("Requests", function()
       local list = Requests.List()
       assert.equal(1, #list)
       assert.equal("won", list[1].kind)
+    end)
+
+    it("tells nothing when the request ended with no award, then the copy went another way", function()
+      receive("R;s7k2m4;1;1792001150;N;;;;")
+      assert.same({}, Requests.List())
+      receive("R;s7k2m4;1;1792001190;A;HR;;Bo Marsh;aw-6k1m4v8z")
+      assert.same({}, Requests.List())
+    end)
+
+    it("tells nothing for an award made another way while it waited", function()
+      receive("R;s7k2m4;1;1792001190;A;HR;;Bo Marsh;aw-6k1m4v8z")
+      assert.same({}, Requests.List())
     end)
 
     it("tells nothing when the copy went to a roll-off instead", function()

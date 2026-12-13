@@ -2,11 +2,13 @@
 -- the roll-popup, rolled, open-roll, several and popup-closed states). A request is data the screens read:
 -- the members' pop-up (RollPopup), the minimap count and, in later parts, the Loot section's For you card,
 -- its rows and the "You won" pop-up. Each request kind names its requests and what each button does
--- (Requests.RegisterKind); Roll / Pass is the first kind, and the loot council's Want it / Pass (#233) adds
+-- (Requests.RegisterKind); Roll / Pass is the first kind, and the loot council's Want it / Pass (#325) adds
 -- its own. A request is { kind, key, item (the item id), eyebrow, pill = { tone, word, dot }, tag (a plain
 -- label), text, hint (a line under the text), stackHint (the same line, when stacked with others),
--- buttons = { { id, words, primary } }, answer (nil while it waits for the player; the word of the pill
--- it shows once answered) }. It draws nothing and sends nothing but through the kind's buttons.
+-- wear or time = { label, value, icon } (a line in a sunken box; icon, the worn item's), row (the Loot
+-- row's key, owner;sid;copy), buttons = { { id, words, primary, look ("quiet"), closes (the pop-up
+-- closes after it) } }, answer (nil while it waits for the player; the word of the pill it shows once
+-- answered) }. It draws nothing and sends nothing but through the kind's buttons.
 -- Only what the game-named loot master sent asks (Session.View's sessions of their own, not ended).
 -- Assumed, not seen in WoW Forever: RandomRoll(1, 100) from a click rolls for the player, as part one's
 -- run showed from a click (#206); a hand-typed /roll counts the same.
@@ -342,24 +344,27 @@ Requests.SLOTS = {
 }
 
 local asked = {} -- owner;sid;copy -> put to the player, not answered yet
+local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 local function slotOf(item)
   local info = C_Item and C_Item.GetItemInfoInstant
   return info and Requests.SLOTS[select(4, info(item))] or nil
 end
 
--- The first item the player wears in the item's slots, as its name in its quality's colour.
+-- The first item the player wears in the item's slots: its name in its quality's colour, and its icon.
 local function wearing(item)
   local text = ns.Council.Worn(item)[1]
   if not text then return nil end
-  local name, _, quality = ns.GetItemInfo(text)
-  if not name then name, _, quality = ns.GetItemInfo(tonumber(text:match("^item:(%d+)"))) end
+  local name, _, quality, _, _, _, _, _, _, icon = ns.GetItemInfo(text)
+  if not name then
+    name, _, quality, _, _, _, _, _, _, icon = ns.GetItemInfo(tonumber(text:match("^item:(%d+)")))
+  end
   if not name then return nil end
   local rgb = ({ [2] = "uncommon", [3] = "rare", [4] = "epic" })[quality or -1]
   rgb = rgb and ns.KitData.QUALITY[rgb]
-  if not rgb then return plain(name) end
+  if not rgb then return plain(name), icon end
   return ("|cff%02x%02x%02x"):format(rgb[1] * 255 + 0.5, rgb[2] * 255 + 0.5, rgb[3] * 255 + 0.5)
-    .. plain(name) .. "|r"
+    .. plain(name) .. "|r", icon
 end
 
 -- Whether the player is on the game-named loot master's council.
@@ -394,8 +399,8 @@ local function councilRequest(session, held, member)
     end
     asked[copyKey] = true
     request.text, request.tag = words.ask, slotOf(item)
-    local worn = wearing(item)
-    if worn then request.wear = { label = words.wear, value = worn } end
+    local worn, icon = wearing(item)
+    if worn then request.wear = { label = words.wear, value = worn, icon = icon or QUESTION_MARK } end
     request.buttons[#request.buttons + 1] = { id = "pass", words = "Pass" }
     request.buttons[#request.buttons + 1] = { id = "want", words = "Want it", primary = true }
   end
@@ -407,7 +412,11 @@ local function awardedFirst(session, held)
   local stage = held.stage
   local copyKey = keyOf(session.owner, session.sid, held.copy)
   if not asked[copyKey] or held.call then return nil end
-  if not (stage and stage.kind == "R" and stage.outcome == "A") then return nil end
+  -- Ended with no award, or awarded some other way: the council's question is over, untold.
+  if not (stage and stage.kind == "R" and stage.outcome == "A" and stage.method == "LOOT_COUNCIL") then
+    if stage and stage.kind == "R" then asked[copyKey] = nil end
+    return nil
+  end
   if not stage.winner or ns.IsPlayer(stage.winner) then return nil end
   local key = "gone;" .. keyOf(session.owner, session.sid, held.copy, stage.rev)
   if wonSeen()[key] then return nil end

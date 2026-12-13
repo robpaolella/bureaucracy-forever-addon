@@ -280,6 +280,7 @@ describe("RollPopup", function()
       assert.equal("Congratulations! |cff", b.text.text:sub(1, 21))
       assert.truthy(b.text.text:find("Rae Quill|r will trade it to you.", 1, true))
       assert.equal("Time left to trade", b.timeLabel.text)
+      assert.is_false(b.lineIcon:IsShown())
       assert.equal("1 h 50 min", b.timeValue.text)
       assert.equal("Counted from when Rae picked it up. Stay near Rae and accept the trade.", b.hint.text)
       assert.same({ "OK" }, buttons(1))
@@ -431,7 +432,8 @@ describe("RollPopup", function()
       wow.state.items[16800] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
       wow.state.items[16802] = { name = "Mantle of the Dreadlord", equip = "INVTYPE_SHOULDER", class = 4,
         subclass = 1 }
-      wow.state.items[16900] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      wow.state.items[16900] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1,
+        icon = 133762 }
       wow.state.worn = { [15] = "|cff0070dd|Hitem:16900::::::::60:::::::|h[Stormweave Cloak]|h|r" }
       receive(B1)
     end)
@@ -449,6 +451,8 @@ describe("RollPopup", function()
         assert.is_true(b.lineBox:IsShown())
         assert.equal("You wear", b.timeLabel.text)
         assert.truthy(b.timeValue.text:find("Stormweave Cloak", 1, true))
+        assert.is_true(b.lineIcon:IsShown())
+        assert.equal(133762, b.lineIcon.texture)
         assert.is_false(b.hint:IsShown())
         assert.same({ "Pass", "Want it" }, buttons(1))
         assert.same({ "secondary", "primary" }, kinds())
@@ -546,6 +550,7 @@ describe("RollPopup", function()
         assert.same({ "Pass", "Want it" }, buttons(3))
         assert.is_true(Popup.blocks[2].live[1].small)
         assert.is_true(Popup.blocks[2].lineBox:IsShown())
+        assert.is_true(Popup.blocks[2].lineIcon:IsShown())
         assert.equal("Or type /roll for the roll-off.", Popup.frame.hint.text)
       end)
 

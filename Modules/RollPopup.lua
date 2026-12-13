@@ -22,7 +22,7 @@ ns.RollPopup = RollPopup
 local NAME = "BureaucracyForeverRollPopup"
 local PLACE = "rolls"
 local PAD_X, PAD_Y, ICON, GAP = 14, 12, 18, 6
-local LINE_X, LINE_Y = 8, 6 -- the sunken line's sides and top
+local LINE_X, LINE_Y, LINE_ICON = 8, 6, 16 -- the sunken line's sides and top, and its item's icon
 local WIDTH = Kit.size.popup
 local INNER = WIDTH - 2 - 2 * PAD_X
 local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
@@ -118,6 +118,9 @@ local function newBlock(i)
   b.timeLabel = Kit.Text(b.lineBox, "help")
   b.timeValue = Kit.Text(b.lineBox, "strong")
   b.timeValue:SetWordWrap(false)
+  b.lineIcon = b.lineBox:CreateTexture(nil, "ARTWORK")
+  b.lineIcon:SetSize(LINE_ICON, LINE_ICON)
+  b.lineIcon:SetPoint("RIGHT", b.timeValue, "LEFT", -GAP, 0)
   blocks[i] = b
   return b
 end
@@ -159,6 +162,8 @@ local function fill(b, request, stacked)
     Kit.SetText(b.timeLabel, line.label)
     Kit.SetText(b.timeValue, line.value)
   end
+  b.lineIcon:SetShown(line ~= nil and line.icon ~= nil)
+  if line and line.icon then b.lineIcon:SetTexture(line.icon) end
   b.live = {}
   if not folded then
     for _, spec in ipairs(request.buttons) do b.live[#b.live + 1] = button(b, request, spec, stacked) end
@@ -193,9 +198,10 @@ local function layout(list, stacked)
       h = h + GAP + b.text:GetStringHeight()
       if b.lineBox:IsShown() then
         local label, value = b.timeLabel:GetStringHeight(), b.timeValue:GetStringHeight()
-        local tall = math.max(label, value) + 2 * LINE_Y
+        local tall = math.max(label, value, b.lineIcon:IsShown() and LINE_ICON or 0) + 2 * LINE_Y
         b.timeValue:SetWidth(0)
         local fits = INNER - 2 * LINE_X - GAP - (Kit.Width(b.timeLabel) or 0)
+          - (b.lineIcon:IsShown() and LINE_ICON + GAP or 0)
         b.timeValue:SetWidth(math.max(math.min(Kit.Width(b.timeValue) or fits, fits), 1))
         -- Both on the line's middle.
         b.timeLabel:ClearAllPoints()
