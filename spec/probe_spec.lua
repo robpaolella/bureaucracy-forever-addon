@@ -771,6 +771,8 @@ describe("BF Probe v7 /bfprobe look", function()
     end)
 
     it("logs the calls the panels use as missing, once each, when the game lacks them", function()
+      -- The add-on's stand-in has these two (#342); this game lacks them.
+      _G.GetInventoryItemLink, _G.C_Item.GetItemInfoInstant = nil, nil
       wow.slash("/bfprobe look")
       for _, call in ipairs({ "C_Item.GetItemInfoInstant", "GetInventoryItemLink", "CreateScrollBoxListLinearView",
         "C_ClassColor.GetClassColor", "RandomRoll", "Settings.RegisterCanvasLayoutCategory" }) do
