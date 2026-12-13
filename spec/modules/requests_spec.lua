@@ -81,11 +81,9 @@ describe("Requests", function()
     assert.truthy(Requests.List()[1].text:find(" tied%. Roll again!"))
   end)
 
-  it("lists nothing for a call without the player, a council call, or one from anyone else", function()
+  it("lists nothing for a call without the player, or one from anyone else", function()
     receive(B1)
     receive("L;s7k2m4;1;1792001130;HR;1;Bo Marsh,Ana Vale")
-    assert.same({}, Requests.List())
-    receive("L;s7k2m4;1;1792001131;LC;1;")
     assert.same({}, Requests.List())
     -- A roll call from someone who isn't the game-named loot master asks nothing.
     local other = "B;s8k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"
@@ -267,6 +265,167 @@ describe("Requests", function()
       assert.same({ { "t1", "want" } }, pressed)
       assert.same({ nil, "no button" }, { Requests.Press("t1", "roll") })
       assert.equal(2, #Requests.Waiting())
+    end)
+  end)
+  -- Want it / Pass (#325): design C's council-popup, wanted, awarded-first and council-popup-council.
+  describe("the loot council's request", function()
+    local LC = "L;s7k2m4;1;1792001140;LC;1;"
+    local CLOAK, WORN = 16800, 16900
+
+    local function sent(prefix)
+      local list = {}
+      for _, m in ipairs(wow.addonMessages) do
+        if m.text:sub(1, #prefix) == prefix then list[#list + 1] = m end
+      end
+      return list
+    end
+
+    local function council()
+      for _, r in ipairs(Requests.List()) do
+        if r.kind == "council" then return r end
+      end
+    end
+
+    local function ids(r)
+      local list = {}
+      for i, b in ipairs(r.buttons) do list[i] = { b.id, b.words } end
+      return list
+    end
+
+    before_each(function()
+      wow.state.items[CLOAK] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      wow.state.items[WORN] = { name = "Stormweave Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      wow.state.worn = { [15] = "|cff0070dd|Hitem:16900::::::::60:::::::|h[Stormweave Cloak]|h|r" }
+      wow.state.class = { "Shaman", "SHAMAN" }
+      receive(B1)
+      receive(LC)
+    end)
+
+    it("asks Want it or Pass, with the item's slot and what the player wears", function()
+      local r = council()
+      assert.same({ "Loot council", CLOAK, "Back", nil },
+        { r.eyebrow, r.item, r.tag, r.answer })
+      assert.equal("The loot council is deciding on this item. Would you like it?", r.text)
+      assert.equal("You wear", r.wear.label)
+      assert.truthy(r.wear.value:find("Stormweave Cloak", 1, true))
+      assert.same({ { "pass", "Pass" }, { "want", "Want it" } }, ids(r))
+      assert.is_true(r.buttons[2].primary)
+      assert.equal(1, #Requests.Waiting())
+    end)
+
+    it("leaves out the You wear line when nothing is worn there", function()
+      wow.state.worn = {}
+      assert.is_nil(council().wear)
+    end)
+
+    it("sends Want it once with the worn item, then says so with Pass instead", function()
+      wow.addonMessages = {}
+      local key = council().key
+      assert.is_true(Requests.Press(key, "want"))
+      assert.same({ nil, "no button" }, { Requests.Press(key, "want") })
+      tick(3)
+      local ws = sent("W;")
+      assert.equal(1, #ws)
+      assert.same({ "WHISPER", RAE }, { ws[1].channel, ws[1].target })
+      assert.truthy(ws[1].text:find("item:16900", 1, true))
+      local r = council()
+      assert.same({ "Sent", "The council has been told you'd like it.", "ok", "Sent" },
+        { r.answer, r.text, r.pill.tone, r.pill.word })
+      assert.same({ { "pass", "Pass instead" } }, ids(r))
+      assert.equal("quiet", r.buttons[1].look)
+      assert.is_nil(r.wear)
+      assert.same({}, Requests.Waiting())
+    end)
+
+    it("Pass instead sends a Pass and leaves no buttons", function()
+      Requests.Press(council().key, "want")
+      tick(3)
+      wow.addonMessages = {}
+      assert.is_true(Requests.Press(council().key, "pass"))
+      tick(3)
+      assert.equal(1, #sent("X;"))
+      local r = council()
+      assert.same({ "Passed", "You passed.", 0 }, { r.answer, r.text, #r.buttons })
+    end)
+
+    it("Pass sends once", function()
+      wow.addonMessages = {}
+      local key = council().key
+      assert.is_true(Requests.Press(key, "pass"))
+      assert.same({ nil, "no button" }, { Requests.Press(key, "pass") })
+      tick(3)
+      assert.equal(1, #sent("X;"))
+      assert.equal(0, #sent("W;"))
+      assert.equal("Passed", council().answer)
+    end)
+
+    it("gives a council member Vote first, which opens Loot at the item's row", function()
+      receive("U;1792001000;Rae Quill=1792001000,Zoé Brûlé=1792001000")
+      local r = council()
+      assert.same({ { "vote", "Vote" }, { "pass", "Pass" }, { "want", "Want it" } }, ids(r))
+      assert.same({ "quiet", true }, { r.buttons[1].look, r.buttons[1].closes })
+      assert.is_true(Requests.Press(r.key, "vote"))
+      assert.is_true(ns.Window.frame:IsShown())
+      assert.equal("loot", ns.Window.Section())
+      assert.equal(0, #sent("W;") + #sent("X;"))
+      -- Voting doesn't answer: Want it and Pass still wait.
+      assert.is_nil(council().answer)
+    end)
+
+    it("doesn't ask a player whose class can't use the item", function()
+      wow.state.items[CLOAK] = { name = "Dreadforged Pauldrons", equip = "INVTYPE_SHOULDER", class = 4,
+        subclass = 4 }
+      assert.is_nil(council())
+      assert.same({}, Requests.Waiting())
+    end)
+
+    it("asks when it can't tell: the item's data or the player's class isn't known yet", function()
+      wow.state.items[CLOAK] = nil
+      wow.state.typed = { [CLOAK] = { equip = "INVTYPE_SHOULDER", class = 4, subclass = 1 } }
+      assert.is_not_nil(council())
+      wow.state.items[CLOAK] = { name = "Dreadforged Pauldrons", class = 4, subclass = 4 }
+      wow.state.class = nil
+      assert.is_not_nil(council())
+    end)
+
+    it("asks nothing from anyone but the game-named loot master", function()
+      receive("B;s8k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16800;OPEN;", ANA)
+      receive("L;s8k2m4;1;1792001140;LC;1;", ANA)
+      local list = Requests.List()
+      assert.equal(1, #list)
+      assert.equal(RAE, list[1].row:match("^([^;]+)"))
+    end)
+
+    it("is gone once awarded, and tells a player who hadn't answered who got it, once", function()
+      receive("R;s7k2m4;1;1792001190;A;LOOT_COUNCIL;;Bo Marsh;aw-6k1m4v8z")
+      local list = Requests.List()
+      assert.equal(1, #list)
+      local r = list[1]
+      assert.same({ "Loot council", true, "neutral", "Awarded" },
+        { r.eyebrow, r.info, r.pill.tone, r.pill.word })
+      assert.truthy(r.text:find("^The council gave it to .-Bo Marsh|r%.$"))
+      assert.same({ { "ok", "OK" } }, ids(r))
+      assert.same({}, Requests.Waiting())
+      assert.is_true(Requests.Press(r.key, "ok"))
+      assert.same({}, Requests.List())
+    end)
+
+    it("tells nothing once awarded to a player who had answered, or to the player", function()
+      Requests.Press(council().key, "want")
+      receive("R;s7k2m4;1;1792001190;A;LOOT_COUNCIL;;Bo Marsh;aw-6k1m4v8z")
+      assert.same({}, Requests.List())
+      receive("B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;OPEN;")
+      receive("L;s7k2m4;2;1792001141;LC;1;")
+      receive("R;s7k2m4;2;1792001191;A;LOOT_COUNCIL;;Zoé Brûlé;aw-6k1m4v8y")
+      local list = Requests.List()
+      assert.equal(1, #list)
+      assert.equal("won", list[1].kind)
+    end)
+
+    it("tells nothing when the copy went to a roll-off instead", function()
+      receive("L;s7k2m4;1;1792001150;SR;1;Bo Marsh")
+      receive("R;s7k2m4;1;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z")
+      assert.same({}, Requests.List())
     end)
   end)
 end)

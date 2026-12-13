@@ -313,5 +313,167 @@ end
 
 Requests.RegisterKind("won", { collect = collectWon, press = pressWon })
 
--- What the loot session holds changed: a call, a result, a Pass, a new loot master.
-ns.Session.OnChange(Requests.Changed)
+-- Want it / Pass ---------------------------------------------------------------------------------------
+-- Design C's council-popup, wanted, awarded-first and council-popup-council (#325): a copy the game-named
+-- loot master put to the loot council (an open call of mode LC) asks the player Want it or Pass, unless
+-- CanUse knows their class can't use it (council-cant-use: no request, the row says why). Want it sends
+-- what the player wears in the item's slots (Council.Want) and shows "The council has been told you'd
+-- like it." with Pass instead until the award; Pass sends once and closes. A council member's has Vote
+-- too, which opens Loot at the item's row. Once awarded the request is gone, and a player who was asked
+-- and hadn't answered is told who got it, once (its OK puts it away for good, as You won's). Which
+-- copies were asked and not answered is known for this session only: after a /reload nothing is told.
+
+Requests.COUNCIL = {
+  eyebrow = "Loot council", ask = "The loot council is deciding on this item. Would you like it?",
+  wanted = "The council has been told you'd like it.", passed = "You passed.", wear = "You wear",
+  gave = "The council gave it to %s.",
+}
+
+-- The slot an equip location fills, as the item's tag.
+Requests.SLOTS = {
+  INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_BODY = "Shirt",
+  INVTYPE_CHEST = "Chest", INVTYPE_ROBE = "Chest", INVTYPE_WAIST = "Waist", INVTYPE_LEGS = "Legs",
+  INVTYPE_FEET = "Feet", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_FINGER = "Finger",
+  INVTYPE_TRINKET = "Trinket", INVTYPE_CLOAK = "Back", INVTYPE_WEAPON = "One-Hand",
+  INVTYPE_2HWEAPON = "Two-Hand", INVTYPE_WEAPONMAINHAND = "Main Hand", INVTYPE_WEAPONOFFHAND = "Off Hand",
+  INVTYPE_SHIELD = "Off Hand", INVTYPE_HOLDABLE = "Held In Off-hand", INVTYPE_RANGED = "Ranged",
+  INVTYPE_RANGEDRIGHT = "Ranged", INVTYPE_THROWN = "Thrown", INVTYPE_RELIC = "Relic",
+  INVTYPE_TABARD = "Tabard",
+}
+
+local asked = {} -- owner;sid;copy -> put to the player, not answered yet
+
+local function slotOf(item)
+  local info = C_Item and C_Item.GetItemInfoInstant
+  return info and Requests.SLOTS[select(4, info(item))] or nil
+end
+
+-- The first item the player wears in the item's slots, as its name in its quality's colour.
+local function wearing(item)
+  local text = ns.Council.Worn(item)[1]
+  if not text then return nil end
+  local name, _, quality = ns.GetItemInfo(text)
+  if not name then name, _, quality = ns.GetItemInfo(tonumber(text:match("^item:(%d+)"))) end
+  if not name then return nil end
+  local rgb = ({ [2] = "uncommon", [3] = "rare", [4] = "epic" })[quality or -1]
+  rgb = rgb and ns.KitData.QUALITY[rgb]
+  if not rgb then return plain(name) end
+  return ("|cff%02x%02x%02x"):format(rgb[1] * 255 + 0.5, rgb[2] * 255 + 0.5, rgb[3] * 255 + 0.5)
+    .. plain(name) .. "|r"
+end
+
+-- Whether the player is on the game-named loot master's council.
+function Requests.OnCouncil()
+  for _, name in ipairs(ns.Council.Members()) do
+    if ns.IsPlayer(name) then return true end
+  end
+  return false
+end
+
+local function councilRequest(session, held, member)
+  local call, item = held.call, held.listing.item
+  local copyKey = keyOf(session.owner, session.sid, held.copy)
+  local words = Requests.COUNCIL
+  local request = { key = "council;" .. keyOf(session.owner, session.sid, held.copy, call.rev), item = item,
+    session = session.sid, copy = held.copy, call = call, row = copyKey, eyebrow = words.eyebrow,
+    buttons = {} }
+  if member then request.buttons[1] = { id = "vote", words = "Vote", look = "quiet", closes = true } end
+  if held.wanted then
+    asked[copyKey] = nil
+    request.answer, request.text = "Sent", words.wanted
+    request.pill = { tone = "ok", word = "Sent", dot = true }
+    request.buttons[#request.buttons + 1] = { id = "pass", words = "Pass instead", look = "quiet" }
+  elseif held.passed then
+    asked[copyKey] = nil
+    request.answer, request.text, request.buttons = "Passed", words.passed, {}
+    request.pill = { tone = "neutral", word = "Passed", dot = true }
+  else
+    if ns.CanUse.Check(item) == false then
+      asked[copyKey] = nil
+      return nil
+    end
+    asked[copyKey] = true
+    request.text, request.tag = words.ask, slotOf(item)
+    local worn = wearing(item)
+    if worn then request.wear = { label = words.wear, value = worn } end
+    request.buttons[#request.buttons + 1] = { id = "pass", words = "Pass" }
+    request.buttons[#request.buttons + 1] = { id = "want", words = "Want it", primary = true }
+  end
+  return request
+end
+
+-- A copy the player was asked about and the council awarded before they answered: told once.
+local function awardedFirst(session, held)
+  local stage = held.stage
+  local copyKey = keyOf(session.owner, session.sid, held.copy)
+  if not asked[copyKey] or held.call then return nil end
+  if not (stage and stage.kind == "R" and stage.outcome == "A") then return nil end
+  if not stage.winner or ns.IsPlayer(stage.winner) then return nil end
+  local key = "gone;" .. keyOf(session.owner, session.sid, held.copy, stage.rev)
+  if wonSeen()[key] then return nil end
+  return { key = key, item = held.listing.item, info = true, row = copyKey,
+    eyebrow = Requests.COUNCIL.eyebrow,
+    pill = { tone = "neutral", word = "Awarded", dot = true },
+    text = Requests.COUNCIL.gave:format(coloured(stage.winner)),
+    buttons = { { id = "ok", words = "OK", primary = true } } }
+end
+
+local function collectCouncil()
+  local list = {}
+  local master = ns.Roles.LootMaster()
+  if not master then return list end
+  local member = Requests.OnCouncil()
+  for _, session in ipairs(ns.Session.View()) do
+    if session.owner == master and not session.ended then
+      for _, held in ipairs(session.copies) do
+        local copyKey = keyOf(session.owner, session.sid, held.copy)
+        if held.call and held.call.mode == "LC" and held.canPass then
+          list[#list + 1] = councilRequest(session, held, member)
+        elseif held.call then
+          -- Called again as a roll-off: the council's question is over.
+          asked[copyKey] = nil
+        else
+          list[#list + 1] = awardedFirst(session, held)
+        end
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.info ~= b.info then return not a.info end
+    if a.call and b.call and a.call.rev ~= b.call.rev then return a.call.rev < b.call.rev end
+    return a.key < b.key
+  end)
+  return list
+end
+
+local function pressCouncil(request, id)
+  if id == "ok" then
+    wonSeen(true)[request.key] = true
+    asked[request.row] = nil
+    return true
+  end
+  if id == "vote" then
+    ns.Window.Open("loot")
+    ns.MembersLoot.Focus(request.row)
+    return true
+  end
+  local ok, why
+  if id == "want" then
+    ok, why = ns.Council.Want(request.session, request.copy, request.call.rev)
+  else
+    ok, why = ns.Session.Pass(request.session, request.copy)
+  end
+  if not ok then return nil, why end
+  return true
+end
+
+Requests.RegisterKind("council", { collect = collectCouncil, press = pressCouncil })
+
+-- What the loot session holds changed: a call, a result, a Pass, a new loot master. The council's
+-- questions are looked at first, so a copy awarded at once still knows it was asked.
+ns.Session.OnChange(function()
+  collectCouncil()
+  Requests.Changed()
+end)
+-- The game now has an item's data: its class list may say who can use it.
+ns.On("GET_ITEM_INFO_RECEIVED", function() Requests.Changed() end)

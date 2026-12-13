@@ -355,13 +355,95 @@ describe("MembersLoot", function()
         strip(v.rows[1].text))
     end)
 
-    it("a copy with the loot council is marked, with no buttons (#233 adds the council's)", function()
-      receive(B("s1aaaa", 1, 1, 16800, "SR", "Bo Marsh"))
-      receive(L("s1aaaa", 1, AT + 30, "LC"))
-      local v = view()
-      assert.same({ "Loot council" }, pillWords(v.rows[1]))
-      assert.same({}, buttons(ns.MembersLoot.drawn.pieces[1]))
-      assert.equal("Nothing waiting for your answer", v.card.heading)
+    -- The loot council's rows (#325): design C's council rows in popup-closed, wanted and
+    -- council-cant-use.
+    describe("a copy with the loot council", function()
+      before_each(function()
+        wow.state.class = { "Shaman", "SHAMAN" }
+        wow.state.items[16800] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4,
+          subclass = 1 }
+        receive(B("s1aaaa", 1, 1, 16800, "SR", "Bo Marsh"))
+        receive(L("s1aaaa", 1, AT + 30, "LC"))
+      end)
+
+      it("asks Want it or Pass in the row and the card", function()
+        local v = view()
+        assert.same({ "Loot council" }, pillWords(v.rows[1]))
+        assert.equal("The loot council is deciding on this item. Would you like it?", v.rows[1].text)
+        local d = ns.MembersLoot.drawn
+        assert.same({ "Pass", "Want it" }, buttons(d.pieces[1]))
+        assert.equal("1 waiting for your answer", v.card.heading)
+        assert.same({ "Pass", "Want it" }, buttons(d.cardPieces[1]))
+      end)
+
+      it("Want it from the row says so, with Pass instead; Pass instead passes", function()
+        open()
+        click(ns.MembersLoot.drawn.pieces[1], "Want it")
+        local v = view()
+        assert.equal("The council has been told you'd like it.", v.rows[1].text)
+        local piece = ns.MembersLoot.drawn.pieces[1]
+        assert.same({ "Pass instead" }, buttons(piece))
+        assert.equal("quiet", piece.live[1].kind)
+        assert.equal("Nothing waiting for your answer", v.card.heading)
+        click(piece, "Pass instead")
+        v = view()
+        assert.equal("You passed. The loot council is deciding.", v.rows[1].text)
+        assert.same({}, buttons(ns.MembersLoot.drawn.pieces[1]))
+      end)
+
+      it("shows no buttons in a boss fight", function()
+        wow.bossFight(true)
+        local v = view()
+        assert.equal("The loot council is deciding on this item. Would you like it?", v.rows[1].text)
+        assert.same({}, buttons(ns.MembersLoot.drawn.pieces[1]))
+        wow.bossFight(false)
+        view()
+        assert.same({ "Pass", "Want it" }, buttons(ns.MembersLoot.drawn.pieces[1]))
+      end)
+
+      it("says why a player whose class can't use it isn't asked, with the type's tag", function()
+        wow.state.items[16800] = { name = "Dreadforged Pauldrons", equip = "INVTYPE_SHOULDER", class = 4,
+          subclass = 4 }
+        local v = view()
+        assert.same({ "Loot council", "Plate" }, { v.rows[1].pills[1].word, v.rows[1].pills[2].tag })
+        assert.equal("The loot council is deciding. Not for shamans (plate).", v.rows[1].text)
+        local piece = ns.MembersLoot.drawn.pieces[1]
+        assert.same({}, buttons(piece))
+        assert.equal("Plate", piece.marks[2].text:GetText())
+        assert.equal("Nothing waiting for your answer", v.card.heading)
+      end)
+
+      it("reads as awarded once the council gives it", function()
+        receive(R("s1aaaa", 1, AT + 60, "LOOT_COUNCIL", nil, BO))
+        local v = view()
+        assert.equal("Awarded to " .. BO .. " (loot council).", strip(v.rows[1].text))
+        assert.same({}, buttons(ns.MembersLoot.drawn.pieces[1]))
+      end)
+    end)
+
+    it("Vote opens Loot with the council item's row in view", function()
+      wow.state.items[16812] = { name = "Nightmare Cloak", equip = "INVTYPE_CLOAK", class = 4, subclass = 1 }
+      for copy = 1, 14 do receive(B("s1aaaa", copy, 15, 16800 + copy, "OPEN", "")) end
+      receive(B("s1aaaa", 15, 15, 16812, "OPEN", ""))
+      receive("U;1792001000;Rae Quill=1792001000,Zoé Brûlé=1792001000")
+      receive(L("s1aaaa", 15, AT + 30, "LC"))
+      local d = ns.MembersLoot.drawn
+      assert.is_nil(d)
+      local request
+      for _, r in ipairs(ns.Requests.List()) do
+        if r.kind == "council" then request = r end
+      end
+      assert.is_true(ns.Requests.Press(request.key, "vote"))
+      wow.advance(1)
+      d = ns.MembersLoot.drawn
+      assert.is_true(ns.Window.frame:IsShown())
+      local scroll = d.list.scroll:GetVerticalScroll()
+      assert.is_true(scroll > 0)
+      -- The row's top is in view.
+      local top = d.pieces[15].frame.points[1].y
+      assert.is_true(-top >= scroll and -top < scroll + d.list.scroll:GetHeight())
+      -- The row has no Vote of its own (the voting table is #326's).
+      assert.same({ "Pass", "Want it" }, buttons(d.pieces[15]))
     end)
 
     it("shows a win coming, with the time left to trade", function()

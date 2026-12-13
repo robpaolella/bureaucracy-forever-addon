@@ -1,5 +1,7 @@
 -- RollPopup: the members' pop-up outside the window (#232), as design C draws it
--- (design/214-members-council, revision 1: roll-popup, rolled, open-roll, several and popup-closed).
+-- (design/214-members-council, revision 1: roll-popup, rolled, open-roll, several and popup-closed; and
+-- the loot council's council-popup, wanted, awarded-first and council-popup-council, #325, whose "You
+-- wear" line sits in a sunken box as You won's time left does; Vote closes the pop-up).
 -- It shows what Requests says waits for the player or has just been answered: one request as design A's
 -- small pop-up (eyebrow, item, sentence, "Or type /roll.", its buttons), several as one stacked pop-up
 -- "For you" with "N waiting", each with its own buttons, an answered one folded to its item and pill, and
@@ -20,6 +22,7 @@ ns.RollPopup = RollPopup
 local NAME = "BureaucracyForeverRollPopup"
 local PLACE = "rolls"
 local PAD_X, PAD_Y, ICON, GAP = 14, 12, 18, 6
+local LINE_X, LINE_Y = 8, 6 -- the sunken line's sides and top
 local WIDTH = Kit.size.popup
 local INNER = WIDTH - 2 - 2 * PAD_X
 local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
@@ -63,15 +66,19 @@ end
 
 -- A button of the block's, made once per look and words, shown for the request it now serves.
 local function button(block, request, spec, small)
-  local id = (spec.primary and "primary" or "secondary") .. ":" .. spec.words .. ":" .. tostring(small)
+  local look = spec.look or (spec.primary and "primary" or "secondary")
+  local id = look .. ":" .. spec.words .. ":" .. tostring(small)
   local b = block.buttons[id]
   if not b then
-    b = KitControls.Button(block.frame, spec.primary and "primary" or "secondary", spec.words, {
+    b = KitControls.Button(block.frame, look, spec.words, {
       small = small, ground = "ink-800",
-      onClick = function(self) ns.Requests.Press(self.requestKey, self.buttonId) end })
+      onClick = function(self)
+        ns.Requests.Press(self.requestKey, self.buttonId)
+        if self.closes then RollPopup.Close() end
+      end })
     block.buttons[id] = b
   end
-  b.requestKey, b.buttonId = request.key, spec.id
+  b.requestKey, b.buttonId, b.closes = request.key, spec.id, spec.closes
   return b
 end
 
@@ -103,9 +110,14 @@ local function newBlock(i)
   b.name:SetPoint("LEFT", b.icon, "RIGHT", GAP, 0)
   b.text = Kit.Text(b.frame, "body")
   b.hint = Kit.Text(b.frame, "help")
-  -- "Time left to trade" and the time, for a request with one (You won).
-  b.timeLabel = Kit.Text(b.frame, "help")
-  b.timeValue = Kit.Text(b.frame, "strong")
+  -- A label and a value in a sunken box: "Time left to trade" and the time (You won), or "You wear"
+  -- and the item worn (the loot council's).
+  b.lineBox = CreateFrame("Frame", nil, b.frame)
+  b.lineBox:SetWidth(INNER)
+  b.lineBox.box = Kit.BorderedBox(b.lineBox, Kit.radius.control, "line", "ink-850")
+  b.timeLabel = Kit.Text(b.lineBox, "help")
+  b.timeValue = Kit.Text(b.lineBox, "strong")
+  b.timeValue:SetWordWrap(false)
   blocks[i] = b
   return b
 end
@@ -139,11 +151,13 @@ local function fill(b, request, stacked)
   local hinted = request.hint ~= nil and (not stacked or request.time ~= nil)
   b.hint:SetShown(hinted)
   if hinted then Kit.SetText(b.hint, request.hint) end
-  b.timeLabel:SetShown(request.time ~= nil)
-  b.timeValue:SetShown(request.time ~= nil)
-  if request.time then
-    Kit.SetText(b.timeLabel, request.time.label)
-    Kit.SetText(b.timeValue, request.time.value)
+  local line = request.time or request.wear
+  b.lineBox:SetShown(line ~= nil and not folded)
+  b.timeLabel:SetShown(line ~= nil)
+  b.timeValue:SetShown(line ~= nil)
+  if line then
+    Kit.SetText(b.timeLabel, line.label)
+    Kit.SetText(b.timeValue, line.value)
   end
   b.live = {}
   if not folded then
@@ -177,12 +191,21 @@ local function layout(list, stacked)
       b.text:ClearAllPoints()
       b.text:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + GAP))
       h = h + GAP + b.text:GetStringHeight()
-      if b.timeLabel:IsShown() then
+      if b.lineBox:IsShown() then
+        local label, value = b.timeLabel:GetStringHeight(), b.timeValue:GetStringHeight()
+        local tall = math.max(label, value) + 2 * LINE_Y
+        b.timeValue:SetWidth(0)
+        local fits = INNER - 2 * LINE_X - GAP - (Kit.Width(b.timeLabel) or 0)
+        b.timeValue:SetWidth(math.max(math.min(Kit.Width(b.timeValue) or fits, fits), 1))
+        -- Both on the line's middle.
         b.timeLabel:ClearAllPoints()
-        b.timeLabel:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + GAP))
+        b.timeLabel:SetPoint("TOPLEFT", b.lineBox, "TOPLEFT", LINE_X, -(tall - label) / 2)
         b.timeValue:ClearAllPoints()
-        b.timeValue:SetPoint("TOPRIGHT", b.frame, "TOPLEFT", INNER, -(h + GAP))
-        h = h + GAP + math.max(b.timeLabel:GetStringHeight(), b.timeValue:GetStringHeight())
+        b.timeValue:SetPoint("TOPRIGHT", b.lineBox, "TOPRIGHT", -LINE_X, -(tall - value) / 2)
+        b.lineBox:ClearAllPoints()
+        b.lineBox:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + 8))
+        b.lineBox:SetHeight(tall)
+        h = h + 8 + tall
       end
       if b.hint:IsShown() then
         b.hint:ClearAllPoints()
