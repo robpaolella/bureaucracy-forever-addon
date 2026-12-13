@@ -18,8 +18,9 @@
 -- urgent first (Loot.TradeRows): the winner, why, and the time left as a word and a colour, with
 -- Handed over, Undo and a More menu that gives the copy to someone else (Loot.TradeAct, Loot.ElseList);
 -- the pop-up beside the game's trade window (Loot.TradeView, Loot.RefreshTrade) is drawn from
--- Trade.State whether or not the window is open. Awards and Reserves show an empty state until their
--- builds (#246, #247).
+-- Trade.State whether or not the window is open. Awards (#246) lists the selected raid's awards by boss
+-- (Loot.AwardsView), with Undo, Not confirmed's three choices, Pick winner and Answer, all greyed for
+-- anyone but the loot master; Reserves shows an empty state until its build (#247).
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded; the menus' widths fit their longest words (not measured).
 local _, ns = ...
@@ -35,7 +36,8 @@ Loot.TAB_NAMES = { drops = "Drops", trade = "To trade", awards = "Awards", reser
 -- The sub-tabs whose builds are still to come show an empty state.
 Loot.EMPTY = {
   trade = { "Nothing to trade", "Items you award show here until they're traded." },
-  awards = { "No awards to show yet", "Tonight's awards show here in a later update." },
+  awards = { "No awards yet tonight",
+    "Items you award show here with the time, boss, winner and how they won." },
   reserves = { "No reserves to show yet", "The raid's reserves show here in a later update." },
   notOfficer = { "Nothing to show",
     "%s isn't an officer, so their drops, awards and trades don't reach your add-on." },
@@ -1469,6 +1471,838 @@ local function layTradeRow(row, y)
   return height
 end
 
+-- Awards (#246) ----------------------------------------------------------------------------------
+
+-- The selected raid's awards by boss, as design B's awards state draws them: Time, Item, Winner, How,
+-- Roll and Status, an action on the right, and under a row what needs saying or choosing (Not
+-- confirmed's three choices). Loot.AwardsView is the model; Loot.AwardAct, Loot.TogglePicker,
+-- Loot.PickChoice and Loot.PostCorrection are what a click does. Only the loot master's actions are
+-- enabled. Pick winner's picker is drawn from Popup.Picker; design B doesn't show it, so it is built
+-- from the toolkit's pickers, menus, fields and buttons, under its row.
+Loot.AWARDS_HINT = "Every award for %s tonight, sent to the other officers and, through the helper,"
+  .. " to the site."
+Loot.AWARDS_RUN = "this run"
+Loot.STATUS = {
+  trade = { "warn", "To trade" }, given = { "ok", "Handed over" }, notconf = { "warn", "Not confirmed" },
+  winner = { "warn", "Needs a winner" }, answer = { "warn", "Needs an answer" },
+  undone = { "neutral", "Undone" }, waiting = { "neutral", "Waiting for the game" },
+}
+Loot.UNDONE_AFTER, Loot.LOOT_MENU = "Undone after it left the corpse", "· loot menu"
+Loot.NOT_CONFIRMED = "The game didn't confirm %s got it."
+Loot.NOT_CONFIRMED_DB = "The game didn't confirm the hand-out."
+Loot.CHOICES = { { "tryagain", "Try again" }, { "giveelse", "Someone else" },
+  { "nothandedout", "Not handed out" } }
+Loot.PICK_WINNER, Loot.ANSWER = "Pick winner", "Answer"
+Loot.PRACTICE_GROUP, Loot.PRACTICE_NOTE = "Practice awards", "never sent to the guild site"
+Loot.OTHER_BOSS = "Other"
+Loot.PICK_NONE, Loot.PICK_SOMEONE, Loot.PICK_MEMBER = "Choose who has it now", "Someone else in the raid",
+  "Choose a raid member"
+Loot.PICK_AGAIN = "had it before: cancels the undo"
+Loot.PICK_NOTE_WORDS, Loot.PICK_NOTE_HINT = "Note for the guild site", "Optional. Never posted in chat."
+Loot.FIGHT_WAIT, Loot.BAD_ROLL = "waits for the fight to end", "A roll is 1 to 100."
+
+local TBL_ROW, TBL_HEAD, GROUP_HEAD, GROUP_GAP, SUB_PAD = Kit.size.table.row, Kit.size.table.header, 30, 14, 8
+local CELL = Kit.size.table.sides
+-- The columns' widths (design B's, the item column the rest of the list's width) and their left edges.
+local AW = { time = 56, item = 158, winner = 196, how = 128, roll = 44, status = 132, action = 104 }
+local AX, ORDER = {}, { "time", "item", "winner", "how", "roll", "status", "action" }
+do
+  local x = 0
+  for _, key in ipairs(ORDER) do AX[key], x = x, x + AW[key] end
+end
+local HOW_KIND = { HR = "hr", SR = "sr", LOOT_COUNCIL = "council", DISENCHANT_BANK = "tag" }
+local HOW_WORDS = { hr = "HR", sr = "SR", council = "Loot council", tag = "Disenchant/bank" }
+
+local openPractice = false -- the practice group's rows show only once it is opened
+local picking              -- the open picker: { key, pick (Popup.Picker's pick) }
+local unposted             -- a correction recorded but not posted: the window's note
+
+local function codeRGB(code)
+  local function part(from) return tonumber(code:sub(from, from + 1), 16) / 255 end
+  return part(5), part(7), part(9)
+end
+
+local function awardBoss(snapshot, id)
+  if id == nil then return Loot.OTHER_BOSS end
+  for _, boss in ipairs(snapshot and snapshot.bosses or {}) do
+    if boss.id == id then return plain(boss.name) end
+  end
+  return plain(id)
+end
+
+local function awardCount(n) return n .. (n == 1 and " award" or " awards") end
+
+-- A row's greyed reason for an action only the loot master may take, or nil when it is enabled.
+local function onlyMaster(allowed) return not allowed and Loot.ONLY_CHANGE or nil end
+
+-- One award as a row: { key, at, time, boss, item (id), name, colour, icon, winner (plain), char, how =
+-- { kind, words }, roll, status (a key of Loot.STATUS), voided, undo, pick, choices, sub = { text,
+-- refusal }, winnerNote (instead of a winner) }; an action is { reason } (nil when enabled), choices
+-- is { { action, words, reason } }.
+local function awardRow(snapshot, award, practice, owed, me)
+  local row = { key = award.key, at = award.at, boss = awardBoss(snapshot, award.boss), bossId = award.boss,
+    item = award.item,
+    practice = practice, voided = award.voided and true or false, char = award.char,
+    winner = award.char and plain(award.char) or nil, roll = award.roll,
+    time = date(practice and "%a %H:%M" or "%H:%M", award.at) }
+  describe(row)
+  local method = award.method
+  local kind = HOW_KIND[method]
+  row.how = kind and { kind } or { "text", HOW[method] or (method and plain(method)) or "" }
+  local confirmed = award.state == "confirmed" or award.state == "manual"
+  local notConfirmed = award.state == "not-confirmed" and not award.voided
+  local copy = owed[award.key] -- the drop still owed to the winner, if any
+  local undoable = (confirmed or copy ~= nil) and not award.voided
+  local needsWinner = award.voided and award.state == "confirmed" and not award.replacedBy
+  row.status = needsWinner and "winner" or notConfirmed and "notconf" or award.voided and "undone"
+    or copy and "trade" or award.state == "announced" and "waiting" or "given"
+  -- A Test drop's award has no raid: whoever made it may undo it.
+  local mine = me or (award.practice and not award.raid)
+  local sub = {}
+  if needsWinner then
+    row.winner, row.winnerNote, row.how, row.roll = nil, Loot.UNDONE_AFTER, nil, nil
+    row.pick = { reason = onlyMaster(me) }
+    if award.voidReason then sub.text = plain(award.voidReason) end
+  elseif award.voided then
+    sub.text = award.voidReason and plain(award.voidReason)
+      or ("Undone " .. date("%H:%M", award.voidedAt or award.at))
+  elseif award.replaces and (ns.Records.Get(award.replaces) or {}).state == "confirmed" then
+    sub.text = "Corrected " .. date("%H:%M", award.at)
+  end
+  if undoable and copy then
+    -- An owed copy's award is undone through the ledger, which holds a line a boss fight blocks.
+    row.undo = { reason = onlyMaster(me), copy = copy }
+  elseif undoable then
+    local button = ns.Popup.UndoButton()
+    local fight = not button.enabled and (button.tooltip or Loot.FIGHT_REFUSAL) or nil
+    row.undo = { reason = onlyMaster(mine) or fight }
+  end
+  if notConfirmed then
+    sub.text = award.char and Loot.NOT_CONFIRMED:format(firstName(award.char)) or Loot.NOT_CONFIRMED_DB
+    row.choices = {}
+    local given = me and ns.Popup.Choices(award.key).buttons
+    for i, choice in ipairs(Loot.CHOICES) do
+      local reason = onlyMaster(me)
+      if given and not given[i].enabled then reason = given[i].tooltip or Loot.COULDNT end
+      row.choices[i] = { action = choice[1], words = choice[2], reason = reason }
+    end
+  end
+  if notConfirmed or undoable then sub.refusal = ns.Popup.Refusal(award.key) end
+  if sub.text or sub.refusal then row.sub = sub end
+  return row
+end
+
+local function byAt(a, b) return a.at < b.at end
+
+-- What the Awards tab shows: { empty = true } with nothing to list, else { groups = { { heading, count,
+-- practice, rows } } }, one group for each boss in the order of the kills (a boss's first award), then
+-- the practice group: practice awards of the raid, and with practice mode on a Test drop's, whichever
+-- raid is selected. A hand-out from the game's loot menu put off (OutsideHandout.Unanswered) is a row
+-- with status "answer" and its `handout`. The open picker's model is the `picker` of its row.
+function Loot.AwardsView()
+  local raidId = ns.Selection.Status().activeRaid
+  local snapshot = raidId and ns.Raids.Get(raidId)
+  local me = ns.Popup.IsLootMaster() and true or false
+  local owed = {}
+  for _, e in ipairs(ns.Owed.List()) do owed[e.key] = e.id end
+  local real, practice = {}, {}
+  local sources = { { ns.Raids.Awards(raidId) } }
+  if ns.Practice() then sources[2] = { ns.Raids.NoRaidAwards(), true } end
+  for _, source in ipairs(sources) do
+    for _, award in ipairs(source[1]) do
+      if not source[2] or award.practice then
+        local row = awardRow(snapshot, award, award.practice and true or nil, owed, me)
+        local into = award.practice and practice or real
+        into[#into + 1] = row
+      end
+    end
+  end
+  for i, h in ipairs(ns.OutsideHandout.Unanswered()) do
+    if h.practice or (raidId and h.raid == raidId) then
+      local row = { key = "handout:" .. i, at = h.at, boss = awardBoss(snapshot, h.boss or h.picked),
+        bossId = h.boss or h.picked, item = h.item, winner = plain(h.winner), char = h.winner,
+        winnerNote = Loot.LOOT_MENU, handout = h,
+        status = "answer", practice = h.practice and true or nil,
+        time = date(h.practice and "%a %H:%M" or "%H:%M", h.at) }
+      describe(row)
+      row.answer = { reason = onlyMaster(me or h.practice) }
+      local into = h.practice and practice or real
+      into[#into + 1] = row
+    end
+  end
+  if #real == 0 and #practice == 0 then
+    picking = nil
+    return { empty = true, lootMaster = me }
+  end
+  local view = { groups = {}, lootMaster = me }
+  table.sort(real, byAt)
+  local byBoss, kills = {}, ((ns.db.drops or {}).kills or {})[raidId] or {}
+  for _, row in ipairs(real) do
+    local group = byBoss[row.boss]
+    if not group then
+      -- In the order of the kills: when the boss was killed, else when its first award was made.
+      group = { heading = row.boss, rows = {}, at = (kills[row.bossId] or {}).at or row.at, n = #view.groups }
+      byBoss[row.boss] = group
+      view.groups[#view.groups + 1] = group
+    end
+    group.rows[#group.rows + 1] = row
+  end
+  table.sort(view.groups, function(a, b)
+    if a.at ~= b.at then return a.at < b.at end
+    return a.n < b.n
+  end)
+  if #practice > 0 then
+    table.sort(practice, byAt)
+    view.groups[#view.groups + 1] = { heading = Loot.PRACTICE_GROUP, practice = true, rows = practice }
+  end
+  local pickShown = false
+  for _, group in ipairs(view.groups) do
+    group.count = awardCount(#group.rows) .. (group.practice and (" · " .. Loot.PRACTICE_NOTE) or "")
+    for _, row in ipairs(group.rows) do
+      if picking and picking.key == row.key and row.pick and not row.pick.reason then
+        row.picker = ns.Popup.Picker(row.key, picking.pick)
+        pickShown = pickShown or row.picker ~= nil
+      end
+    end
+  end
+  -- The picker stays only while its row is there and still needs a winner.
+  if picking and not pickShown then picking = nil end
+  return view
+end
+
+local function awardRowOf(key)
+  local view = Loot.AwardsView()
+  for _, group in ipairs(view.groups or {}) do
+    for _, row in ipairs(group.rows) do
+      if row.key == key then return row end
+    end
+  end
+end
+
+-- The loot master clicked a row's Undo ("undo") or one of a Not confirmed row's choices ("tryagain",
+-- "giveelse" with the char to give it to, "givedb" with the disenchant/bank pick, "nothandedout"): the
+-- lines waiting from a boss fight are posted first. Returns what Popup.Choose returns, or nil and why:
+-- "changed" (no such row now) or "not ready" (greyed or not offered), else the refusal, kept in the row.
+function Loot.AwardAct(key, action, char)
+  ns.Owed.PostWaiting()
+  local row = awardRowOf(key)
+  if not row then
+    ns.Window.Refresh()
+    return nil, "changed"
+  end
+  local button
+  if action == "undo" then
+    button = row.undo
+  else
+    for _, choice in ipairs(row.choices or {}) do
+      if choice.action == (action == "givedb" and "giveelse" or action) then button = choice end
+    end
+  end
+  if not button or button.reason then
+    ns.Window.Refresh()
+    return nil, "not ready"
+  end
+  if action == "undo" and button.copy then return Loot.TradeAct(button.copy, "undo") end
+  local done, why = ns.Popup.Choose(key, action, char)
+  ns.Window.Refresh()
+  return done, why
+end
+
+-- Pick winner opens the picker under its row (one at a time), or closes it when it is open there. A new
+-- picker takes the correction's ids now, so the line it shows is the line posted.
+function Loot.TogglePicker(key)
+  local row = awardRowOf(key)
+  if not (row and row.pick) or row.pick.reason then return nil, "not ready" end
+  if picking and picking.key == key then
+    picking = nil
+  else
+    unposted = nil
+    picking = { key = key, pick = { id = ns.Records.NewId("replace"), newKey = ns.Records.NewId("award") } }
+  end
+  ns.Window.Refresh()
+  return true
+end
+
+-- The open picker's model (Popup.Picker), or nil with none open.
+function Loot.PickerModel() return picking and ns.Popup.Picker(picking.key, picking.pick) end
+
+-- A choice in the open picker: kind "holder" (with char), "roll" (someone else; member with Loot.PickMember),
+-- "db" or "again".
+function Loot.PickChoice(kind, char)
+  if not picking then return nil, "changed" end
+  picking.pick.kind, picking.pick.char = kind, char
+  ns.Window.Refresh()
+  return true
+end
+
+function Loot.PickMember(name)
+  if not picking then return nil, "changed" end
+  picking.pick.kind, picking.pick.member = "roll", name
+  ns.Window.Refresh()
+  return true
+end
+
+-- Post correction: records and posts (Popup.Correct). Once recorded the picker closes, and a line that
+-- couldn't be posted leaves a note; a refusal keeps it open, saying why.
+function Loot.PostCorrection()
+  if not picking then return nil, "changed" end
+  local op, text = ns.Popup.Correct(picking.key, picking.pick)
+  if op then
+    picking, unposted = nil, text
+  end
+  ns.Window.Refresh()
+  return op, text
+end
+
+-- The roll and note as typed.
+function Loot.PickTyped(field, text)
+  if not picking then return end
+  picking.pick[field] = text
+  ns.Window.Refresh()
+end
+
+-- Pieces --------------------------------------------------------------------------------------------
+
+-- A pill or tag of a row, made the first time it is needed.
+local function pieceOf(row, key, make)
+  local piece = row.pieces[key]
+  if not piece then
+    piece = make()
+    row.pieces[key] = piece
+  end
+  return piece
+end
+
+local function cellAt(piece, row, column, extra)
+  piece:ClearAllPoints()
+  piece:SetPoint("LEFT", row, "LEFT", AX[column] + CELL + (extra or 0), 0)
+end
+
+local function newHead(parent)
+  local head = CreateFrame("Button", nil, parent)
+  head:SetSize(parent:GetWidth(), GROUP_HEAD)
+  head.name = Kit.Text(head, "strong")
+  head.count = Kit.Text(head, "help")
+  head.count:SetPoint("LEFT", head.name, "RIGHT", PILL_GAP, 0)
+  head.toggle = Kit.Text(head, "help")
+  head.toggle:SetPoint("RIGHT", head, "RIGHT", -CELL, 0)
+  head:SetScript("OnClick", function(self)
+    if self.practice then
+      openPractice = not openPractice
+      ns.Window.Refresh()
+    end
+  end)
+  return head
+end
+
+local function newCols(parent)
+  local cols = CreateFrame("Frame", nil, parent)
+  cols:SetSize(parent:GetWidth(), TBL_HEAD)
+  cols.fill = Kit.Line(cols, "ink-850", parent:GetWidth(), TBL_HEAD, "BACKGROUND")
+  cols.fill:SetPoint("TOPLEFT", cols, "TOPLEFT", 0, 0)
+  cols.line = Kit.Line(cols, "line", parent:GetWidth(), 1)
+  cols.line:SetPoint("BOTTOMLEFT", cols, "BOTTOMLEFT", 0, 0)
+  cols.labels = {}
+  for _, key in ipairs({ "time", "item", "winner", "how", "roll", "status" }) do
+    local label = Kit.Text(cols, "label")
+    label:SetPoint(key == "roll" and "RIGHT" or "LEFT", cols, "LEFT",
+      key == "roll" and (AX.roll + AW.roll - CELL) or (AX[key] + CELL), 0)
+    if key == "roll" then label:SetJustifyH("RIGHT") end
+    Kit.SetText(label, key:sub(1, 1):upper() .. key:sub(2))
+    cols.labels[key] = label
+  end
+  return cols
+end
+
+local function newAward(parent)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(parent:GetWidth(), TBL_ROW)
+  row.line = Kit.Line(row, "line-faint", parent:GetWidth(), 1)
+  row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+  row.pieces, row.buttons = {}, {}
+  row.time = Kit.Text(row, "body")
+  row.icon = newIcon(row)
+  row.name = Kit.Text(row, "strong")
+  row.winner = Kit.Text(row, "strong")
+  row.note = Kit.Text(row, "help")
+  row.howText = Kit.Text(row, "body")
+  row.roll = Kit.Text(row, "body")
+  row.roll:SetJustifyH("RIGHT")
+  return row
+end
+
+local function awardButton(row, key, kind, words, onClick)
+  local button = row.buttons[key]
+  if not button then
+    button = KitControls.Button(row, kind, words, { small = true, onClick = onClick })
+    row.buttons[key] = button
+  end
+  return button
+end
+
+local function setAction(button, action)
+  if action.reason then
+    KitControls.DisableButton(button, action.reason, "tooltip")
+  elseif button.reason then
+    KitControls.EnableButton(button)
+  end
+end
+
+local AWARD_ACTIONS = {
+  undo = { "quiet", Loot.UNDO, function(self) Loot.AwardAct(self:GetParent().key, "undo") end },
+  pick = { "secondary", Loot.PICK_WINNER, function(self) Loot.TogglePicker(self:GetParent().key) end },
+  answer = { "secondary", Loot.ANSWER, function(self)
+    ns.OutsideHandout.Ask(self:GetParent().model.handout)
+  end },
+}
+
+local function fillAward(row, model)
+  row.model, row.key = model, model.key
+  local grey = model.voided
+  local function tint(text, colour) text:SetTextColor(Kit.Color(grey and "fg-3" or colour)) end
+  Kit.SetText(row.time, model.time)
+  tint(row.time, "fg-2")
+  paintIcon(row.icon, model)
+  Kit.SetCutText(row.name, model.name, AW.item - 2 * CELL - ICON - ICON_GAP)
+  row.name:SetTextColor(codeRGB(grey and hex("fg-3") or model.colour))
+  row.winner:SetShown(model.winner ~= nil)
+  row.note:SetShown(model.winnerNote ~= nil)
+  if model.winner then
+    local room = AW.winner - 2 * CELL - (model.winnerNote and 64 or 0)
+    Kit.SetCutText(row.winner, model.winner, room)
+    row.winner:SetTextColor(codeRGB(grey and hex("fg-3") or ns.Window.ClassColour(model.char)))
+  end
+  if model.winnerNote then
+    Kit.SetCutText(row.note, model.winnerNote, AW.winner - 2 * CELL - (model.winner and 64 or 0))
+    row.note:SetTextColor(Kit.Color("fg-3"))
+  end
+  -- How: a pill, a tag or words.
+  for key, piece in pairs(row.pieces) do
+    if key:sub(1, 4) == "how-" then piece:Hide() end
+  end
+  row.howText:SetShown(model.how ~= nil and model.how[1] == "text")
+  if model.how and model.how[1] == "text" then
+    Kit.SetText(row.howText, model.how[2])
+    tint(row.howText, "fg-2")
+  elseif model.how then
+    local kind = model.how[1]
+    local piece = pieceOf(row, "how-" .. kind, function()
+      return kind == "tag" and Kit.Tag(row, HOW_WORDS.tag) or Kit.Pill(row, kind, HOW_WORDS[kind])
+    end)
+    cellAt(piece, row, "how")
+    piece:Show()
+  end
+  Kit.SetText(row.roll, model.roll and tostring(model.roll) or "–")
+  tint(row.roll, "fg-2")
+  -- Status: one pill.
+  for key, piece in pairs(row.pieces) do
+    if key:sub(1, 7) == "status-" then piece:Hide() end
+  end
+  local status = Loot.STATUS[model.status]
+  local pill = pieceOf(row, "status-" .. model.status, function()
+    return Kit.StatusPill(row, status[1], status[2])
+  end)
+  cellAt(pill, row, "status")
+  pill:Show()
+  -- The action on the right: Undo, Pick winner or Answer.
+  local wanted = model.undo and "undo" or model.pick and "pick" or model.answer and "answer" or nil
+  row.actions = {}
+  for key, button in pairs(row.buttons) do button:SetShown(key == wanted) end
+  if wanted then
+    local spec = AWARD_ACTIONS[wanted]
+    local button = awardButton(row, wanted, spec[1], spec[2], spec[3])
+    setAction(button, model[wanted])
+    button:Show()
+    row.actions[1] = button
+  end
+  row:Show()
+end
+
+local function layAward(row, y)
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -y)
+  row.time:ClearAllPoints()
+  row.time:SetPoint("LEFT", row, "LEFT", AX.time + CELL, 0)
+  row.icon:ClearAllPoints()
+  row.icon:SetPoint("LEFT", row, "LEFT", AX.item + CELL, 0)
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row, "LEFT", AX.item + CELL + ICON + ICON_GAP, 0)
+  row.winner:ClearAllPoints()
+  row.winner:SetPoint("LEFT", row, "LEFT", AX.winner + CELL, 0)
+  row.note:ClearAllPoints()
+  if row.winner:IsShown() then
+    row.note:SetPoint("LEFT", row.winner, "RIGHT", 4, 0)
+  else
+    row.note:SetPoint("LEFT", row, "LEFT", AX.winner + CELL, 0)
+  end
+  cellAt(row.howText, row, "how")
+  row.roll:ClearAllPoints()
+  row.roll:SetPoint("RIGHT", row, "LEFT", AX.roll + AW.roll - CELL, 0)
+  for _, button in ipairs(row.actions) do
+    local w = Kit.Width(button.label)
+    if not w then return false end
+    button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", row, "RIGHT", -CELL, 0)
+  end
+  return TBL_ROW
+end
+
+local function openGive(anchor, key)
+  local lists = ns.Popup.Choices(key).list
+  local items, choices = { { words = lists.title, disabled = true } }, {}
+  for _, p in ipairs(lists.people) do
+    choices[#choices + 1] = { char = p.char }
+    items[#items + 1] = { words = nameWords(p.char), id = #choices, disabled = not p.enabled,
+      sub = p.available and (p.enabled and p.method or Loot.FIGHT_WAIT) or p.reason }
+  end
+  if #lists.people == 0 then items[#items + 1] = { words = lists.empty, disabled = true } end
+  if lists.db then
+    items[#items + 1] = Kit.SEPARATOR
+    choices[#choices + 1] = { char = lists.db.pick, db = true }
+    items[#items + 1] = { words = lists.db.label, sub = lists.db.pick and plain(lists.db.pick) or nil,
+      id = #choices, disabled = not lists.db.enabled }
+  end
+  Loot.giveMenu = openMenu("give", anchor, key, items, function(item)
+    local choice = choices[item.id]
+    if choice then Loot.AwardAct(key, choice.db and "givedb" or "giveelse", choice.char) end
+  end, AWARD_MENU, AWARD_MOST, key)
+end
+
+local function newSub(parent)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(parent:GetWidth(), TBL_ROW)
+  row.fill = Kit.Line(row, "ink-850", parent:GetWidth(), TBL_ROW, "BACKGROUND")
+  row.fill:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+  row.line = Kit.Line(row, "line-faint", parent:GetWidth(), 1)
+  row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+  row.text = Kit.Text(row, "help")
+  row.refusal = Kit.Text(row, "help", "stop")
+  row.choices = {}
+  for i, choice in ipairs(Loot.CHOICES) do
+    row.choices[i] = KitControls.Button(row, "quiet", choice[2], { small = true, ground = "ink-850",
+      onClick = function(self)
+        local key = self:GetParent().key
+        if self.action == "giveelse" then
+          ns.Owed.PostWaiting()
+          openGive(self, key)
+        else
+          Loot.AwardAct(key, self.action)
+        end
+      end })
+    row.choices[i].action = choice[1]
+  end
+  return row
+end
+
+local function fillSub(row, model)
+  row.model, row.key = model, model.key
+  local sub = model.sub
+  row.text:SetShown(sub.text ~= nil)
+  if sub.text then Kit.SetText(row.text, sub.text) end
+  row.refusal:SetShown(sub.refusal ~= nil)
+  if sub.refusal then Kit.SetText(row.refusal, sub.refusal) end
+  for i, button in ipairs(row.choices) do
+    local choice = model.choices and model.choices[i]
+    button:SetShown(choice ~= nil)
+    if choice then setAction(button, choice) end
+  end
+  row:Show()
+end
+
+local function laySub(row, y)
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -y)
+  local right = -CELL
+  local shownChoices = row.model.choices
+  if shownChoices then
+    for i = #row.choices, 1, -1 do
+      local button = row.choices[i]
+      local w = Kit.Width(button.label)
+      if not w then return false end
+      button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+      button:ClearAllPoints()
+      button:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -(TBL_ROW - Kit.size.buttonSmall.height) / 2)
+      right = right - button:GetWidth() - ACTION_GAP
+    end
+  end
+  local room = row:GetWidth() + right - (AX.item + CELL) - ACTION_GAP
+  local height = SUB_PAD
+  for _, text in ipairs({ row.text, row.refusal }) do
+    if text:IsShown() then
+      text:SetWidth(room)
+      if not Kit.Width(text) then return false end
+      text:ClearAllPoints()
+      text:SetPoint("TOPLEFT", row, "TOPLEFT", AX.item + CELL, -height)
+      height = height + math.ceil(text:GetStringHeight()) + 4
+    end
+  end
+  height = math.max(TBL_ROW, height + SUB_PAD - 4)
+  row:SetHeight(height)
+  row.fill:SetHeight(height)
+  return height
+end
+
+-- The picker under a Needs a winner row ----------------------------------------------------------
+
+local function pickerWords(model)
+  local pick = picking.pick
+  if pick.kind == "holder" then return plain(pick.char) end
+  if pick.kind == "roll" then return Loot.PICK_SOMEONE end
+  if pick.kind == "db" then return Loot.DB end
+  if pick.kind == "again" and model.again then return plain(model.again.char) end
+  return Loot.PICK_NONE
+end
+
+local function openChoices(anchor, key, model)
+  local title = model.holders[1] and "Reserved it" or "Nobody else reserved it"
+  local items, picks = { { words = title, disabled = true } }, {}
+  local function add(entry) picks[#picks + 1] = entry; return #picks end
+  for _, h in ipairs(model.holders) do
+    items[#items + 1] = { words = nameWords(h.char), sub = h.available and h.method or h.reason,
+      disabled = not h.available, id = add({ "holder", h.char }), selected = h.selected }
+  end
+  items[#items + 1] = Kit.SEPARATOR
+  items[#items + 1] = { words = Loot.PICK_SOMEONE, sub = "open roll", id = add({ "roll" }),
+    selected = model.roll.selected }
+  items[#items + 1] = { words = Loot.DB, id = add({ "db" }), selected = model.db.selected }
+  if model.again then
+    items[#items + 1] = { words = nameWords(model.again.char), sub = Loot.PICK_AGAIN, id = add({ "again" }),
+      selected = model.again.selected }
+  end
+  Loot.pickMenu = openMenu("pick", anchor, key, items, function(item)
+    local pick = picks[item.id]
+    if pick then Loot.PickChoice(pick[1], pick[2]) end
+  end, MORE_MENU_WHY, AWARD_MOST, key)
+end
+
+local function openMembers(anchor, key, model)
+  local items, names = { { words = "Who has it now?", disabled = true } }, {}
+  for i, m in ipairs(model.roll.members) do
+    names[i] = m.name
+    items[#items + 1] = { words = nameWords(m.name), id = i, selected = m.selected }
+  end
+  Loot.memberMenu = openMenu("member", anchor, key, items, function(item)
+    if names[item.id] then Loot.PickMember(names[item.id]) end
+  end, AWARD_MENU, AWARD_MOST, key)
+end
+
+local function newPicker(parent)
+  local box = CreateFrame("Frame", nil, parent)
+  box:SetSize(parent:GetWidth(), 100)
+  box.fill = Kit.Line(box, "ink-850", parent:GetWidth(), 100, "BACKGROUND")
+  box.fill:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+  box.line = Kit.Line(box, "line-faint", parent:GetWidth(), 1)
+  box.line:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 0, 0)
+  box.intro = Kit.Text(box, "help")
+  box.fight = Kit.Text(box, "help", "warn")
+  box.choiceLabel = Kit.Text(box, "fieldLabel")
+  Kit.SetText(box.choiceLabel, "Who has it now?")
+  box.choice = Kit.Picker(box, 300, Loot.PICK_NONE)
+  box.choice:SetScript("OnClick", function(self)
+    local model = Loot.PickerModel()
+    if model then openChoices(self, picking.key, model) end
+  end)
+  box.member = Kit.Picker(box, 220, Loot.PICK_MEMBER)
+  box.member:SetScript("OnClick", function(self)
+    local model = Loot.PickerModel()
+    if model then openMembers(self, picking.key, model) end
+  end)
+  box.roll = KitControls.Field(box, 56, { label = "Roll" })
+  box.roll:SetMaxLetters(3)
+  box.note = KitControls.Field(box, 420, { label = Loot.PICK_NOTE_WORDS, placeholder = Loot.PICK_NOTE_HINT })
+  box.note:SetMaxLetters(200)
+  -- What the officer types is the picker's; a redraw's own text is not.
+  for field, name in pairs({ [box.roll] = "roll", [box.note] = "note" }) do
+    local before = field:GetScript("OnTextChanged")
+    field:SetScript("OnTextChanged", function(self, byUser)
+      before(self, byUser)
+      if byUser then Loot.PickTyped(name, self:GetText()) end
+    end)
+  end
+  box.headline = Kit.Text(box, "fieldLabel")
+  box.preview = Kit.Text(box, "body")
+  box.post = KitControls.Button(box, "primary", "Post correction", { small = true,
+    onClick = function() Loot.PostCorrection() end })
+  box.cancel = KitControls.Button(box, "quiet", "Cancel", { small = true, ground = "ink-850",
+    onClick = function() if picking then Loot.TogglePicker(picking.key) end end })
+  box.locked = Kit.Text(box, "help")
+  box.refusal = Kit.Text(box, "help", "stop")
+  return box
+end
+
+local function setEdit(field, text)
+  if field:GetText() ~= text then field:SetText(text) end
+end
+
+local function fillPicker(box, model)
+  local picker = model.picker
+  box.model, box.key = model, model.key
+  Kit.SetText(box.intro, picker.intro)
+  box.fight:SetShown(picker.fight ~= nil)
+  if picker.fight then Kit.SetText(box.fight, picker.fight) end
+  Kit.SetText(box.choice.text, pickerWords(picker))
+  box.member:SetShown(picker.roll.selected)
+  box.roll:SetShown(picker.roll.selected)
+  box.roll.label:SetShown(picker.roll.selected)
+  if picker.roll.selected then
+    Kit.SetText(box.member.text, picker.roll.member and plain(picker.roll.member) or Loot.PICK_MEMBER)
+    setEdit(box.roll, picker.roll.roll)
+    KitControls.SetFieldError(box.roll, picker.roll.bad and Loot.BAD_ROLL or nil)
+  end
+  setEdit(box.note, picker.note)
+  Kit.SetText(box.headline, "Posts in " .. ns.Popup.ChatName())
+  Kit.SetText(box.preview, picker.line or picker.text)
+  box.preview:SetTextColor(Kit.Color(picker.line and "fg" or "fg-3"))
+  if picker.post.enabled then
+    if box.post.reason then KitControls.EnableButton(box.post) end
+  else
+    KitControls.DisableButton(box.post, picker.post.tooltip or picker.text or Loot.COULDNT, "tooltip")
+  end
+  box.locked:SetShown(picker.locked ~= nil)
+  if picker.locked then Kit.SetText(box.locked, picker.locked) end
+  box.refusal:SetShown(picker.refusal ~= nil)
+  if picker.refusal then Kit.SetText(box.refusal, picker.refusal) end
+  box:Show()
+end
+
+local function layPicker(box, y)
+  box:ClearAllPoints()
+  box:SetPoint("TOPLEFT", box:GetParent(), "TOPLEFT", 0, -y)
+  local x = AX.item + CELL
+  local room = box:GetWidth() - x - 2 * CELL
+  local top = 12
+  local function put(piece, atX, atY)
+    piece:ClearAllPoints()
+    piece:SetPoint("TOPLEFT", box, "TOPLEFT", atX, -atY)
+  end
+  local function textAt(text, atY)
+    text:SetWidth(room)
+    if not Kit.Width(text) then return false end
+    put(text, x, atY)
+    return atY + math.ceil(text:GetStringHeight()) + 8
+  end
+  top = textAt(box.intro, top)
+  if not top then return false end
+  if box.fight:IsShown() then
+    top = textAt(box.fight, top)
+    if not top then return false end
+  end
+  put(box.choiceLabel, x, top)
+  top = top + 15
+  put(box.choice, x, top)
+  top = top + Kit.size.field.height + 10
+  if box.member:IsShown() then
+    top = top + 15
+    put(box.member, x, top)
+    put(box.roll, x + 232, top)
+    top = top + Kit.size.field.height + 10 + (box.roll.error and 16 or 0)
+  end
+  top = top + 15
+  put(box.note, x, top)
+  top = top + Kit.size.field.height + 10
+  put(box.headline, x, top)
+  top = top + 15
+  top = textAt(box.preview, top)
+  if not top then return false end
+  local post, cancel = box.post, box.cancel
+  for _, button in ipairs({ post, cancel }) do
+    local w = Kit.Width(button.label)
+    if not w then return false end
+    button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+  end
+  put(post, x, top)
+  cancel:ClearAllPoints()
+  cancel:SetPoint("LEFT", post, "RIGHT", ACTION_GAP, 0)
+  if box.locked:IsShown() then
+    box.locked:ClearAllPoints()
+    box.locked:SetPoint("LEFT", cancel, "RIGHT", ACTION_GAP + 4, 0)
+  end
+  top = top + Kit.size.buttonSmall.height + 8
+  if box.refusal:IsShown() then
+    top = textAt(box.refusal, top)
+    if not top then return false end
+  end
+  top = top + 4
+  box:SetHeight(top)
+  box.fill:SetHeight(top)
+  return top
+end
+
+local AWARD_KINDS = {
+  head = { new = newHead },
+  cols = { new = newCols },
+  award = { new = newAward, fill = fillAward, lay = layAward },
+  sub = { new = newSub, fill = fillSub, lay = laySub },
+  pick = { new = newPicker, fill = fillPicker, lay = layPicker },
+}
+
+-- The heading of a boss's group, with the practice group's heading a button that opens it.
+local function fillHead(head, entry)
+  local group = entry.group
+  head.practice = group.practice
+  head.name:ClearAllPoints()
+  head.name:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", CELL, 4)
+  Kit.SetText(head.name, group.heading)
+  Kit.SetText(head.count, group.count)
+  head.toggle:SetShown(group.practice == true)
+  if group.practice then Kit.SetText(head.toggle, openPractice and "Hide" or "Show") end
+  head:Show()
+end
+
+local function layHead(head, y, entry)
+  head:ClearAllPoints()
+  head:SetPoint("TOPLEFT", head:GetParent(), "TOPLEFT", 0, -y)
+  local height = GROUP_HEAD + (entry.first and 0 or GROUP_GAP)
+  head:SetHeight(height)
+  return height
+end
+
+local function layCols(cols, y)
+  cols:ClearAllPoints()
+  cols:SetPoint("TOPLEFT", cols:GetParent(), "TOPLEFT", 0, -y)
+  return TBL_HEAD
+end
+
+AWARD_KINDS.head.fill, AWARD_KINDS.head.lay = fillHead, layHead
+AWARD_KINDS.cols.fill, AWARD_KINDS.cols.lay = function(cols) cols:Show() end, layCols
+
+-- Fills the pooled pieces for a view, in the order of its entries; returns them, in order.
+local function drawAwards(loot, view)
+  local entries = {}
+  for g, group in ipairs(view.groups) do
+    entries[#entries + 1] = { kind = "head", group = group, first = g == 1 }
+    if not group.practice or openPractice then
+      entries[#entries + 1] = { kind = "cols" }
+      for _, row in ipairs(group.rows) do
+        entries[#entries + 1] = { kind = "award", model = row }
+        if row.sub then entries[#entries + 1] = { kind = "sub", model = row } end
+        if row.picker then entries[#entries + 1] = { kind = "pick", model = row } end
+      end
+    end
+  end
+  local used, ordered = {}, {}
+  for _, entry in ipairs(entries) do
+    local kind = AWARD_KINDS[entry.kind]
+    local pool = loot.awardPool[entry.kind]
+    used[entry.kind] = (used[entry.kind] or 0) + 1
+    local piece = pool[used[entry.kind]]
+    if not piece then
+      piece = kind.new(loot.list.content)
+      pool[used[entry.kind]] = piece
+    end
+    piece.entry = entry
+    kind.fill(piece, entry.model or entry)
+    ordered[#ordered + 1] = piece
+  end
+  return ordered
+end
+
+-- Lays one of the pooled pieces out at y.
+local function layAwardPiece(piece, y)
+  return AWARD_KINDS[piece.entry.kind].lay(piece, y, piece.entry)
+end
+
 -- The sub-tabs' counts (Drops and To trade), To trade's amber when something is due.
 local function tabWords(control, counts, due)
   for _, segment in ipairs(control.segments) do
@@ -1537,7 +2371,13 @@ function Loot.Build(section)
   loot.hint:SetWidth(CONTENT)
   Kit.SetText(loot.hint, Loot.TRADE_HINT)
   loot.list = Kit.ScrollList(body, CONTENT, 100)
+  loot.unposted = Kit.NoteBar(body, "warn", CONTENT, "")
   loot.rows, loot.tradeRows = {}, {}
+  loot.awardPool = { head = {}, cols = {}, award = {}, sub = {}, pick = {} }
+  loot.awardPools = {}
+  for _, kind in ipairs({ "head", "cols", "award", "sub", "pick" }) do
+    loot.awardPools[#loot.awardPools + 1] = loot.awardPool[kind]
+  end
   list = loot
 end
 
@@ -1581,10 +2421,17 @@ function Loot.Refresh(section)
   local trade, due = shownLists and Loot.TradeRows() or {}, false
   for _, model in ipairs(trade) do due = due or model.due end
   loot.count = #rows
+  local awards = shownLists and tab == "awards" and Loot.AwardsView() or nil
   -- A note goes with its row.
   local keys = {}
   for _, models in ipairs({ rows, trade }) do
     for _, model in ipairs(models) do keys[model.key] = true end
+  end
+  -- An award's menus stay only while its row still has the choices or the picker they belong to.
+  for _, group in ipairs(awards and awards.groups or {}) do
+    for _, model in ipairs(group.rows) do
+      if model.choices or model.picker then keys[model.key] = true end
+    end
   end
   for key in pairs(notes) do
     if not keys[key] then notes[key] = nil end
@@ -1604,20 +2451,30 @@ function Loot.Refresh(section)
   local pool = tab == "trade" and loot.tradeRows or loot.rows
   local fill, make = fillRow, newRow
   if tab == "trade" then fill, make = fillTradeRow, newTradeRow end
-  local showRows = state.lists and #models > 0
+  local showRows = state.lists and (#models > 0 or (awards ~= nil and not awards.empty))
   loot.list:SetShown(showRows)
-  loot.hint:SetShown(showRows and tab == "trade")
+  loot.hint:SetShown(showRows and (tab == "trade" or tab == "awards"))
+  if tab == "awards" then
+    local snapshot = ns.Raids.Get(ns.Selection.Status().activeRaid)
+    Kit.SetText(loot.hint, Loot.AWARDS_HINT:format(snapshot and plain(snapshot.name) or Loot.AWARDS_RUN))
+  else
+    Kit.SetText(loot.hint, Loot.TRADE_HINT)
+  end
   loot.pool, loot.layRow = pool, tab == "trade" and layTradeRow or layRow
-  for _, rowList in ipairs({ loot.rows, loot.tradeRows }) do
+  for _, rowList in ipairs({ loot.rows, loot.tradeRows, unpack(loot.awardPools or {}) }) do
     for _, row in ipairs(rowList) do row:Hide() end
   end
-  if showRows then
+  if showRows and awards then
+    loot.pool, loot.layRow = drawAwards(loot, awards), layAwardPiece
+  elseif showRows then
     for i, model in ipairs(models) do
       pool[i] = pool[i] or make(loot.list.content)
       fill(pool[i], model, i == 1, state.lootMaster)
     end
   end
   empty:SetShown(not showRows)
+  loot.unposted:SetShown(unposted ~= nil and tab == "awards")
+  if unposted then noteWords(loot.unposted, unposted) end
   if state.lists and (tab == "awards" or tab == "reserves" or (tab == "trade" and #trade == 0)) then
     Kit.SetText(empty.title, Loot.EMPTY[tab][1])
     Kit.SetText(empty.sentence, Loot.EMPTY[tab][2])
@@ -1646,7 +2503,7 @@ function Loot.Lay(section)
   end
   local y = 0
   for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer, loot.takeDone, loot.takeFailed,
-    loot.byHand }) do
+    loot.byHand, loot.unposted }) do
     if note:IsShown() then
       if fitNote(note, CONTENT) == false then return false end
       note:ClearAllPoints()
@@ -2019,6 +2876,16 @@ end
 
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
 ns.Drops.OnChange(function() ns.Window.Refresh() end)
+for _, event in ipairs({ "confirmed", "unconfirmed", "late" }) do
+  ns.Tracking.On(event, function() ns.Window.Refresh() end)
+end
+-- A hand-out put off or answered changes the history too: OutsideHandout tells the old Awards tab, which
+-- goes with the old screens (#246).
+local refreshAwards = ns.UI.RefreshAwards
+function ns.UI.RefreshAwards()
+  refreshAwards()
+  ns.Window.Refresh()
+end
 for _, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED",
   "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
   "ENCOUNTER_END" }) do
