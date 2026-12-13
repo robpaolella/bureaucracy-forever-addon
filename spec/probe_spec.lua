@@ -669,7 +669,7 @@ describe("BF Probe v7 /bfprobe look", function()
       }
       _G.RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
       wow.slash("/bfprobe look 6")
-      assert.matches("LOOK_ICONS ; atlases .-warrior no/nil", logged())
+      assert.matches("LOOK_ICONS ; atlases .-warrior set/nil", logged())
       assert.matches("LOOK_ITEMS ; 6948: icon 135349, equip INVTYPE_WEAPON, quality 5", logged())
       assert.matches("LOOK_QUALITY ; 0=1.00,0.50,0.00 via C_Item", logged())
       assert.matches("warrior=0.78,0.61,0.43 via RAID_CLASS_COLORS", logged())

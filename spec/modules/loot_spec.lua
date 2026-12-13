@@ -586,7 +586,7 @@ describe("the loot list", function()
     end
     local function words(row)
       local list = {}
-      for _, key in ipairs({ "pick", "award", "db" }) do
+      for _, key in ipairs({ "pick", "award", "council", "db" }) do
         if row[key]:IsShown() then list[#list + 1] = row[key].label:GetText() end
       end
       if row.more:IsShown() then list[#list + 1] = "More" end
@@ -598,18 +598,19 @@ describe("the loot list", function()
       { id = "b_kazrogal", name = "Kaz'rogal", trash = false, items = { 1, 8 } },
     } }
 
-    it("shows Award on one winner, only Disenchant/bank and More on a roll-off, right-aligned 6 apart",
+    it("shows Award on one winner, Loot council, Disenchant/bank and More, right-aligned 6 apart",
       function()
       load()
       for _, item in ipairs({ 1, 2, 3, 4, 6 }) do hold(item) end
       open()
       local rows = drawn()
-      assert.same({ "Award", "Disenchant/bank", "More" }, words(rows[1]))
-      assert.same({ "Award", "Disenchant/bank", "More" }, words(rows[2]))
-      assert.same({ "Disenchant/bank", "More" }, words(rows[3]))
-      assert.same({ "Disenchant/bank", "More" }, words(rows[4]))
-      assert.same({ "Disenchant/bank", "More" }, words(rows[5]))
-      local award, db, more = rows[1].award, rows[1].db, rows[1].more
+      assert.same({ "Award", "Loot council", "Disenchant/bank", "More" }, words(rows[1]))
+      assert.same({ "Award", "Loot council", "Disenchant/bank", "More" }, words(rows[2]))
+      assert.same({ "Loot council", "Disenchant/bank", "More" }, words(rows[3]))
+      assert.same({ "Loot council", "Disenchant/bank", "More" }, words(rows[4]))
+      assert.same({ "Loot council", "Disenchant/bank", "More" }, words(rows[5]))
+      local award, council, db, more = rows[1].award, rows[1].council, rows[1].db, rows[1].more
+      assert.equal("secondary", council.kind)
       assert.equal("primary", award.kind)
       assert.equal("secondary", db.kind)
       assert.equal("quiet", more.kind)
@@ -619,7 +620,8 @@ describe("the loot list", function()
       assert.equal(28, more:GetWidth())
       assert.equal(-10 - 28 - 6, db.points[1].x)
       assert.equal(("Disenchant/bank"):len() * 6 + 20, db:GetWidth())
-      assert.equal(-10 - 28 - 6 - db:GetWidth() - 6, award.points[1].x)
+      assert.equal(-10 - 28 - 6 - db:GetWidth() - 6, council.points[1].x)
+      assert.equal(-10 - 28 - 6 - db:GetWidth() - 6 - council:GetWidth() - 6, award.points[1].x)
       assert.is_true(award:IsEnabled())
     end)
 
@@ -713,7 +715,7 @@ describe("the loot list", function()
       corpse({ { id = 2 }, { id = 6 } })
       open()
       local rows = drawn()
-      assert.same({ "Award", "Disenchant/bank", "More" }, words(rows[1]))
+      assert.same({ "Award", "Loot council", "Disenchant/bank", "More" }, words(rows[1]))
       press(rows[1].award)
       assert.same({ { slot = 1, candidate = 3 } }, wow.gives)
       local list = ops()
@@ -910,14 +912,14 @@ describe("the loot list", function()
       wow.advance(1)
       open()
       local row = drawn()[1]
-      assert.same({ "Pick the copy", "Disenchant/bank", "More" }, words(row))
+      assert.same({ "Pick the copy", "Loot council", "Disenchant/bank", "More" }, words(row))
       assert.is_true(row.pick:IsEnabled())
       assert.is_false(row.db:IsEnabled())
       assert.equal("Pick which copy it is first.", row.db.reason)
       assert(ns.Loot.Pick(a, "gA"))
       wow.advance(1)
       row = drawn()[1]
-      assert.same({ "Award", "Disenchant/bank", "More" }, words(row))
+      assert.same({ "Award", "Loot council", "Disenchant/bank", "More" }, words(row))
       assert.is_true(row.db:IsEnabled())
     end)
 
@@ -925,7 +927,7 @@ describe("the loot list", function()
       load()
       corpse({ { id = 3 }, { id = 6 } })
       open()
-      assert.same({ "Disenchant/bank", "More" }, words(drawn()[1]))
+      assert.same({ "Loot council", "Disenchant/bank", "More" }, words(drawn()[1]))
       local model = assert(ns.Popup.Build())
       assert.same({ "roll", "Call roll (2)", true }, { model.rows[1].buttons[1].action,
         model.rows[1].buttons[1].text, model.rows[1].buttons[1].enabled })

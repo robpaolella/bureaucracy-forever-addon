@@ -161,6 +161,15 @@ function Council.Request(sid, copy)
   return ns.Session.Request(sid, copy)
 end
 
+-- The loot master's own session copy a held drop (its id) is listed as: its sid and copy number, and
+-- whether a council request is asked for it (sent, or still in the queue, as in a boss fight); nil
+-- when it isn't listed (#233).
+function Council.CopyOf(dropId)
+  local entry = ((ns.Session.saved.own or {}).copies or {})[dropId]
+  if not entry or entry.retired then return nil end
+  return entry.sid, entry.copy, entry.council ~= nil
+end
+
 -- Ends the copy's council request with no award (Session.EndRequest).
 function Council.EndRequest(sid, copy)
   return ns.Session.EndRequest(sid, copy)
