@@ -96,9 +96,10 @@ describe("RollPopup", function()
       assert.truthy(b.text.text:find("You rolled |c%x%x%x%x%x%x%x%x87|r, the highest so far%."))
       assert.same({}, buttons(1))
       assert.is_false(b.hint:IsShown())
+      -- The award takes the roll request away; an award to the player is the You won pop-up instead.
       receive("R;s7k2m4;1;1792001190;A;SR;87;Zoé Brûlé;aw-6k1m4v8z")
-      assert.is_false(Popup.IsShown())
-      assert.same({}, Popup.Shown())
+      assert.equal("YOU WON", Popup.frame.eyebrow.text)
+      assert.is_nil(ns.Requests.Find(Popup.Shown()[1]).call)
     end)
 
     it("shows a hand-typed /roll as a roll too", function()
@@ -257,6 +258,115 @@ describe("RollPopup", function()
       assert.is_false(Popup.IsShown())
       assert.equal(2, ns.UI.badge.text:GetText())
       assert.same({ "2 waiting for your answer.", "warning" }, ns.UI.TooltipLines()[3])
+    end)
+  end)
+
+  describe("an award to the player (won)", function()
+    local function award(method, roll, winner, copy)
+      receive("R;s7k2m4;" .. (copy or 1) .. ";" .. (1792001200 + (copy or 1)) .. ";A;" .. method .. ";"
+        .. (roll or "") .. ";" .. (winner or ZOE) .. ";k" .. (copy or 1))
+    end
+
+    before_each(function()
+      wow.state.time = 1792001100 + 600 -- ten minutes after the pick-up
+      receive(B1)
+    end)
+
+    it("shows Won, the congratulation, the time left from the pick-up and the trade hint", function()
+      award("SR", 87)
+      assert.is_true(Popup.IsShown())
+      local b = Popup.blocks[1]
+      assert.equal("YOU WON", Popup.frame.eyebrow.text)
+      assert.same({ "ok", "Won" }, { b.mark.tone, b.mark.text.text })
+      assert.equal("Congratulations! |cff", b.text.text:sub(1, 21))
+      assert.truthy(b.text.text:find("Rae Quill|r will trade it to you.", 1, true))
+      assert.equal("Time left to trade", b.timeLabel.text)
+      assert.equal("1 h 50 min", b.timeValue.text)
+      assert.equal("Counted from when Rae picked it up. Stay near Rae and accept the trade.", b.hint.text)
+      assert.same({ "OK" }, buttons(1))
+      assert.equal("primary", b.live[1].kind)
+    end)
+
+    for _, method in ipairs({ "HR", "SR", "MAIN_SPEC", "OFF_SPEC", "OPEN_ROLL", "LOOT_COUNCIL" }) do
+      it("pops up for a " .. method .. " award", function()
+        award(method, (method == "OPEN_ROLL" or method == "SR") and 40 or nil)
+        assert.is_true(Popup.IsShown())
+        assert.equal("YOU WON", Popup.frame.eyebrow.text)
+      end)
+    end
+
+    it("says nothing for a disenchant or bank, an award to someone else, or an undo", function()
+      award("DISENCHANT_BANK", nil, "")
+      award("SR", 50, BO, 2)
+      assert.is_false(Popup.IsShown())
+      receive("R;s7k2m4;1;1792001300;N;;;;")
+      assert.is_false(Popup.IsShown())
+    end)
+
+    it("counts down from the pick-up and shows no time line when it is missing or over", function()
+      award("HR")
+      tick(60)
+      assert.equal("1 h 49 min", Popup.blocks[1].timeValue.text)
+      wow.state.time = 1792001100 + 7200 + 1
+      ns.Requests.Changed()
+      assert.is_false(Popup.IsShown())
+    end)
+
+    it("has no time line without the session's at", function()
+      -- A copy whose session has no start time: the codec needs one, so take it away from the store.
+      award("HR")
+      for _, session in ipairs(ns.SessionStore.List()) do session.at = nil end
+      ns.Requests.Changed()
+      local b = Popup.blocks[1]
+      assert.is_false(b.timeLabel:IsShown())
+      assert.is_false(b.timeValue:IsShown())
+      assert.equal("Stay near Rae and accept the trade.", b.hint.text)
+    end)
+
+    it("closes with OK for good, even after /reload", function()
+      award("HR")
+      click(1, "OK")
+      assert.is_false(Popup.IsShown())
+      assert.same({}, ns.Requests.List())
+      ns.Requests.Changed()
+      assert.is_false(Popup.IsShown())
+    end)
+
+    it("does not count as waiting for an answer", function()
+      award("HR")
+      assert.same({}, ns.Requests.Waiting())
+      assert.equal(0, Popup.Unseen())
+    end)
+
+    it("stacks with a roll-off, counting only the roll-off as waiting", function()
+      award("HR")
+      receive(B2)
+      receive(L2)
+      assert.equal("FOR YOU", Popup.frame.eyebrow.text)
+      assert.equal("1 waiting", Popup.frame.count.text)
+    end)
+
+    it("is held in a boss fight and shown when it ends", function()
+      wow.bossFight(true)
+      award("HR")
+      assert.is_false(Popup.IsShown())
+      wow.bossFight(false)
+      assert.is_true(Popup.IsShown())
+      assert.equal("YOU WON", Popup.frame.eyebrow.text)
+    end)
+
+    it("shows nothing for a result from anyone but the game-named loot master", function()
+      receive("B;s9k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16800;SR;Zoé Brûlé", ANA)
+      receive("R;s9k2m4;1;1792001200;A;SR;87;Zoé Brûlé;k1", ANA)
+      assert.is_false(Popup.IsShown())
+      assert.same({}, ns.Requests.List())
+    end)
+
+    it("shows nothing when the player is the loot master", function()
+      wow.state.player = RAE
+      award("HR", nil, RAE)
+      wow.fire("GROUP_ROSTER_UPDATE")
+      assert.same({}, ns.Requests.List())
     end)
   end)
 

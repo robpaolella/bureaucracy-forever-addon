@@ -141,6 +141,24 @@ function Notice.CheckUpdate(addon)
   })
 end
 
+-- The member's update notice, design C's `update-notice` (#324): the loot master's version, heard
+-- on the group channel, is newer than this add-on's. Once per version, like CheckUpdate, and the same
+-- newest-raised memory, so the two never raise a version twice.
+function Notice.CheckMasterUpdate(master, version, url)
+  if not ns.Snapshot.IsNewer(version, ns.version) then return end
+  if newest and not ns.Snapshot.IsNewer(version, newest) then return end
+  newest = version
+  local function plain(text) return (tostring(text):gsub("|", "||")) end
+  Notice.Raise("update", {
+    lead = WHITE:format("A newer version is out"),
+    hint = "The loot master, " .. plain(master) .. ", has version " .. plain(version)
+      .. " of the add-on; you have " .. plain(ns.version)
+      .. ". Download it from the page below and install it after the raid.",
+    link = url,
+    buttons = { { label = "OK" } },
+  })
+end
+
 -- The handover notice (#110): the loot master this add-on last saw, kept when master loot goes
 -- off and forgotten on leaving the group, and the notice when the game hands the role to the player.
 local lastMaster -- bare name

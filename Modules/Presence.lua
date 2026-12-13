@@ -133,7 +133,7 @@ local function checkMaster()
   local master = ns.Roles.LootMaster()
   local seen = master and not ns.IsPlayer(master) and entry(group, bare(master))
   if seen and newer(seen.version, ns.version) then
-    ns.Notice.CheckUpdate({ version = seen.version, url = Presence.RELEASES })
+    ns.Notice.CheckMasterUpdate(master, seen.version, Presence.RELEASES)
   end
 end
 
