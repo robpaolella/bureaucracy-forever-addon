@@ -209,7 +209,7 @@ function Group.InGroup(rows)
   return count
 end
 
--- The toolbar's counts: the group's size, and how many on the lists have the add-on (and how many
+-- The toolbar's counts: the group's size, and how many others on the lists have the add-on (and how many
 -- of those are out of date, which only the loot master's copy knows).
 function Group.Counts(state)
   local group
@@ -223,9 +223,12 @@ function Group.Counts(state)
   local total, have, old = 0, 0, 0
   for _, rows in ipairs({ state.roster or {}, state.standby or {} }) do
     for _, row in ipairs(rows) do
-      total = total + 1
-      if row.version then have = have + 1 end
-      if row.outOfDate then old = old + 1 end
+      -- The player's own copy isn't counted, as in the design.
+      if row.mark ~= "you" then
+        total = total + 1
+        if row.version then have = have + 1 end
+        if row.outOfDate then old = old + 1 end
+      end
     end
   end
   return group, ("%d of %d have the add-on"):format(have, total), old
