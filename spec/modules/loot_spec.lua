@@ -582,17 +582,94 @@ describe("the loot list", function()
       assert.equal(ns.Window.EMPTY.lootMember[2], section.empty.sentence:GetText())
     end)
 
-    it("for another officer: the read-only note naming the loot master", function()
-      load()
-      wow.state.lootMethod = { "master", nil, 2 }
-      corpse({ { id = 1 } })
-      open()
-      local loot = ns.Loot.drawn
-      assert.is_true(loot.viewer:IsShown())
-      assert.equal(CORWIN .. " is the loot master; only they can award. The drops they hold show only on"
-        .. " their add-on for now.", loot.viewer.text:GetText())
-      assert.is_false(loot.notOfficer:IsShown())
-      assert.equal(1, #drawn())
+    describe("for another officer (#310)", function()
+      local AT = 1792001100
+      local function B(sid, copy, copies, item, answer, names, at)
+        return ("B;%s;%d/%d;%d;SHY001;%d;Anetheron;%d;%s;%s"):format(sid, copy, copies, at or AT, at or AT,
+          item, answer, names or "")
+      end
+      local function R(sid, copy, rev, outcome)
+        if outcome == "A" then
+          return ("R;%s;%d;%d;A;HR;;%s;k%d"):format(sid, copy, rev, MAELIS, rev)
+        end
+        return ("R;%s;%d;%d;N;;;;"):format(sid, copy, rev)
+      end
+      local function send(body, sender)
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", body, "RAID", sender or CORWIN)
+      end
+      local function setup()
+        load()
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      end
+
+      it("shows the note in design B's words, and the empty state with no session yet", function()
+        setup()
+        local section = open()
+        local loot = ns.Loot.drawn
+        assert.is_true(loot.viewer:IsShown())
+        assert.equal(CORWIN .. " is the loot master. You see what they see; only they can award.",
+          loot.viewer.text:GetText())
+        assert.is_false(loot.notOfficer:IsShown())
+        assert.equal(0, #drawn())
+        assert.is_true(section.empty:IsShown())
+      end)
+
+      it("lists the loot master's drops read-only, answered as theirs, every button greyed", function()
+        setup()
+        send(B("s7k2m4", 1, 1, 2, "HR", MAELIS))
+        send(B("s7k2m4", 1, 2, 4, "SR", SEFA .. "," .. TESSALY, AT)) -- same copy number: older rev, ignored
+        send(B("s7k2m4", 2, 2, 4, "SR", SEFA .. "," .. TESSALY))
+        send(B("s7k2m4", 3, 3, 4, "OPEN"))
+        open()
+        local rows = ns.Loot.ViewerRows()
+        assert.same({ "hr", "srroll", "open" }, { rows[1].kind, rows[2].kind, rows[3].kind })
+        assert.same({ "Hard reserve: " .. MAELIS .. ". Award?",
+          "Soft reserve roll-off: " .. SEFA .. " and " .. TESSALY .. ".", "Nobody reserved it. Open roll?" },
+          { ns.Loot.Answer(rows[1]), ns.Loot.Answer(rows[2]), ns.Loot.Answer(rows[3]) })
+        assert.equal("Anetheron", rows[1].boss)
+        assert.same({ "Copy 1 of 2", "Copy 2 of 2" }, { rows[2].copy, rows[3].copy })
+        local shown = drawn()
+        assert.equal(3, #shown)
+        for _, row in ipairs(shown) do
+          for _, button in ipairs(row.actions) do
+            assert.equal(ns.Loot.ONLY_LM, button.reason)
+          end
+        end
+        assert.is_false(ns.Loot.drawn.takePanel and ns.Loot.drawn.takePanel:IsShown() or false)
+      end)
+
+      it("drops a copy awarded, brings it back on an undo, and drops an ended session's copies", function()
+        setup()
+        send(B("s7k2m4", 1, 1, 2, "HR", MAELIS))
+        send(B("s7k2m5", 1, 1, 3, "OPEN", nil, AT + 10))
+        open()
+        assert.equal(2, #drawn())
+        send(R("s7k2m4", 1, AT + 5, "A"))
+        assert.equal(1, #drawn())
+        send(R("s7k2m4", 1, AT + 6, "N"))
+        assert.equal(2, #drawn())
+        ns.SessionStore.End(CORWIN, "s7k2m5")
+        assert.equal(1, #drawn())
+      end)
+
+      it("shows nothing from a session of anyone but the game-named loot master", function()
+        setup()
+        send(B("s7k2m4", 1, 1, 2, "HR", MAELIS), MAELIS)
+        open()
+        assert.equal(0, #drawn())
+        assert.same({}, ns.Loot.ViewerRows())
+      end)
+
+      it("changes loot master: the earlier one's rows go", function()
+        setup()
+        send(B("s7k2m4", 1, 1, 2, "HR", MAELIS))
+        open()
+        assert.equal(1, #drawn())
+        wow.state.lootMethod = { "master", nil, 3 }
+        wow.fire("PARTY_LOOT_METHOD_CHANGED")
+        assert.equal(0, #ns.Loot.ViewerRows())
+      end)
     end)
 
     it("for an officer when the loot master isn't one: the warn note and Nothing to show", function()
@@ -941,14 +1018,15 @@ describe("the loot list", function()
       load()
       assert(ns.Popup.SetDBPick(DORAN))
       wow.state.lootMethod = { "master", nil, 2 }
-      corpse({ { id = 2 } })
+      wow.fire("CHAT_MSG_ADDON", "BFSESS1", ("B;s7k2m4;1/1;%d;SHY001;%d;Anetheron;2;HR;%s"):format(1792001100,
+        1792001100, MAELIS), "RAID", CORWIN)
       open()
       local row = drawn()[1]
       for _, button in ipairs({ row.award, row.db }) do
         assert.is_false(button:IsEnabled())
         assert.equal("Only the loot master can award.", button.reason)
       end
-      assert.same({ nil, "not ready" }, { ns.Loot.Act(ns.Loot.Rows()[1].key, "award") })
+      assert.same({ nil, "changed" }, { ns.Loot.Act(ns.Loot.ViewerRows()[1].key, "award") })
       assert.same({}, wow.gives)
     end)
 
@@ -1355,14 +1433,16 @@ describe("the loot list", function()
       it("greys More for another officer, with the reason, and acts on nothing", function()
         load()
         wow.state.lootMethod = { "master", nil, 2 }
-        corpse({ { id = 2 } })
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", ("B;s7k2m4;1/1;%d;SHY001;%d;Anetheron;2;HR;%s"):format(
+          1792001100, 1792001100, MAELIS), "RAID", CORWIN)
         open()
         local row = drawn()[1]
         assert.is_false(row.more:IsEnabled())
         assert.equal("Only the loot master can award.", row.more.reason)
         assert.equal("tooltip", row.more.reasonIn)
-        assert.same({ nil, "not ready" }, { ns.Loot.Act(ns.Loot.Rows()[1].key, "else", nil, nil, CORWIN) })
-        assert.same({ nil, "not ready" }, { ns.Loot.Act(ns.Loot.Rows()[1].key, "db", nil, nil, CORWIN) })
+        local key = ns.Loot.ViewerRows()[1].key
+        assert.same({ nil, "changed" }, { ns.Loot.Act(key, "else", nil, nil, CORWIN) })
+        assert.same({ nil, "changed" }, { ns.Loot.Act(key, "db", nil, nil, CORWIN) })
         assert.same({}, wow.gives)
         assert.is_nil(ns.Popup.DBPick("raid00001"))
       end)
