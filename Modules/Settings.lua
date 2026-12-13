@@ -136,6 +136,12 @@ for _, event in ipairs({ "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) d
   end)
 end
 
+-- Other officers' sync messages change the run and the officers in sync: the open page redraws after
+-- Hub (loaded first, so handled first) has read each one.
+ns.On("CHAT_MSG_ADDON", function(prefix)
+  if prefix == ns.Sync.PREFIX and ns.Window.Section() == "settings" then ns.Window.Refresh() end
+end)
+
 -- Pieces ---------------------------------------------------------------------------------------
 
 -- A card: ink-850 inside a line, radius 8, with its title.

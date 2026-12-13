@@ -551,11 +551,10 @@ describe("Settings' Raid sync", function()
       assert.are.equal("No other officers in the group.", card.values[4]:GetText())
       assert.are.equal("Not in an instance", card.values[3]:GetText())
       assert.is_truthy(card.values[2]:GetText():find("^You at "))
-      -- One officer: "has".
+      -- One officer, seen by their message while the page is open: "has".
       wow.state.group = { ME, CORWIN }
       wow.fire("GROUP_ROSTER_UPDATE")
       receive("P;0", CORWIN)
-      ns.Window.Refresh()
       wow.advance(1)
       assert.are.equal("ok In sync with 1 officer", pillWords(card))
       assert.is_truthy(card.values[4]:GetText():find(CORWIN .. "|r has the same awards as you.", 1, true))
@@ -593,6 +592,14 @@ describe("Settings' Raid sync", function()
       assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
       assert.are.equal("ok In sync with 2 officers", pillWords(card))
       assert.is_true(card.change:IsShown())
+    end)
+
+    it("redraws when another officer chooses for the group", function()
+      local card = syncState().sync
+      receive("S;-;" .. (NOW + 300) .. ";" .. MAELIS, MAELIS)
+      wow.advance(1)
+      assert.is_true(ns.Selection.IsQuiet())
+      assert.are.equal("neutral Not a guild run", pillWords(card))
     end)
 
     it("is chosen from the menu too", function()
