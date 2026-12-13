@@ -3,7 +3,7 @@
 -- the add-on's window (Window.Toggle); a drag moves it round the minimap. Its place and whether it
 -- shows are kept in db.ui.minimap (angle, hidden), where the old button kept them. Its badge is design
 -- B's count (#247): the items waiting for an award plus the items waiting to be traded (Loot.Counts),
--- and the requests waiting unseen, hidden at none. The tooltip says the first two counts, then names
+-- hidden at none (#247's Decided for Robert). The tooltip says both counts, then names
 -- the selected raid, the requests waiting unseen and the hand-outs not confirmed, kept from the old
 -- button (#228's Decided for Robert).
 local _, ns = ...
@@ -55,12 +55,12 @@ function Minimap.TooltipLines()
   return lines
 end
 
--- The badge shows the items waiting for an award plus those waiting to be traded, and the requests
--- waiting unseen (a member's pop-up closed on them, #232); hidden at none.
+-- The badge shows the items waiting for an award plus those waiting to be traded; hidden at none. The
+-- requests waiting unseen (#232) are the tooltip's.
 function Minimap.RefreshBadge()
   if not button then return end
   local counts = ns.Loot.Counts()
-  local count = counts.drops + counts.trade + unseen()
+  local count = counts.drops + counts.trade
   Kit.SetText(button.badge.text, tostring(count))
   if count > 0 then button.badge:Show() else button.badge:Hide() end
   Kit.AfterFonts(function()

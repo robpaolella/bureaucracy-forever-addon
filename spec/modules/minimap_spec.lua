@@ -217,6 +217,16 @@ describe("the minimap button (#275)", function()
       assert.is_false(button.badge:IsShown())
     end)
 
+    it("does not count requests waiting for the player, which the tooltip still names", function()
+      hold(1)
+      hold(2, "24 minutes", "Alice")
+      ns.RollPopup.Unseen = function() return 3 end
+      local lines = hover()
+      assert.equal("2", button.badge.text:GetText())
+      assert.equal("1 to award · 1 to trade, the first with 24 min left.", lines[4])
+      assert.equal("3 waiting for your answer.", lines[6])
+    end)
+
     it("does not count hand-outs not confirmed, which the tooltip still names", function()
       wow.openLoot({ item("Choker") })
       give(1)
