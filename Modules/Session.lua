@@ -301,9 +301,10 @@ ns.On("CHAT_MSG_ADDON", function(prefix, body, channel, sender)
 end)
 
 -- The session's own kinds (spec 10.8 to 10.10; #308): B drops, L call, R result, X Pass, C
--- catch-up request, E sessions summary and P presence. Each is its codec, its sender rule (10.9,
--- by the sender the game reports, never a name inside the message) and its key in 10.6's table;
--- what an accepted B, L, R or X does is the session store's revision rule (SessionStore). Decoded
+-- catch-up request, E sessions summary and P presence; and the council's (#225): U council, W Want
+-- it, A who wants it, V vote and T tally. Each is its codec, its sender rule (10.9, by the sender
+-- the game reports, never a name inside the message) and its key in 10.6's table; what an accepted
+-- B, L, R, A, T, U, X or W does is the session store's revision rule (SessionStore). Decoded
 -- fields carry their kind; a field that breaks 10.8's rules makes the whole message malformed.
 local escape, unescape = ns.OpText.Escape, ns.OpText.Unescape
 
@@ -530,6 +531,170 @@ codecs.P = {
   end,
 }
 
+-- The council's kinds (10.8; #225): U council, W Want it, A who wants it, V vote, T tally.
+local MAX_WORN = 100 -- bytes of one worn item's item:... text
+local MAX_WON = 20
+local CLASSES = { warrior = true, paladin = true, hunter = true, rogue = true, priest = true,
+  shaman = true, mage = true, warlock = true, druid = true }
+local RELAYED = { W = true, H = true, ["-"] = true }
+
+-- The worn items as one field: up to two item:... texts separated by ",", one past 100 bytes sent as
+-- item:<id> alone (10.8).
+local function joinWorn(list)
+  local parts = {}
+  for i, link in ipairs(list or {}) do
+    parts[i] = #link > MAX_WORN and (link:match("^item:%d+") or link) or link
+  end
+  return table.concat(parts, ",")
+end
+
+-- A worn field: a list of at most two item:<id>... texts of at most 100 bytes; nil when malformed.
+local function worn(text)
+  local list = {}
+  if text == "" then return list end
+  for each in (text .. ","):gmatch("([^,]*),") do
+    if #list == 2 or #each > MAX_WORN or not each:find("^item:%d+") then return nil end
+    list[#list + 1] = each
+  end
+  return list
+end
+
+-- name=value pairs separated by ",", at most 40, each name once: { { name, value } }, or nil when
+-- malformed. value(text) reads the value, nil when malformed.
+local function pairsOf(text, value)
+  local list, seen = {}, {}
+  if text == "" then return list end
+  for each in (text .. ","):gmatch("([^,]*),") do
+    local left, right = each:match("^([^=]*)=([^=]*)$")
+    local got = right and value(right)
+    if not (left and name(left) and got) or seen[left] or #list == 40 then return nil end
+    seen[left] = true
+    list[#list + 1] = { left, got }
+  end
+  return list
+end
+
+local function joinPairs(list, field)
+  local parts = {}
+  for i, pair in ipairs(list or {}) do
+    local value = pair[field]
+    if pair.name:find("[,=]") or tostring(value):find("[,=]") then return "=" end
+    parts[i] = pair.name .. "=" .. value
+  end
+  return table.concat(parts, ",")
+end
+
+-- U;rev;members, members as name=since, the loot master first. A member with no since is one this
+-- U adds: since is its own rev, given as it leaves.
+codecs.U = {
+  encode = function(f, stamps)
+    local rev = stamped(f, stamps, "rev")
+    local members = {}
+    for i, member in ipairs(f.members or {}) do
+      members[i] = { name = member.name, since = member.since or rev }
+    end
+    return join({ "U", rev, joinPairs(members, "since") }, 3)
+  end,
+  decode = function(body)
+    local v = split(body, 3)
+    if not v then return nil end
+    local f = { kind = "U", rev = stamp(v[2]), members = {} }
+    local list = pairsOf(v[3], stamp)
+    if not (f.rev and list) or #list == 0 then return nil end
+    for i, pair in ipairs(list) do
+      if pair[2] > f.rev then return nil end
+      f.members[i] = { name = pair[1], since = pair[2] }
+    end
+    return f
+  end,
+}
+
+-- W;sid;copy;call;at;worn
+codecs.W = {
+  encode = function(f, stamps)
+    return join({ "W", f.sid, f.copy, f.call, stamped(f, stamps, "at"), joinWorn(f.worn) }, 6)
+  end,
+  decode = function(body)
+    local v = split(body, 6)
+    if not v then return nil end
+    local f = { kind = "W", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), call = stamp(v[4]),
+      at = stamp(v[5]), worn = worn(v[6]) }
+    return f.sid and f.copy and f.call and f.at and f.worn and f or nil
+  end,
+}
+
+-- A;sid;copy;call;rev;name;answer;class;reserve;worn;won: answer W wants it, H added by hand, -
+-- no longer.
+codecs.A = {
+  encode = function(f, stamps)
+    local won = {}
+    for i, item in ipairs(f.won or {}) do won[i] = item end
+    return join({ "A", f.sid, f.copy, f.call, stamped(f, stamps, "rev"), f.name, f.answer, f.class,
+      f.reserve, joinWorn(f.worn), table.concat(won, ",") }, 11)
+  end,
+  decode = function(body)
+    local v = split(body, 11)
+    if not v then return nil end
+    local f = { kind = "A", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), call = stamp(v[4]),
+      rev = stamp(v[5]), name = name(v[6]), answer = RELAYED[v[7]] and v[7], worn = worn(v[10]), won = {} }
+    if not (f.sid and f.copy and f.call and f.rev and f.name and f.answer and f.worn) then return nil end
+    if v[8] ~= "" and not CLASSES[v[8]] or v[9] ~= "" and v[9] ~= "HR" and v[9] ~= "SR" then return nil end
+    -- Someone added by hand has nothing worn that the loot master could know.
+    if f.answer == "H" and #f.worn > 0 then return nil end
+    f.class = v[8] ~= "" and v[8] or nil
+    f.reserve = v[9] ~= "" and v[9] or nil
+    if v[11] ~= "" then
+      for item in (v[11] .. ","):gmatch("([^,]*),") do
+        local id = number(item, 7, 1)
+        if not id or #f.won == MAX_WON then return nil end
+        f.won[#f.won + 1] = id
+      end
+    end
+    return f
+  end,
+}
+
+-- V;sid;copy;call;council;at;for: for empty withdraws the vote.
+codecs.V = {
+  encode = function(f, stamps)
+    return join({ "V", f.sid, f.copy, f.call, f.council, stamped(f, stamps, "at"), f["for"] }, 7)
+  end,
+  decode = function(body)
+    local v = split(body, 7)
+    if not v then return nil end
+    local f = { kind = "V", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), call = stamp(v[4]),
+      council = stamp(v[5]), at = stamp(v[6]) }
+    if not (f.sid and f.copy and f.call and f.council and f.at) then return nil end
+    if v[7] ~= "" then
+      f["for"] = name(v[7])
+      if not f["for"] then return nil end
+    end
+    return f
+  end,
+}
+
+-- T;sid;copy;call;rev;council;passed;waiting;noaddon;votes, votes as voter=person.
+codecs.T = {
+  encode = function(f, stamps)
+    local votes = {}
+    for i, vote in ipairs(f.votes or {}) do votes[i] = { name = vote.voter, person = vote.person } end
+    return join({ "T", f.sid, f.copy, f.call, stamped(f, stamps, "rev"), f.council, f.passed, f.waiting,
+      f.noaddon, joinPairs(votes, "person") }, 10)
+  end,
+  decode = function(body)
+    local v = split(body, 10)
+    if not v then return nil end
+    local f = { kind = "T", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), call = stamp(v[4]),
+      rev = stamp(v[5]), council = stamp(v[6]), passed = number(v[7], 2, 0, 40),
+      waiting = number(v[8], 2, 0, 40), noaddon = number(v[9], 2, 0, 40), votes = {} }
+    local list = pairsOf(v[10], name)
+    if not (f.sid and f.copy and f.call and f.rev and f.council and f.passed and f.waiting and f.noaddon
+      and list) or f.noaddon > f.waiting then return nil end
+    for i, pair in ipairs(list) do f.votes[i] = { voter = pair[1], person = pair[2] } end
+    return f
+  end,
+}
+
 local function onGroup(channel)
   return channel == "RAID" or channel == "PARTY"
 end
@@ -572,13 +737,52 @@ local function mayAnswer(f, sender, channel)
   return false, "they aren't named in the call"
 end
 
+-- W: as X, for a council request (an LC call).
+local function mayWant(f, sender, channel)
+  local ok, why = mayAnswer(f, sender, channel)
+  if not ok then return false, why end
+  if ns.SessionStore.OpenCall(ns.Roles.LootMaster(), f.sid, f.copy).mode ~= "LC" then
+    return false, "call " .. f.call .. " isn't a council request"
+  end
+  return true
+end
+
+-- V: whispered to the loot master's copy by a group member on its council now, under a council (U)
+-- at or after the one that last added them, for the copy's open council request, for someone who
+-- wants it (an A answer of W or H) or no one (10.9, 10.10). The loot master's own U and A are
+-- applied to its own store as they leave.
+local function mayVote(f, sender, channel)
+  local ok, why = toLootMaster(channel)
+  if not ok then return false, why end
+  if not ns.Hub.InGroup(sender) then return false, "they aren't in the group" end
+  local master = ns.Roles.LootMaster()
+  local since
+  for _, member in ipairs((ns.SessionStore.Council(master) or {}).members or {}) do
+    if member.name == sender then since = member.since end
+  end
+  if not since then return false, "they aren't on the council" end
+  if f.council < since then
+    return false, "council " .. f.council .. " is from before they were last added"
+  end
+  local call = ns.SessionStore.OpenCall(master, f.sid, f.copy)
+  if not call or call.rev ~= f.call or call.mode ~= "LC" then
+    return false, "call " .. f.call .. " isn't an open council request"
+  end
+  if f["for"] then
+    local relay = ns.SessionStore.Relays(master, f.sid, f.copy, f.call)[f["for"]]
+    if not relay or relay.answer == "-" then return false, f["for"] .. " doesn't want it" end
+  end
+  return true
+end
+
 -- When each sender's last catch-up request was accepted.
 local asked = {}
 
 local rules = {
-  B = ownSession, L = ownSession, R = ownSession,
+  B = ownSession, L = ownSession, R = ownSession, A = ownSession, T = ownSession,
   E = function(_, sender, channel) return fromLootMaster(sender, channel) end,
-  X = mayAnswer,
+  U = function(_, sender, channel) return fromLootMaster(sender, channel) end,
+  X = mayAnswer, W = mayWant, V = mayVote,
   C = function(_, sender, channel)
     local ok, why = toLootMaster(channel)
     if not ok then return false, why end
@@ -600,16 +804,18 @@ local rules = {
 -- Marks an accepted Pass in the loot master's roll-off (the loot master's sessions, below).
 local passedOn
 
--- What an accepted one does: B, L, R and X go to the session store (a new X also to the roll-off);
--- C, E and P are handed to Session.onCatchUp(sender), Session.onSummary(fields, sender) and
--- Session.onPresence(fields, sender, channel) when set (#316, #243).
+-- What an accepted one does: B, L, R, A, T, U, X and W go to the session store (a new X also to the
+-- roll-off); C, E, P and V are handed to Session.onCatchUp(sender), Session.onSummary(fields,
+-- sender), Session.onPresence(fields, sender, channel) and Session.onVote(fields, sender) when set
+-- (#316, #243, #253).
+local function store(f, sender) ns.SessionStore.Apply(sender, f) end
 local applies = {
-  B = function(f, sender) ns.SessionStore.Apply(sender, f) end,
-  L = function(f, sender) ns.SessionStore.Apply(sender, f) end,
-  R = function(f, sender) ns.SessionStore.Apply(sender, f) end,
+  B = store, L = store, R = store, A = store, T = store, U = store,
   X = function(f, sender)
     if ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) then passedOn(f, sender) end
   end,
+  W = function(f, sender) ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) end,
+  V = function(f, sender) if Session.onVote then Session.onVote(f, sender) end end,
   C = function(_, sender)
     asked[sender] = GetTime()
     if Session.onCatchUp then Session.onCatchUp(sender) end
@@ -619,12 +825,19 @@ local applies = {
 }
 
 -- 10.6's keys: the newest listing per item copy, the newest call or result per item copy, the
--- player's newest answer per call, one C, the newest E, the newest P per channel.
+-- player's newest answer (Pass or Want it) per call, the newest relay per person per item copy, the
+-- newest tally per item copy, the newest vote per call, one U, one C, the newest E, the newest P per
+-- channel.
 local keys = {
   B = function(f) return "listing:" .. f.sid .. ":" .. f.copy end,
   L = function(f) return "stage:" .. f.sid .. ":" .. f.copy end,
   R = function(f) return "stage:" .. f.sid .. ":" .. f.copy end,
   X = function(f) return "answer:" .. f.sid .. ":" .. f.copy .. ":" .. f.call end,
+  W = function(f) return "answer:" .. f.sid .. ":" .. f.copy .. ":" .. f.call end,
+  A = function(f) return "relay:" .. f.sid .. ":" .. f.copy .. ":" .. f.name end,
+  T = function(f) return "tally:" .. f.sid .. ":" .. f.copy end,
+  V = function(f) return "vote:" .. f.sid .. ":" .. f.copy .. ":" .. f.call end,
+  U = function() return "U" end,
   C = function() return "C" end,
   E = function() return "E" end,
   P = function(_, to) return "P:" .. (to or "group") end,
@@ -952,11 +1165,11 @@ end
 -- A member's copy asks the game-named loot master with a whispered C, at most once every 30 seconds:
 -- at login or /reload in a group, on joining a group, on dropping the loot master's incomplete
 -- chunked message, and after a second look 10 seconds on, when it lacks a session's copy or an E's
--- digest differs. The loot master's copy answers on the group channel, one answer at a time: each
--- held copy of its live sessions (its B, then its newest L or R, each with the rev it was last sent
--- with), open calls first, then the rest newest session first, then an E, built as it leaves. It
--- sends an E every 2 minutes too while it holds a live session. The council's part of an answer (a
--- U first, and each open council request's A and newest T after its L) and E's council are #225's.
+-- digest or council differs. The loot master's copy answers on the group channel, one answer at a
+-- time: its council (U) first, then each held copy of its live sessions (its B, then its newest L or
+-- R, and for an open council request each A and the newest T, each with the rev it was last sent
+-- with), open calls first, then the rest newest session first, then an E, built as it leaves with
+-- its council's rev. It sends an E every 2 minutes too while it holds a live session.
 local ASK_EVERY = 30
 local SECOND_LOOK = 10
 local SUMMARY_EVERY = 120
@@ -1015,12 +1228,12 @@ local function secondLook(wait)
   end)
 end
 
--- An accepted B, L or R from the loot master: a copy it now lacks is looked at again.
+-- An accepted B, L, R, A, T or U from the loot master: a copy it now lacks is looked at again.
 local function heard(owner)
   heardAt = GetTime()
   if ns.SessionStore.Lacking(owner) then secondLook() end
 end
-for _, kind in ipairs({ "B", "L", "R" }) do
+for _, kind in ipairs({ "B", "L", "R", "A", "T", "U" }) do
   local apply = kinds[kind].apply
   kinds[kind].apply = function(f, sender, channel)
     apply(f, sender, channel)
@@ -1070,7 +1283,8 @@ local function sendAnswer(kind, fields, sessionId, left, stamps)
     end,
     sent = function()
       if kind == "E" then
-        -- An E is built as it leaves: its digests are those of the moment.
+        -- An E is built as it leaves: its council and digests are those of the moment.
+        fields.council = (ns.SessionStore.Council(me()) or {}).rev
         for i, session in ipairs(liveSessions()) do
           fields.sessions[i] = { sid = session.sid, digest = ns.SessionStore.Digest(me(), session.sid) }
         end
@@ -1102,11 +1316,17 @@ local function answerList()
       local into = held.stage and held.stage.kind == "L" and calls or rest
       into[#into + 1] = { "B", held.listing, session.sid }
       if held.stage then into[#into + 1] = { held.stage.kind, held.stage, session.sid } end
-      -- #225: an open council request's A and newest T go here, after its L.
+      -- An open council request's relays and newest tally, after its L.
+      ns.SessionStore.EachRelay(me(), session.sid, copy, function(fields)
+        into[#into + 1] = { fields.kind, fields, session.sid }
+      end)
     end
   end
-  -- #225: the council's U goes first.
-  local list = calls
+  -- The council first.
+  local list = {}
+  local council = ns.SessionStore.Council(me())
+  if council then list[1] = { "U", council } end
+  for _, item in ipairs(calls) do list[#list + 1] = item end
   for _, item in ipairs(rest) do list[#list + 1] = item end
   list[#list + 1] = { "E" }
   return list
@@ -1235,6 +1455,8 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
           .. ": they are no longer the loot master.")
       end
     end
+    -- Their councils go with them; the player's own when they aren't the loot master either.
+    ns.SessionStore.EndCouncils(now)
     -- A Pass the /reload may have caught in the queue goes again while its call is open, out of
     -- practice mode (it stays saved for a later /reload).
     for key in pairs(ns.Practice() and {} or passes) do
