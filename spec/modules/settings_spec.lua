@@ -504,6 +504,7 @@ describe("Settings' Raid sync", function()
       assert.is_false(card.copyPicker:IsShown())
       assert.is_false(card.copy:IsShown())
       assert.is_false(card.copyField:IsShown())
+      assert.is_false(card.noRaidNote:IsShown())
     end)
 
     it("changes the raid from its menu, asking first when the raid has awards", function()
@@ -550,6 +551,10 @@ describe("Settings' Raid sync", function()
       assert.are.equal("neutral No other officers", pillWords(card))
       assert.are.equal("No other officers in the group.", card.values[4]:GetText())
       assert.are.equal("Not in an instance", card.values[3]:GetText())
+      wow.state.instance = { name = "Onyxia's Lair", type = "raid", id = 249 }
+      wow.fire("ZONE_CHANGED_NEW_AREA")
+      wow.advance(1)
+      assert.are.equal("Onyxia's Lair (instance 249)", card.values[3]:GetText())
       assert.is_truthy(card.values[2]:GetText():find("^You at "))
       -- One officer, seen by their message while the page is open: "has".
       wow.state.group = { ME, CORWIN }
@@ -629,8 +634,13 @@ describe("Settings' Raid sync", function()
       startWithHelper({ helperRaid("raid00001", "Onyxia's Lair", NOW, 40),
         helperRaid("raid00002", "Hyjal Summit", NOW + 84600, 20),
         helperRaid("raid00003", LONG, NOW + 9000, 10) })
+      -- Three awards made before a raid was chosen.
+      award({ item = 101 })
+      award({ item = 102, char = "Sefa Oakhollow", method = "SR", roll = 87 })
+      award({ item = 103, char = nil, user = nil, method = "DISENCHANT_BANK" })
       ns.Selection.Paste(pasted("raid00004", "SON004", "Onyxia's Lair: alt run"))
       assert.is_true(ns.Selection.ChooseRaid("raid00001", true))
+      wow.state.items[101] = { name = "Band of the Barrow King" }
       return openSettings(ns)
     end
 
@@ -674,6 +684,84 @@ describe("Settings' Raid sync", function()
       click(notice.actions[2])
       assert.is_nil(ns.Raids.Get("raid00004"))
       assert.are.equal(1, #ns.Raids.Awards("raid00004"))
+    end)
+
+    it("lists the awards made with no raid, and attaches them to the picked raid", function()
+      local card = crowded().sync
+      assert.is_true(card.noRaidNote:IsShown())
+      local warn = "|cff" .. ns.Kit.color.warn.hex:sub(2)
+      assert.are.equal(warn .. "3 awards aren't linked to a raid.|r They were made before a raid was chosen,"
+        .. " so they haven't gone to the site.", card.noRaidNote.text:GetText())
+      local tbl = card.noRaid
+      assert.are.same({ "ITEM", "WINNER", "HOW", "TIME" }, texts(tbl.labels))
+      assert.are.equal(3, #tbl.rows)
+      assert.are.equal("Band of the Barrow King", tbl.rows[1].cells[1]:GetText())
+      assert.are.equal("Item 102", tbl.rows[2].cells[1]:GetText())
+      -- Its name arrives later: the table redraws with it.
+      wow.state.items[102] = { name = "Emberwake Mantle" }
+      wow.fire("GET_ITEM_INFO_RECEIVED", 102, true)
+      wow.advance(1)
+      tbl = card.noRaid
+      assert.are.equal("Emberwake Mantle", tbl.rows[2].cells[1]:GetText())
+      assert.is_truthy(tbl.rows[1].cells[2]:GetText():find("Wilhelminaar Thistlewoode", 1, true))
+      assert.are.equal("hr", tbl.rows[1].cells[3].pill.tone)
+      assert.are.equal("sr", tbl.rows[2].cells[3].pill.tone)
+      assert.are.equal("Roll 87", tbl.rows[2].cells[3].text:GetText())
+      assert.are.equal("Disenchant/bank", tbl.rows[3].cells[2]:GetText())
+      assert.are.equal("–", tbl.rows[3].cells[3].text:GetText())
+      assert.are.equal(date("%H:%M", NOW), tbl.rows[1].cells[4]:GetText())
+      -- Attach to: the selected raid, until another is picked.
+      assert.are.equal("Attach to", card.attachLabel:GetText())
+      assert.are.equal("Onyxia's Lair", card.attachPicker.text:GetText())
+      assert.are.equal("normal", card.attach.state)
+      assert.are.equal("danger", card.discard.kind)
+      click(card.attachPicker)
+      local menu = ns.Settings.menus.attach.menu
+      assert.are.equal(4, #menu.rows)
+      pick(menu, "Hyjal Summit")
+      wow.advance(1)
+      assert.are.equal("Hyjal Summit", card.attachPicker.text:GetText())
+      click(card.attach)
+      assert.are.equal(0, #ns.Raids.RealNoRaidAwards())
+      assert.are.equal(3, #ns.Raids.Awards("raid00002"))
+      wow.advance(1)
+      assert.is_false(card.noRaidNote:IsShown())
+      assert.is_false(card.noRaid:IsShown())
+      assert.is_false(card.attach:IsShown())
+      assert.is_false(card.discard:IsShown())
+    end)
+
+    it("can't attach in a run that isn't a guild run, and says why", function()
+      local card = crowded().sync
+      click(card.attachPicker)
+      pick(ns.Settings.menus.attach.menu, "Onyxia's Lair")
+      ns.Selection.ChooseOff()
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.are.equal("disabled", card.attach.state)
+      assert.are.equal("Not a guild run records nothing new.", card.attach.reason)
+      click(card.attach)
+      assert.are.equal(3, #ns.Raids.RealNoRaidAwards())
+    end)
+
+    it("discards them after asking, and asks again when one was added meanwhile", function()
+      local card = crowded().sync
+      ns.Selection.Clear()
+      click(card.discard)
+      local notice = ns.Settings.question
+      assert.is_truthy(notice.title:GetText():find("3 awards", 1, true))
+      assert.are.same({ "Cancel", "Discard" }, { notice.actions[1].text:GetText(),
+        notice.actions[2].text:GetText() })
+      award({ item = 104 })
+      click(notice.actions[2])
+      assert.are.equal(4, #ns.Raids.RealNoRaidAwards())
+      notice = ns.Settings.question
+      assert.is_true(notice:IsShown())
+      assert.is_truthy(notice.title:GetText():find("4 awards", 1, true))
+      click(notice.actions[2])
+      assert.are.equal(0, #ns.Raids.RealNoRaidAwards())
+      wow.advance(1)
+      assert.is_false(card.noRaidNote:IsShown())
     end)
   end)
 
