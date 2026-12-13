@@ -30,8 +30,12 @@ describe("Requests", function()
     wow.state.group, wow.state.groupIsRaid = GROUP, true
     wow.state.lootMethod = { "master", 1, 1 }
     wow.fire("PLAYER_ENTERING_WORLD", true, false)
-    rolled = wow.randomRolls
+    -- The stand-in has no RandomRoll (the probe's tests need it missing): this spec's own.
+    rolled = {}
+    _G.RandomRoll = function(low, high) rolled[#rolled + 1] = { low, high } end
   end)
+
+  after_each(function() _G.RandomRoll = nil end)
 
   it("lists nothing before any call", function()
     receive(B1)

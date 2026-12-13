@@ -45,8 +45,12 @@ describe("RollPopup", function()
     wow.state.lootMethod = { "master", 1, 1 }
     wow.fire("PLAYER_ENTERING_WORLD", true, false)
     tick(1)
-    rolled = wow.randomRolls
+    -- The stand-in has no RandomRoll (the probe's tests need it missing): this spec's own.
+    rolled = {}
+    _G.RandomRoll = function(low, high) rolled[#rolled + 1] = { low, high } end
   end)
+
+  after_each(function() _G.RandomRoll = nil end)
 
   it("shows nothing and builds nothing while nothing waits", function()
     receive(B1)

@@ -277,10 +277,6 @@ local function installGlobals(metadata)
   _G.Minimap.width, _G.Minimap.center = 140, { 1300, 800 }
   _G.UISpecialFrames = {}
   _G.UIMenus = {}
-  -- RandomRoll(low, high): each call is kept in wow.randomRolls (the roll's line, "<name> rolls N
-  -- (low-high)", comes from the test, as the game's would).
-  wow.randomRolls = {}
-  _G.RandomRoll = function(low, high) wow.randomRolls[#wow.randomRolls + 1] = { low, high } end
   _G.GetCursorPosition = function() return wow.state.cursor[1], wow.state.cursor[2] end
   -- The tooltip records the lines the add-on gave it, and whether it is showing.
   _G.GameTooltip = newFrame("GameTooltip", "GameTooltip")
