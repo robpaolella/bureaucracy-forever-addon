@@ -124,8 +124,8 @@ describe("RollPopup", function()
       Popup.frame.close.scripts.OnClick(Popup.frame.close)
       assert.is_false(Popup.IsShown())
       assert.equal(1, #ns.Requests.Waiting())
-      -- The badge is design B's count of awards and trades (#247), not requests.
-      assert.is_false(ns.Minimap.button.badge:IsShown())
+      assert.is_true(ns.Minimap.button.badge:IsShown())
+      assert.equal("1", ns.Minimap.button.badge.text:GetText())
       assert.equal("1 waiting for your answer.", ns.Minimap.TooltipLines()[6])
     end)
 
@@ -135,6 +135,7 @@ describe("RollPopup", function()
       receive(L2)
       assert.is_true(Popup.IsShown())
       assert.equal(1, Popup.Unseen())
+      assert.equal("1", ns.Minimap.button.badge.text:GetText())
       assert.equal("1 waiting for your answer.", ns.Minimap.TooltipLines()[6])
     end)
 

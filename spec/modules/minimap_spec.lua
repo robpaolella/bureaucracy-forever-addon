@@ -217,14 +217,19 @@ describe("the minimap button (#275)", function()
       assert.is_false(button.badge:IsShown())
     end)
 
-    it("does not count requests waiting for the player, which the tooltip still names", function()
+    it("adds the requests waiting unseen to the count, and shows for a member with only those", function()
+      ns.RollPopup.Unseen = function() return 3 end
+      assert.equal("3", hover() and button.badge.text:GetText())
+      assert.is_true(button.badge:IsShown())
       hold(1)
       hold(2, "24 minutes", "Alice")
-      ns.RollPopup.Unseen = function() return 3 end
       local lines = hover()
-      assert.equal("2", button.badge.text:GetText())
+      assert.equal("5", button.badge.text:GetText())
       assert.equal("1 to award · 1 to trade, the first with 24 min left.", lines[4])
       assert.equal("3 waiting for your answer.", lines[6])
+      ns.RollPopup.Unseen = function() return 0 end
+      hover()
+      assert.equal("2", button.badge.text:GetText())
     end)
 
     it("does not count hand-outs not confirmed, which the tooltip still names", function()
