@@ -21,7 +21,7 @@ read_globals = {
   "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",
   "GetPhysicalScreenSize", "GetBuildInfo", "tinsert",
   "LootSlot", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING",
-  "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "ClickTradeButton",
+  "GetTradePlayerItemLink", "GetTradeTargetItemLink", "GetTradePlayerItemInfo", "ClickTradeButton", "TradeFrame",
   "CursorHasItem", "ClearCursor", "ERR_TRADE_COMPLETE", "ERR_TRADE_NOT_ON_TAPLIST",
   "ReloadUI", "DEFAULT_CHAT_FRAME", "ChatFrameUtil", "ChatFrame_AddMessageEventFilter",
   "ChatFrame_RemoveMessageEventFilter", "ChatFrame_RemoveChannel", "ChatEdit_GetLastTellTarget",

@@ -11,8 +11,12 @@
 -- copy; only the loot master's are enabled. A held copy is awarded through the owed ledger (Owed), a
 -- corpse copy handed over as the pop-up does (Popup.Give, Popup.GiveDB); each click first posts the
 -- lines waiting from a boss fight (Owed.PostWaiting), and a copy with no boss asks for it first. The
--- More menu is #312's, roll-off buttons #298's. To trade, Awards and Reserves show an empty state until
--- their builds (#230, #246, #247).
+-- More menu is #312's, roll-off buttons #298's. To trade (#230) lists the owed ledger's copies, most
+-- urgent first (Loot.TradeRows): the winner, why, and the time left as a word and a colour, with
+-- Handed over, Undo and a More menu that gives the copy to someone else (Loot.TradeAct, Loot.ElseList);
+-- the pop-up beside the game's trade window (Loot.TradeView, Loot.RefreshTrade) is drawn from
+-- Trade.State whether or not the window is open. Awards and Reserves show an empty state until their
+-- builds (#246, #247).
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded.
 local _, ns = ...
@@ -27,7 +31,7 @@ Loot.TAB_NAMES = { drops = "Drops", trade = "To trade", awards = "Awards", reser
 
 -- The sub-tabs whose builds are still to come show an empty state.
 Loot.EMPTY = {
-  trade = { "Nothing to trade yet", "Awarded items waiting for a trade show here in a later update." },
+  trade = { "Nothing to trade", "Items you award show here until they're traded." },
   awards = { "No awards to show yet", "Tonight's awards show here in a later update." },
   reserves = { "No reserves to show yet", "The raid's reserves show here in a later update." },
   notOfficer = { "Nothing to show",
@@ -67,7 +71,7 @@ local ROW, SIDES, TOP, LINE1, LINE_GAP, ICON, ICON_GAP, PILL_GAP = 54, 10, 7, 20
 local ACTIONS = 330 -- room on the right of a row for its actions
 local ACTION_GAP, NOTE_AT, NOTE_BELOW = 6, 48, 8 -- design B's gap between actions; a refusal's note
 local BAR, INSET_LEFT, INSET_SIDES, INSET_TOP, INSET_GAP = 3, 40, 12, 10, 8
-local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP = 12, 8, 14, 14, 6
+local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP, HINT_GAP = 12, 8, 14, 14, 6, 10
 local ITEM_FONT, ITEM_SIZE = "Archivo-Medium", 16
 local MAX_CANDIDATES, MORE_AFTER = 40, 3
 local QUALITY = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
@@ -493,6 +497,184 @@ function Loot.Act(key, action, boss, expect)
   return done, why
 end
 
+-- To trade (#230) ----------------------------------------------------------------------------
+
+-- Why each award method was used, in design B's words.
+local HOW = { HR = "Hard reserve", SR = "Soft reserve", OPEN_ROLL = "Open roll",
+  DISENCHANT_BANK = "Disenchant/bank", LOOT_COUNCIL = "Loot council" }
+Loot.ONLY_CHANGE = "Only the loot master can change awards."
+Loot.HANDED, Loot.UNDO, Loot.UNDO_AWARD = "Handed over", "Undo", "Undo award"
+Loot.MORE_TIP = "More choices"
+Loot.HANDED_TIP = "Mark it given, when it reached %s some other way."
+Loot.UNDO_TIP = "Take the award back: posts an undo line in raid chat; the item stays with you."
+Loot.TRADE_HINT = "Open a trade with the winner (right-click their portrait, Trade): the add-on puts their"
+  .. " items in, and you both click Trade. Reminders come at 30 and 10 minutes left."
+Loot.ELSE_TITLE, Loot.ELSE_EVERYONE, Loot.ELSE_MORE = "Give to someone else", "Everyone at the kill…",
+  "More names…"
+Loot.ELSE_NOBODY = "No one else to give it to"
+local ELSE_PAGE = 10 -- names a menu of the group shows at once
+
+local function firstName(name) return name:match("^(%S+)") or name end
+
+-- A time left as design B writes it: "6 min", "1 h 05 min".
+local function timeWords(left)
+  local minutes = math.floor(left / 60)
+  if minutes < 1 then return "under 1 min" end
+  if minutes < 60 then return minutes .. " min" end
+  return string.format("%d h %02d min", math.floor(minutes / 60), minutes % 60)
+end
+
+-- The red and amber points of the time column and the row's bar, in seconds left.
+local RED, AMBER = 10 * 60, 30 * 60
+
+-- The second line of a To trade row, as parts.
+local function tradeParts(row, award)
+  if row.unresolved then
+    local copies = ns.Drops.Copies(row.item)
+    return { { string.format("You hold %d of these. Pick which copy is %s's before you trade.",
+      math.max(copies and #copies or 2, 2), firstName(row.char)) } }
+  elseif row.state == "expired" then
+    return { { "Trade time ran out, so " }, who(row.char), { " can't receive it now." } }
+  elseif row.state == "missing" then
+    return { { "Its trade time couldn't be read from the item. Trade it soon." } }
+  elseif row.state == "untradeable" then
+    return { { "This copy has no trade time: the game won't let you trade it." } }
+  end
+  local how = HOW[award and award.method] or HOW.OPEN_ROLL
+  local roll = award and award.roll and award.method ~= "HR" and (", roll " .. award.roll) or ""
+  return { { how .. roll } }
+end
+
+-- Every copy owed, most urgent first, as rows: { key and drop (the drop's id), item, link, name,
+-- colour, icon, char (who it is owed to), state, left (Owed.List's), parts (the second line),
+-- time ({ words, colour (a Kit colour) }), under ("left" with a countdown), tone ("stop" or "warn":
+-- the row's bar, red under 10 minutes or ran out, amber under 30 or Which copy?), due (ran out, or
+-- 30 minutes or less left), unresolved (a Which copy? copy) }.
+function Loot.TradeRows()
+  local rows = {}
+  for _, e in ipairs(ns.Owed.List()) do
+    local row = { key = e.id, drop = e.id, item = e.item, link = e.link, char = e.char or "", state = e.state,
+      left = e.left, unresolved = e.unresolved }
+    describe(row)
+    row.parts = tradeParts(row, e.award)
+    if e.state == "expired" then
+      row.time, row.tone, row.due = { "Ran out", "stop" }, "stop", true
+    elseif e.state == "missing" then
+      row.time = { "Unknown", "fg-3" }
+    elseif e.state == "untradeable" then
+      row.time = { "Can't trade", "fg-3" }
+    else
+      local red, amber = e.left < RED, e.left < AMBER
+      row.time = { timeWords(e.left), red and "stop" or amber and "warn" or "fg" }
+      row.under = "left"
+      row.tone = red and "stop" or amber and "warn" or nil
+      row.due = e.left <= ns.Owed.POINTS[1]
+    end
+    if row.unresolved and not row.tone then row.tone = "warn" end
+    rows[#rows + 1] = row
+  end
+  return rows
+end
+
+-- A To trade row's buttons, left to right as drawn: { key ("pick", "done", "undo" or "more"), kind,
+-- words, reason (why it is greyed, or nil), tip (an enabled button's tooltip) }. Only the loot master's
+-- are enabled.
+function Loot.TradeActions(row, lootMaster)
+  local reason = not lootMaster and Loot.ONLY_CHANGE or nil
+  local list = {}
+  if row.unresolved then
+    list[1] = { key = "pick", kind = "secondary", words = Loot.PICK, reason = reason }
+  end
+  local gone = row.state == "expired" or row.state == "untradeable"
+  list[#list + 1] = { key = "done", kind = "quiet", words = Loot.HANDED, reason = reason,
+    tip = Loot.HANDED_TIP:format(firstName(row.char)) }
+  list[#list + 1] = { key = "undo", kind = "quiet", words = gone and Loot.UNDO_AWARD or Loot.UNDO,
+    reason = reason, tip = Loot.UNDO_TIP }
+  list[#list + 1] = { key = "more", kind = "quiet", words = "", reason = reason, tip = Loot.MORE_TIP }
+  return list
+end
+
+local function tradeRowOf(id)
+  for _, row in ipairs(Loot.TradeRows()) do
+    if row.key == id then return row end
+  end
+end
+
+-- The people an owed copy could go to instead, as three lists of { char, user, method, roll, kind }
+-- (kind: "HR" or "SR" for a reserve holder): rolled (those who rolled for it, highest first), others
+-- (reserve holders who didn't roll, hard reserves first) and everyone (the rest of the group). Only
+-- people at the kill count (Drops.AtKill: the game won't let it be traded to anyone else), the
+-- current winner never. The method is the holder's reserve, else Open roll with the roll the add-on
+-- read, else Loot council (the loot master's own choice); a Loot council award stays Loot council.
+function Loot.ElseList(id)
+  local drop = ns.Drops.Get(id)
+  local award = drop and drop.key and ns.Records.Get(drop.key)
+  if not award or award.voided then return nil end
+  local snapshot = ns.Raids.Get(award.raid)
+  local reserves = snapshot and snapshot.reserves or {}
+  local holders = reserves[drop.item] or reserves[tostring(drop.item)] or {}
+  local byName = {}
+  for _, h in ipairs(holders) do
+    if not h.trial and not h.blocked then byName[ns.Rules.Bare(h.char)] = h end
+  end
+  local council = award.method == "LOOT_COUNCIL"
+  local lists = { rolled = {}, others = {}, everyone = {} }
+  local seen = { [ns.Rules.Bare(drop.char or "")] = true }
+  for _, name in ipairs(ns.Popup.Roster()) do
+    local bare = ns.Rules.Bare(name)
+    if not seen[bare] and ns.Drops.AtKill(id, name) ~= false then
+      seen[bare] = true
+      local h, roll = byName[bare], ns.Rolls.RollOf(drop.item, name)
+      local entry = { char = name, kind = h and h.kind, roll = roll, method = "LOOT_COUNCIL" }
+      if not council then
+        entry.method = h and h.kind or roll and "OPEN_ROLL" or "LOOT_COUNCIL"
+        entry.user = entry.method ~= "LOOT_COUNCIL" and h and h.user or nil
+      end
+      local into = roll and lists.rolled or h and lists.others or lists.everyone
+      into[#into + 1] = entry
+    end
+  end
+  table.sort(lists.rolled, function(a, b)
+    if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
+    return a.char < b.char
+  end)
+  table.sort(lists.others, function(a, b)
+    if a.kind ~= b.kind then return a.kind == "HR" end
+    return a.char < b.char
+  end)
+  table.sort(lists.everyone, function(a, b) return a.char < b.char end)
+  return lists
+end
+
+-- The loot master clicked a To trade row's Handed over ("done"), Undo ("undo") or a name in More's
+-- menu ("else", with that name's entry from Loot.ElseList): the lines waiting from a boss fight are
+-- posted first. Returns what the owed ledger returns, or nil and why: "changed" (no such row now),
+-- "not ready" (greyed or unknown), or the ledger's refusals. A refusal records nothing and leaves its
+-- note in the row (Loot.Note).
+function Loot.TradeAct(id, action, entry)
+  ns.Owed.PostWaiting()
+  local row = tradeRowOf(id)
+  if not row then return nil, "changed" end
+  if not ns.Popup.IsLootMaster() then return nil, "not ready" end
+  local done, why
+  if action == "done" then
+    done, why = ns.Owed.HandedOver(id)
+  elseif action == "undo" then
+    done, why = ns.Owed.Undo(id)
+  elseif action == "else" and entry then
+    done, why = ns.Owed.GiveElse(id, { char = entry.char, user = entry.user, method = entry.method,
+      roll = entry.method ~= "LOOT_COUNCIL" and entry.roll or nil })
+  else
+    return nil, "not ready"
+  end
+  notes[id] = not done and refusal(why) or nil
+  if not done then
+    ns.Log("Loot: " .. action .. " on " .. tostring(row.link) .. " refused: " .. tostring(why))
+  end
+  ns.Window.Refresh()
+  return done, why
+end
+
 -- Drawing ------------------------------------------------------------------------------------
 
 -- Sets a note bar's words and fits its height; called once the fonts have loaded.
@@ -561,6 +743,21 @@ local function onAction(button)
   if why == "boss" then askBoss(button, row.key, button.action, meant) end
 end
 
+-- A row's inset, made once with its row.
+local function newInset(row, parent)
+  local inset = CreateFrame("Frame", nil, row)
+  row.inset = inset
+  inset:SetWidth(parent:GetWidth() - INSET_LEFT - SIDES)
+  inset.box = Kit.BorderedBox(inset, Kit.radius.control, "line", "ink-850")
+  inset.title = Kit.Text(inset, "buttonSmall", "fg-2")
+  inset.title:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -INSET_TOP)
+  inset.text = Kit.Text(inset, "help", "fg-2")
+  inset.text:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
+  inset.note = Kit.Text(inset, "help")
+  inset.note:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
+  inset.copies = {}
+end
+
 -- A row frame, made once and reused.
 local function newRow(parent)
   local row = CreateFrame("Button", nil, parent)
@@ -622,17 +819,7 @@ local function newRow(parent)
     self.tip = nil
   end)
 
-  local inset = CreateFrame("Frame", nil, row)
-  row.inset = inset
-  inset:SetWidth(parent:GetWidth() - INSET_LEFT - SIDES)
-  inset.box = Kit.BorderedBox(inset, Kit.radius.control, "line", "ink-850")
-  inset.title = Kit.Text(inset, "buttonSmall", "fg-2")
-  inset.title:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -INSET_TOP)
-  inset.text = Kit.Text(inset, "help", "fg-2")
-  inset.text:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
-  inset.note = Kit.Text(inset, "help")
-  inset.note:SetWidth(inset:GetWidth() - 2 * INSET_SIDES)
-  inset.copies = {}
+  newInset(row, parent)
   return row
 end
 
@@ -736,6 +923,52 @@ local function fillRow(row, model, first, lootMaster)
   row:Show()
 end
 
+-- Lays out what goes under a row's two lines: a refusal's note and the inset. Returns the row's
+-- height, or false to try again.
+local function layExtras(row, room)
+  local top = ROW
+  if row.note:IsShown() then
+    row.note:SetWidth(room)
+    if not Kit.Width(row.note) then return false end
+    row.note:ClearAllPoints()
+    row.note:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -NOTE_AT)
+    top = NOTE_AT + math.ceil(row.note:GetStringHeight()) + NOTE_BELOW
+  end
+  local height = top
+  local inset = row.inset
+  if inset:IsShown() then
+    local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
+    local below = inset.text:IsShown() and inset.text or inset.note
+    if inset.text:IsShown() then
+      if not Kit.Width(inset.text) then return false end
+      inset.text:ClearAllPoints()
+      inset.text:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
+      h = h + math.ceil(inset.text:GetStringHeight())
+    else
+      local bx = INSET_SIDES
+      for _, button in ipairs(inset.picks) do
+        local w = Kit.Width(button.label)
+        if not w then return false end
+        button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", inset, "TOPLEFT", bx, -h)
+        bx = bx + button:GetWidth() + Kit.space.controls
+      end
+      if #inset.picks > 0 then h = h + Kit.size.buttonSmall.height + Kit.space.controls end
+      if not Kit.Width(below) then return false end
+      below:ClearAllPoints()
+      below:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
+      h = h + math.ceil(below:GetStringHeight())
+    end
+    h = h + INSET_TOP
+    inset:SetHeight(h)
+    inset:ClearAllPoints()
+    inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(top - 1))
+    height = top - 1 + h + SIDES
+  end
+  return height
+end
+
 -- Lays a row out once the fonts have loaded; returns its height, or false to try again.
 local function layRow(row, y)
   local model = row.model
@@ -789,59 +1022,248 @@ local function layRow(row, y)
     right = right - button:GetWidth() - ACTION_GAP
   end
 
-  local top = ROW
-  if row.note:IsShown() then
-    row.note:SetWidth(room)
-    if not Kit.Width(row.note) then return false end
-    row.note:ClearAllPoints()
-    row.note:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -NOTE_AT)
-    top = NOTE_AT + math.ceil(row.note:GetStringHeight()) + NOTE_BELOW
-  end
-  local height = top
-  local inset = row.inset
-  if inset:IsShown() then
-    local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
-    local below = inset.text:IsShown() and inset.text or inset.note
-    if inset.text:IsShown() then
-      if not Kit.Width(inset.text) then return false end
-      inset.text:ClearAllPoints()
-      inset.text:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
-      h = h + math.ceil(inset.text:GetStringHeight())
-    else
-      local bx = INSET_SIDES
-      for _, button in ipairs(inset.picks) do
-        local w = Kit.Width(button.label)
-        if not w then return false end
-        button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
-        button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", inset, "TOPLEFT", bx, -h)
-        bx = bx + button:GetWidth() + Kit.space.controls
-      end
-      if #inset.picks > 0 then h = h + Kit.size.buttonSmall.height + Kit.space.controls end
-      if not Kit.Width(below) then return false end
-      below:ClearAllPoints()
-      below:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_SIDES, -h)
-      h = h + math.ceil(below:GetStringHeight())
-    end
-    h = h + INSET_TOP
-    inset:SetHeight(h)
-    inset:ClearAllPoints()
-    inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(top - 1))
-    height = top - 1 + h + SIDES
-  end
+  local height = layExtras(row, room)
+  if not height then return false end
   row:SetHeight(height)
   row.bar:SetHeight(height - 1)
   return height
 end
 
--- The sub-tabs' counts: Drops' alone in this build.
-local function tabWords(control, counts)
+-- The More menu's lists, drawn as menus under its button (design B's to-trade-menu): the people who
+-- rolled (with their rolls), the other reserve holders, then Everyone at the kill… in pages of 10.
+-- Made again only when its names change.
+local elseMenu, elseSig = nil, nil
+
+local function nameWords(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
+
+local function openElse(anchor, id, page)
+  local lists = Loot.ElseList(id)
+  if not lists then return end
+  local items, choices = { { words = Loot.ELSE_TITLE, disabled = true } }, {}
+  local function add(entry, sub)
+    items[#items + 1] = { words = nameWords(entry.char), sub = sub, id = #choices + 1 }
+    choices[#choices + 1] = entry
+  end
+  if page then
+    local first = (page - 1) * ELSE_PAGE
+    for i = first + 1, math.min(first + ELSE_PAGE, #lists.everyone) do add(lists.everyone[i]) end
+    if #lists.everyone > ELSE_PAGE then
+      items[#items + 1] = { words = Loot.ELSE_MORE, id = "more" }
+    end
+  else
+    for _, entry in ipairs(lists.rolled) do add(entry, "rolled " .. entry.roll) end
+    if #lists.rolled > 0 and #lists.others > 0 then items[#items + 1] = Kit.SEPARATOR end
+    for _, entry in ipairs(lists.others) do add(entry) end
+    if #lists.everyone > 0 then
+      if #lists.rolled + #lists.others > 0 then items[#items + 1] = Kit.SEPARATOR end
+      items[#items + 1] = { words = Loot.ELSE_EVERYONE, id = "everyone" }
+    elseif #choices == 0 then
+      items[#items + 1] = { words = Loot.ELSE_NOBODY, disabled = true }
+    end
+  end
+  local sig = id .. ";" .. tostring(page)
+  for _, item in ipairs(items) do sig = sig .. ";" .. tostring(item.words) .. "=" .. tostring(item.sub) end
+  if elseSig ~= sig then
+    if elseMenu then Kit.CloseMenu(elseMenu) end
+    elseMenu = Kit.Menu(list.body, items, function(item)
+      if item.id == "everyone" then return openElse(anchor, id, 1) end
+      if item.id == "more" then
+        return openElse(anchor, id, page * ELSE_PAGE >= #lists.everyone and 1 or page + 1)
+      end
+      if type(item.id) == "number" then Loot.TradeAct(id, "else", choices[item.id]) end
+    end)
+    elseSig = sig
+  end
+  Kit.OpenMenu(elseMenu, anchor)
+  elseMenu:ClearAllPoints()
+  elseMenu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Kit.space.group)
+  Loot.elseMenu = elseMenu
+end
+
+-- A To trade row's button was clicked.
+local function onTradeAction(button)
+  local row = button:GetParent()
+  local action = button.action
+  if action == "pick" then
+    ns.Owed.PostWaiting()
+    open[row.key] = not open[row.key] or nil
+    ns.Window.Refresh()
+  elseif action == "more" then
+    ns.Owed.PostWaiting()
+    openElse(button, row.key)
+  else
+    Loot.TradeAct(row.key, action)
+  end
+end
+
+local function newTradeRow(parent)
+  local row = CreateFrame("Button", nil, parent)
+  row:SetSize(parent:GetWidth(), ROW)
+  row.line = Kit.Line(row, "line-faint", parent:GetWidth(), 1)
+  row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+  row.bar = Kit.Line(row, "warn", BAR, ROW - 1, "ARTWORK")
+  row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+  row.trade = Kit.Text(row, "strong")
+  Kit.SetText(row.trade, "Trade")
+  row.icon = newIcon(row)
+  row.name = Kit.Text(row, "strong")
+  row.to = Kit.Text(row, "strong")
+  Kit.SetText(row.to, "to")
+  row.winner = Kit.Text(row, "strong")
+  row.which = Kit.StatusPill(row, "warn", Loot.WHICH_PILL)
+  row.answer = Kit.Text(row, "body")
+  row.time = Kit.Text(row, "buttonSmall")
+  row.time:SetJustifyH("RIGHT")
+  row.under = Kit.Text(row, "help")
+  row.under:SetJustifyH("RIGHT")
+  Kit.SetText(row.under, "left")
+  for _, b in ipairs({ { "pick", "secondary", Loot.PICK }, { "done", "quiet", Loot.HANDED },
+    { "undo", "quiet", Loot.UNDO }, { "more", "quiet", Loot.MORE_TIP } }) do
+    row[b[1]] = KitControls.Button(row, b[2], b[3], { small = true, onClick = onTradeAction })
+    row[b[1]].action = b[1]
+  end
+  row.more.caret = Kit.Image(row.more, "Icons\\Caret.tga", 8, 8, "fg-2")
+  row.more.caret:SetPoint("CENTER", row.more, "CENTER", 0, 0)
+  for _, key in ipairs({ "done", "undo", "more" }) do
+    local button = row[key]
+    -- A button's tooltip names what it does; a greyed one shows its reason instead.
+    button:HookScript("OnEnter", function(self)
+      if self.reason or not self.tip then return end
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(self.tipTitle)
+      if self.tipTitle ~= self.tip then GameTooltip:AddLine(self.tip) end
+      GameTooltip:Show()
+    end)
+    button:HookScript("OnLeave", function(self) if not self.reason then GameTooltip:Hide() end end)
+  end
+  row.note = Kit.Text(row, "help", "warn")
+  newInset(row, parent)
+  return row
+end
+
+local function fillTradeRow(row, model, first, lootMaster)
+  row.model, row.key = model, model.key
+  row.line:SetShown(not first)
+  row.bar:SetShown(model.tone ~= nil)
+  if model.tone then row.bar:SetColorTexture(Kit.Color(model.tone)) end
+  paintIcon(row.icon, model)
+  row.which:SetShown(model.unresolved ~= nil)
+  Kit.SetText(row.time, model.time[1])
+  row.time:SetTextColor(Kit.Color(model.time[2]))
+  row.under:SetShown(model.under ~= nil)
+  row.actions = {}
+  local shown = {}
+  for _, a in ipairs(Loot.TradeActions(model, lootMaster)) do
+    local button = row[a.key]
+    shown[a.key] = true
+    Kit.SetText(button.label, a.words)
+    if a.reason then
+      KitControls.DisableButton(button, a.reason, "tooltip")
+    elseif button.reason then
+      KitControls.EnableButton(button)
+    end
+    button.tip, button.tipTitle = a.tip, a.words ~= "" and a.words or a.tip
+    row.actions[#row.actions + 1] = button
+  end
+  for _, key in ipairs({ "pick", "done", "undo", "more" }) do row[key]:SetShown(shown[key] == true) end
+  row.note:SetShown(notes[model.key] ~= nil)
+  if notes[model.key] then Kit.SetText(row.note, notes[model.key]) end
+  row.inset:SetShown(open[model.key] == true and model.unresolved ~= nil)
+  if row.inset:IsShown() then insetWords(row, model) end
+  row:Show()
+end
+
+local MORE_WIDTH, TIME_WIDTH, TIME_GAP = 28, 84, 12
+
+-- Lays a To trade row out; returns its height, or false to try again. Line 1 reads "Trade [icon]
+-- item to winner", line 2 says why; from the right: the buttons, then the time left.
+local function layTradeRow(row, y)
+  local model = row.model
+  local inner = row:GetWidth()
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -y)
+  local mid = -(TOP + LINE1 / 2)
+  -- The buttons from the right edge, 6 apart; More is a square with the caret.
+  local right = -SIDES
+  for i = #row.actions, 1, -1 do
+    local button = row.actions[i]
+    local w = button == row.more and MORE_WIDTH or Kit.Width(button.label)
+    if not w then return false end
+    button:SetWidth(button == row.more and w or (w + 2 * Kit.size.buttonSmall.sides))
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", row, "TOPRIGHT", right, -(ROW - 1) / 2)
+    right = right - button:GetWidth() - ACTION_GAP
+  end
+  local timeRight = right + ACTION_GAP - TIME_GAP
+  row.time:ClearAllPoints()
+  row.time:SetPoint("RIGHT", row, "TOPRIGHT", timeRight, mid)
+  row.under:ClearAllPoints()
+  row.under:SetPoint("RIGHT", row, "TOPRIGHT", timeRight, -(TOP + LINE1 + LINE_GAP + 6))
+  if not Kit.Width(row.time) then return false end
+  row.time:SetWidth(TIME_WIDTH)
+  local avail = inner + timeRight - TIME_WIDTH - TIME_GAP
+  local room = avail - SIDES
+  -- Line 1.
+  row.icon:ClearAllPoints()
+  row.trade:ClearAllPoints()
+  row.trade:SetPoint("LEFT", row, "TOPLEFT", SIDES, mid)
+  local tradeW, toW = Kit.Width(row.trade), Kit.Width(row.to)
+  if not (tradeW and toW) then return false end
+  row.icon:SetPoint("LEFT", row, "TOPLEFT", SIDES + tradeW + ICON_GAP, mid)
+  for _, text in ipairs({ row.name, row.winner }) do
+    if text:SetFont(Kit.FontFile(ITEM_FONT), ITEM_SIZE, "") == false then return false end
+    text:SetTextColor(1, 1, 1)
+  end
+  local pill = 0
+  if row.which:IsShown() then
+    if row.which:GetWidth() <= 0 then return false end
+    pill = PILL_GAP + row.which:GetWidth()
+  end
+  local x = SIDES + tradeW + ICON_GAP + ICON + ICON_GAP
+  local names = avail - x - 2 * ICON_GAP - toW - pill
+  -- The winner keeps what it needs up to a share of the room; the item takes the rest.
+  if fit(row.winner, { who(model.char) }, names) == false then return false end
+  local winnerW = row.winner:GetStringWidth()
+  local itemRoom = math.max(names - winnerW, 120)
+  if winnerW > names - itemRoom then
+    if fit(row.winner, { who(model.char) }, math.max(names - itemRoom, 60)) == false then return false end
+    winnerW = row.winner:GetStringWidth()
+  end
+  local nameRoom = math.max(names - winnerW, 60)
+  if fit(row.name, { { model.name, model.colour } }, nameRoom) == false then return false end
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row, "TOPLEFT", x, mid)
+  x = x + row.name:GetStringWidth() + ICON_GAP
+  row.to:ClearAllPoints()
+  row.to:SetPoint("LEFT", row, "TOPLEFT", x, mid)
+  x = x + toW + ICON_GAP
+  row.winner:ClearAllPoints()
+  row.winner:SetPoint("LEFT", row, "TOPLEFT", x, mid)
+  x = x + winnerW
+  if row.which:IsShown() then
+    row.which:ClearAllPoints()
+    row.which:SetPoint("LEFT", row, "TOPLEFT", x + PILL_GAP, mid)
+  end
+  -- Line 2.
+  row.answer:ClearAllPoints()
+  row.answer:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -(TOP + LINE1 + LINE_GAP))
+  if fit(row.answer, model.parts, room) == false then return false end
+  local height = layExtras(row, room)
+  if not height then return false end
+  row:SetHeight(height)
+  row.bar:SetHeight(height - 1)
+  return height
+end
+
+-- The sub-tabs' counts (Drops and To trade), To trade's amber when something is due.
+local function tabWords(control, counts, due)
   for _, segment in ipairs(control.segments) do
     local key = segment.key
     segment.count:SetShown(counts[key] ~= nil)
     if counts[key] then
       Kit.SetText(segment.count, tostring(counts[key]))
-      segment.count:SetTextColor(Kit.Color(key == tab and "teal-text" or "fg-3"))
+      segment.count:SetTextColor(Kit.Color(key == "trade" and due and "warn"
+        or key == tab and "teal-text" or "fg-3"))
     end
   end
 end
@@ -892,8 +1314,11 @@ function Loot.Build(section)
     segment.key = Loot.TABS[i]
     segment.count = Kit.Text(segment, "pill", "fg-3")
   end
+  loot.hint = Kit.Text(body, "help")
+  loot.hint:SetWidth(CONTENT)
+  Kit.SetText(loot.hint, Loot.TRADE_HINT)
   loot.list = Kit.ScrollList(body, CONTENT, 100)
-  loot.rows = {}
+  loot.rows, loot.tradeRows = {}, {}
   list = loot
 end
 
@@ -925,11 +1350,16 @@ function Loot.Refresh(section)
   end
   loot.tabs:SetShown(state.lists)
 
-  local rows = (state.lists and not state.notOfficer) and Loot.Rows() or {}
+  local shownLists = state.lists and not state.notOfficer
+  local rows = shownLists and Loot.Rows() or {}
+  local trade, due = shownLists and Loot.TradeRows() or {}, false
+  for _, model in ipairs(trade) do due = due or model.due end
   loot.count = #rows
   -- A note goes with its row.
   local keys = {}
-  for _, model in ipairs(rows) do keys[model.key] = true end
+  for _, models in ipairs({ rows, trade }) do
+    for _, model in ipairs(models) do keys[model.key] = true end
+  end
   for key in pairs(notes) do
     if not keys[key] then notes[key] = nil end
   end
@@ -938,18 +1368,26 @@ function Loot.Refresh(section)
     asking = nil
     if bossMenu then Kit.CloseMenu(bossMenu) end
   end
-  tabWords(loot.tabs, { drops = #rows })
-  local showRows = state.lists and tab == "drops" and #rows > 0
+  tabWords(loot.tabs, { drops = #rows, trade = #trade }, due)
+  local models = tab == "drops" and rows or tab == "trade" and trade or {}
+  local pool = tab == "trade" and loot.tradeRows or loot.rows
+  local fill, make = fillRow, newRow
+  if tab == "trade" then fill, make = fillTradeRow, newTradeRow end
+  local showRows = state.lists and #models > 0
   loot.list:SetShown(showRows)
-  for _, row in ipairs(loot.rows) do row:Hide() end
+  loot.hint:SetShown(showRows and tab == "trade")
+  loot.pool, loot.layRow = pool, tab == "trade" and layTradeRow or layRow
+  for _, rowList in ipairs({ loot.rows, loot.tradeRows }) do
+    for _, row in ipairs(rowList) do row:Hide() end
+  end
   if showRows then
-    for i, model in ipairs(rows) do
-      loot.rows[i] = loot.rows[i] or newRow(loot.list.content)
-      fillRow(loot.rows[i], model, i == 1, state.lootMaster)
+    for i, model in ipairs(models) do
+      pool[i] = pool[i] or make(loot.list.content)
+      fill(pool[i], model, i == 1, state.lootMaster)
     end
   end
   empty:SetShown(not showRows)
-  if state.lists and tab ~= "drops" then
+  if state.lists and (tab == "awards" or tab == "reserves" or (tab == "trade" and #trade == 0)) then
     Kit.SetText(empty.title, Loot.EMPTY[tab][1])
     Kit.SetText(empty.sentence, Loot.EMPTY[tab][2])
   elseif state.notOfficer then
@@ -990,6 +1428,12 @@ function Loot.Lay(section)
     loot.tabs:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
     y = y + Kit.size.segment.height + TABS_GAP
   end
+  if loot.hint:IsShown() then
+    if not Kit.Width(loot.hint) then return false end
+    loot.hint:ClearAllPoints()
+    loot.hint:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    y = y + math.ceil(loot.hint:GetStringHeight()) + HINT_GAP
+  end
   local empty = section.empty
   if empty:IsShown() then
     empty:ClearAllPoints()
@@ -998,9 +1442,9 @@ function Loot.Lay(section)
   end
   if loot.list:IsShown() then
     local content = 0
-    for _, row in ipairs(loot.rows) do
+    for _, row in ipairs(loot.pool) do
       if row:IsShown() then
-        local h = layRow(row, content)
+        local h = loot.layRow(row, content)
         if not h then return false end
         content = content + h
       end
@@ -1017,6 +1461,216 @@ function Loot.Lay(section)
   end
   body:SetHeight(y)
 end
+
+-- The trade pop-up -------------------------------------------------------------------------------
+
+-- Beside the game's trade window, whether or not the add-on's window is open (design B's
+-- trade-placed, trade-by-hand and trade-wrong): from Trade.State, what the add-on put in, what is to
+-- place by hand, and the copies in the offer owed to someone else. It blocks nothing.
+Loot.TRADE_WORDS = {
+  placed = { "The item is in the trade. Click Trade, and the award is confirmed when the trade completes.",
+    "The items are in the trade. Click Trade, and the awards are confirmed when the trade completes." },
+  byHand = { "The add-on couldn't put it in. Drag it from your bags into the trade, then click Trade.",
+    "The add-on couldn't put them in. Drag them from your bags into the trade, then click Trade." },
+  wrong = "This is owed to %s, not %s. Take it out of the trade, or the award stays open after it.",
+  wrongMany = "These are owed to other people, not %s. Take them out of the trade, or their awards stay"
+    .. " open after it.",
+  nothing = "%s is owed nothing.",
+}
+Loot.TRADE_PILLS = { placed = { "ok", "Placed" }, byHand = { "warn", "Place by hand" },
+  wrong = { "stop", "Wrong person" } }
+
+local function tradeItem(entry, right, boxed)
+  local drop = ns.Drops.Get(entry.id)
+  local row = { id = entry.id, link = entry.link, item = drop and drop.item or itemOf(entry.link) or 0,
+    right = right, boxed = boxed }
+  describe(row)
+  return row
+end
+
+-- The pop-up's content for the open trade, or nil when there is none to show: { kind ("placed",
+-- "byHand" or "wrong"), tone, pill, partner (the name to show, or nil), items (each { link, name,
+-- colour, icon, right (the words at its right), boxed (the tone of its box, or nil) }), text, help }.
+function Loot.TradeView()
+  local state = ns.Trade.State()
+  if not state then return nil end
+  local partner = state.partner or state.read
+  local view = { partner = partner, items = {} }
+  if #state.warnings > 0 then
+    view.kind = "wrong"
+    local same = true
+    for _, w in ipairs(state.warnings) do
+      view.items[#view.items + 1] = tradeItem(w, nil, "stop")
+      same = same and w.winner == state.warnings[1].winner
+    end
+    local winner = state.warnings[1].winner
+    if same then
+      view.text = Loot.TRADE_WORDS.wrong:format(winner, state.partner)
+      view.winner = winner
+    else
+      view.text = Loot.TRADE_WORDS.wrongMany:format(state.partner)
+    end
+    if not state.warnings[1].partnerOwed then view.help = Loot.TRADE_WORDS.nothing:format(state.partner) end
+  elseif #state.copies > 0 then
+    local byHand = 0
+    for _, c in ipairs(state.copies) do
+      local right, boxed
+      if c.placed then
+        right = c.state == "tradeable" and (timeWords(c.left) .. " left") or "Trade time unknown"
+      elseif c.waiting then
+        right = "Next trade"
+      else
+        boxed = "warn"
+        byHand = byHand + 1
+        right = c.bag and string.format("Bag %d, slot %d", c.bag + 1, c.slot) or "Not in your bags"
+      end
+      view.items[#view.items + 1] = tradeItem(c, right, boxed)
+    end
+    view.kind = byHand > 0 and "byHand" or "placed"
+    local words = view.kind == "byHand" and Loot.TRADE_WORDS.byHand or Loot.TRADE_WORDS.placed
+    view.text = words[(view.kind == "byHand" and byHand or #view.items) > 1 and 2 or 1]
+  else
+    return nil
+  end
+  view.tone, view.pill = Loot.TRADE_PILLS[view.kind][1], Loot.TRADE_PILLS[view.kind][2]
+  return view
+end
+
+local TP_WIDTH, TP_PADX, TP_PADY, TP_ITEM, TP_BOXED, TP_GAP = Kit.size.popup, 14, 12, 24, 36, 4
+local NOTE_TONE = { warn = { "warn-line", "warn-wash" }, stop = { "stop-line", "stop-wash" } }
+
+local function newTradePopup()
+  local popup = CreateFrame("Frame", "BureaucracyForeverTradePopup", UIParent)
+  popup:SetWidth(TP_WIDTH)
+  popup:SetFrameStrata("DIALOG")
+  popup:EnableMouse(true)
+  popup.box = Kit.BorderedBox(popup, Kit.radius.card, "line-strong", "ink-800")
+  popup.eyebrow = Kit.Text(popup, "eyebrow")
+  popup.eyebrow:SetPoint("LEFT", popup, "TOPLEFT", 1 + TP_PADX, -(1 + TP_PADY + Kit.size.pill.height / 2))
+  Kit.SetText(popup.eyebrow, "Trade")
+  popup.pills = {}
+  for kind, def in pairs(Loot.TRADE_PILLS) do
+    popup.pills[kind] = Kit.StatusPill(popup, def[1], def[2])
+    popup.pills[kind]:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -(1 + TP_PADX), -(1 + TP_PADY))
+  end
+  popup.title = Kit.Text(popup, "strong")
+  popup.rows = {}
+  popup.text = Kit.Text(popup, "body")
+  popup.text:SetWidth(TP_WIDTH - 2 - 2 * TP_PADX)
+  popup.help = Kit.Text(popup, "help")
+  popup.help:SetWidth(TP_WIDTH - 2 - 2 * TP_PADX)
+  popup:Hide()
+  return popup
+end
+
+local function newTradeItem(popup)
+  local row = CreateFrame("Frame", nil, popup)
+  row.box = Kit.BorderedBox(row, Kit.radius.control, "warn-line", "warn-wash")
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(ICON, ICON)
+  row.name = Kit.Text(row, "strong")
+  row.right = Kit.Text(row, "help", "fg-2")
+  return row
+end
+
+-- Draws the pop-up for the open trade, or hides it.
+function Loot.RefreshTrade()
+  local view = Loot.TradeView()
+  local popup = Loot.tradePopup
+  if not view then
+    if popup then popup:Hide() end
+    return
+  end
+  popup = popup or newTradePopup()
+  Loot.tradePopup = popup
+  popup.view = view
+  for kind, pill in pairs(popup.pills) do pill:SetShown(kind == view.kind) end
+  popup.title:SetText(view.partner and ("Trading with " .. ns.Window.ClassColour(view.partner)
+    .. plain(view.partner) .. "|r") or "Trading")
+  Kit.SetText(popup.text, view.text)
+  popup.help:SetShown(view.help ~= nil)
+  if view.help then Kit.SetText(popup.help, view.help) end
+  -- A winner's name in the text is in the bright colour, as design B's bold.
+  if view.winner then
+    popup.text:SetText((view.text:gsub(view.winner:gsub("%p", "%%%0"),
+      function() return hex("fg") .. plain(view.winner) .. "|r" end, 1)))
+  end
+  for i, item in ipairs(view.items) do
+    local row = popup.rows[i] or newTradeItem(popup)
+    popup.rows[i] = row
+    row.model = item
+    local tone = item.boxed and NOTE_TONE[item.boxed]
+    Kit.Tint(row.box.line, tone and tone[1] or "ink-800", tone and 1 or 0)
+    Kit.Tint(row.box.fill, tone and tone[2] or "ink-800", tone and 1 or 0)
+    row.icon:SetTexture(item.icon)
+    row.icon:SetShown(item.icon ~= nil)
+    Kit.SetText(row.right, item.right or "")
+    row:Show()
+  end
+  for i = #view.items + 1, #popup.rows do popup.rows[i]:Hide() end
+  popup:ClearAllPoints()
+  if TradeFrame then
+    popup:SetPoint("TOPLEFT", TradeFrame, "TOPRIGHT", 8, 0)
+  else
+    popup:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
+  popup:Show()
+  local request = {}
+  popup.request = request
+  Kit.AfterFonts(function()
+    if popup.request ~= request then return end
+    return Loot.LayTrade(popup)
+  end)
+end
+
+-- Lays the pop-up's parts out from the top down and fits its height.
+function Loot.LayTrade(popup)
+  local view = popup.view
+  local inner = TP_WIDTH - 2 - 2 * TP_PADX
+  local left, y = 1 + TP_PADX, 1 + TP_PADY + Kit.size.pill.height + 8
+  if popup.title:SetFont(Kit.FontFile(ITEM_FONT), ITEM_SIZE, "") == false then return false end
+  popup.title:ClearAllPoints()
+  popup.title:SetPoint("TOPLEFT", popup, "TOPLEFT", left, -y)
+  y = y + ITEM_SIZE + 10
+  for i, item in ipairs(view.items) do
+    local row = popup.rows[i]
+    local height = item.boxed and TP_BOXED or TP_ITEM
+    local pad = item.boxed and 9 or 0
+    row:SetSize(inner, height)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", popup, "TOPLEFT", left, -y)
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("LEFT", row, "LEFT", pad, 0)
+    row.right:ClearAllPoints()
+    row.right:SetPoint("RIGHT", row, "RIGHT", -pad, 0)
+    local rightW = item.right and Kit.Width(row.right) or 0
+    if not rightW then return false end
+    if row.name:SetFont(Kit.FontFile(ITEM_FONT), item.boxed and Kit.type.strong.size or ITEM_SIZE, "")
+      == false then
+      return false
+    end
+    row.name:SetTextColor(1, 1, 1)
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT", row, "LEFT", pad + ICON + ICON_GAP, 0)
+    local room = inner - 2 * pad - ICON - ICON_GAP - rightW - PILL_GAP
+    if fit(row.name, { { item.name, item.colour } }, room) == false then return false end
+    y = y + height + TP_GAP
+  end
+  y = y - TP_GAP + 10
+  if not Kit.Width(popup.text) then return false end
+  popup.text:ClearAllPoints()
+  popup.text:SetPoint("TOPLEFT", popup, "TOPLEFT", left, -y)
+  y = y + math.ceil(popup.text:GetStringHeight())
+  if popup.help:IsShown() then
+    if not Kit.Width(popup.help) then return false end
+    popup.help:ClearAllPoints()
+    popup.help:SetPoint("TOPLEFT", popup, "TOPLEFT", left, -(y + TP_GAP))
+    y = y + TP_GAP + math.ceil(popup.help:GetStringHeight())
+  end
+  popup:SetHeight(y + TP_PADY + 1)
+end
+
+ns.Trade.OnChange(function() Loot.RefreshTrade() end)
 
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
 ns.Drops.OnChange(function() ns.Window.Refresh() end)
