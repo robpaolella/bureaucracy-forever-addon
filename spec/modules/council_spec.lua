@@ -309,8 +309,12 @@ describe("Council", function()
       end }))
       tick(10)
       assert.equal(1, calls)
-      assert.equal(1, #of("C"))
-      assert.equal(1, #of("A"))
+      -- The one C went out first, the one A relay after it.
+      local kinds = {}
+      for _, body in ipairs(bodies()) do
+        if body == "C" or body:sub(1, 2) == "A;" then kinds[#kinds + 1] = body:sub(1, 1) end
+      end
+      assert.same({ "C", "A" }, kinds)
     end)
 
     it("counts an answer only for the sender the game names", function()

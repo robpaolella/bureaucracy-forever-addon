@@ -126,3 +126,26 @@ describe("Hub's queue when a message is queued while another is sending (#350)",
     assert.is_truthy(table.concat(whispers(), " "):find("C>" .. ZOE, 1, true))
   end)
 end)
+
+describe("Hub's queue after a callback raises (#350)", function()
+  it("goes on to the message the callback queued, with no later enqueue", function()
+    local ns = wow.start()
+    wow.state.player = "Rae Quill"
+    wow.state.group, wow.state.groupIsRaid = { "Rae Quill", "Bo Marsh", "Zoé Brûlé" }, true
+    ns.Presence.muted = true
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+    wow.addonMessages = {}
+    pcall(function()
+      ns.Session.Send("C", {}, { to = "Bo Marsh", sent = function()
+        ns.Session.Send("C", {}, { to = "Zoé Brûlé" })
+        error("boom")
+      end })
+    end)
+    for _ = 1, 5 do
+      wow.state.time = wow.state.time + 1
+      wow.advance(1)
+    end
+    assert.are.equal(1, #wow.addonMessages)
+    assert.are.equal("Zoé Brûlé", wow.addonMessages[1].target)
+  end)
+end)

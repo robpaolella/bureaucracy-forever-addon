@@ -432,7 +432,17 @@ pump = function()
     sending = true
     local ok, result = pcall(sendHead)
     sending = false
-    if not ok then error(result, 0) end
+    if not ok then
+      -- A callback raised: a message that failed while being built can never be sent, so it goes;
+      -- the queue carries on after the usual pace, then the error is passed on.
+      if queue[1] and queue[1].build and not queue[1].bodies then table.remove(queue, 1) end
+      nextAt = GetTime() + PACE
+      if #queue > 0 then
+        waiting = true
+        C_Timer.After(PACE, pump)
+      end
+      error(result, 0)
+    end
     wait = result
     nextAt = GetTime() + wait
     if #queue == 0 then return end
