@@ -77,12 +77,12 @@ describe("the loot list", function()
 
   local slots = 0
   -- A copy the loot master holds: recorded, taken, then found in the bags.
-  local function hold(item, corpse, index)
+  local function hold(item, corpse, index, trade)
     local id = assert(ns.Drops.Record({ item = item, link = link(item), corpse = corpse or "c1",
       index = index or 1 }))
     assert(ns.Drops.Take(id))
     slots = slots + 1
-    wow.setBag(0, slots, { id = item, link = link(item), guid = "g" .. slots })
+    wow.setBag(0, slots, { id = item, link = link(item), guid = "g" .. slots, trade = trade })
     wow.advance(1)
     assert.equal("held", ns.Drops.Get(id).state)
     return id
@@ -264,7 +264,9 @@ describe("the loot list", function()
       assert.same({ "Drops", "To trade", "Awards", "Reserves" }, words)
       assert.equal("4", loot.tabs.segments[1].count:GetText())
       assert.is_true(loot.tabs.segments[1].count:IsShown())
-      assert.is_false(loot.tabs.segments[2].count:IsShown())
+      assert.same({ "0", true }, { loot.tabs.segments[2].count:GetText(),
+        loot.tabs.segments[2].count:IsShown() })
+      assert.is_false(loot.tabs.segments[3].count:IsShown())
       assert.equal("Drops", loot.tabs.selected)
       assert.is_false(section.empty:IsShown())
       assert.is_true(loot.list:IsShown())
@@ -302,12 +304,12 @@ describe("the loot list", function()
       assert.equal("0", ns.Loot.drawn.tabs.segments[1].count:GetText())
     end)
 
-    it("shows To trade, Awards and Reserves as empty until their builds", function()
+    it("shows Awards and Reserves as empty until their builds", function()
       load()
       hold(1)
       local section = open()
-      for _, key in ipairs({ "trade", "awards", "reserves" }) do
-        local segment = ns.Loot.drawn.tabs.segments[({ trade = 2, awards = 3, reserves = 4 })[key]]
+      for _, key in ipairs({ "awards", "reserves" }) do
+        local segment = ns.Loot.drawn.tabs.segments[({ awards = 3, reserves = 4 })[key]]
         wow.click(function() segment.scripts.OnClick(segment) end)
         assert.equal(key, ns.Loot.Tab())
         assert.is_true(section.empty:IsShown())
@@ -953,6 +955,527 @@ describe("the loot list", function()
       local list = ns.Loot.drawn.list
       assert.is_true(list.content:GetHeight() > list:GetHeight())
       assert.is_true(list.track:IsShown())
+    end)
+  end)
+
+  describe("To trade (#230)", function()
+    local TRADE = "You may trade this item with players that were also eligible to loot this item"
+      .. " for the next %s."
+    local function press(button)
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+    -- A copy owed to char: held (its trade line saying `left`; nil for none), then awarded. Returns the
+    -- drop's id, its award and its bag slot.
+    local function owe(item, char, left, fields)
+      local id = hold(item, nil, nil, left and TRADE:format(left) or nil)
+      local slot = slots
+      local op
+      wow.click(function()
+        op = assert(ns.Owed.Award(id, fields or { char = char, user = (char:lower():gsub("%s", "")),
+          method = "HR" }))
+      end)
+      return id, op, slot
+    end
+    local function tradeTab()
+      local section = open()
+      ns.Loot.SelectTab("trade")
+      wow.advance(1)
+      return section
+    end
+    local function tradeRows()
+      local list = {}
+      for _, row in ipairs(ns.Loot.drawn.tradeRows) do
+        if row:IsShown() then list[#list + 1] = row end
+      end
+      return list
+    end
+    local function words(row)
+      local list = {}
+      for _, key in ipairs({ "pick", "done", "undo" }) do
+        if row[key]:IsShown() then list[#list + 1] = row[key].label:GetText() end
+      end
+      return list
+    end
+    local function lines()
+      local list = {}
+      for _, m in ipairs(wow.sent) do list[#list + 1] = m.text end
+      return list
+    end
+    local function colour(text) return { ns.Kit.Color(text) } end
+    local function textColour(text) return { unpack(text.textColor, 1, 3) } end
+
+    before_each(function() load() end)
+
+    it("lists each owed copy most urgent first, with its time, words and bar", function()
+      assert(ns.Popup.SetDBPick(DORAN))
+      local held1 = hold(8) -- still held: not in To trade
+      local ran, _, ranSlot = owe(2, CORWIN, "1 min")
+      local six = owe(3, MAELIS, "6 min")
+      local nine = owe(4, SEFA, "9 min", { char = SEFA, user = "sefaoakhollow", method = "SR", roll = 87 })
+      local ten = owe(5, ME .. " Jr", "10 min", { method = "DISENCHANT_BANK" })
+      local council = owe(6, TESSALY, "29 min", { char = TESSALY, method = "LOOT_COUNCIL" })
+      local thirty = owe(7, BRANNOC, "30 min", { char = BRANNOC, method = "OPEN_ROLL", roll = 12 })
+      local hour = owe(1, "Ivo Marchbank", "1 hour 5 min")
+      wow.state.bags[0][ranSlot].trade = nil -- its line went: it ran out
+      assert.equal("held", ns.Drops.Get(held1).state)
+      local got = {}
+      for i, r in ipairs(ns.Loot.TradeRows()) do
+        local why = {}
+        for _, part in ipairs(r.parts) do why[#why + 1] = part[1] end
+        got[i] = { r.drop, r.char, r.time[1], r.time[2], r.under, r.tone, r.due, table.concat(why) }
+      end
+      local D = "Disenchant/bank"
+      assert.same({
+        { ran, CORWIN, "Ran out", "stop", nil, "stop", true,
+          "Trade time ran out, so " .. CORWIN .. " can't receive it now." },
+        { six, MAELIS, "6 min", "stop", "left", "stop", true, "Hard reserve" },
+        { nine, SEFA, "9 min", "stop", "left", "stop", true, "Soft reserve, roll 87" },
+        { ten, DORAN, "10 min", "warn", "left", "warn", true, D },
+        { council, TESSALY, "29 min", "warn", "left", "warn", true, "Loot council" },
+        { thirty, BRANNOC, "30 min", "fg", "left", nil, true, "Open roll, roll 12" },
+        { hour, "Ivo Marchbank", "1 h 05 min", "fg", "left", nil, false, "Hard reserve" },
+      }, got)
+    end)
+
+    it("draws a row as design B does: Trade, the item, to, the winner, why, time left and buttons", function()
+      local ran, _, slot = owe(2, CORWIN, "1 min")
+      owe(3, MAELIS, "6 min")
+      owe(4, SEFA, "24 min", { char = SEFA, user = "sefaoakhollow", method = "SR", roll = 87 })
+      owe(5, TESSALY, "2 hours")
+      wow.state.bags[0][slot].trade = nil
+      local section = tradeTab()
+      local loot = ns.Loot.drawn
+      assert.is_false(section.empty:IsShown())
+      assert.is_true(loot.list:IsShown())
+      assert.is_true(loot.hint:IsShown())
+      assert.equal(ns.Loot.TRADE_HINT, loot.hint:GetText())
+      assert.is_false(loot.rows[1] and loot.rows[1]:IsShown() or false)
+      local rows = tradeRows()
+      assert.equal(4, #rows)
+      local row = rows[1]
+      assert.same({ "Trade", "Item 2", CORWIN, "to" }, { row.trade:GetText(), strip(row.name:GetText()),
+        strip(row.winner:GetText()), row.to:GetText() })
+      assert.equal(16, row.name.font.size)
+      assert.equal("Trade time ran out, so " .. CORWIN .. " can't receive it now.",
+        strip(row.answer:GetText()))
+      assert.same({ "Ran out", false }, { row.time:GetText(), row.under:IsShown() })
+      assert.same(colour("stop"), textColour(row.time))
+      assert.same({ true, colour("stop") }, { row.bar:IsShown(), { unpack(row.bar.color, 1, 3) } })
+      assert.same({ "Handed over", "Undo award" }, words(row))
+      assert.is_true(row.more:IsShown())
+      assert.equal("quiet", row.done.kind)
+      assert.same({ "6 min", true, "left" }, { rows[2].time:GetText(), rows[2].under:IsShown(),
+        rows[2].under:GetText() })
+      assert.same(colour("stop"), textColour(rows[2].time))
+      assert.same({ "Handed over", "Undo" }, words(rows[2]))
+      assert.same(colour("warn"), textColour(rows[3].time))
+      assert.same({ true, colour("warn") }, { rows[3].bar:IsShown(), { unpack(rows[3].bar.color, 1, 3) } })
+      assert.equal("Soft reserve, roll 87", strip(rows[3].answer:GetText()))
+      assert.same({ "2 h 00 min", false }, { rows[4].time:GetText(), rows[4].bar:IsShown() })
+      assert.same(colour("fg"), textColour(rows[4].time))
+      -- Rows 54 apart, a line between them; the buttons from the right, 6 apart; More a 28 square.
+      assert.same({ 0, -54, -108 }, { rows[1].points[1].y, rows[2].points[1].y, rows[3].points[1].y })
+      assert.same({ false, true }, { rows[1].line:IsShown(), rows[2].line:IsShown() })
+      assert.same({ "RIGHT", rows[2], "TOPRIGHT", -10 }, { rows[2].more.points[1].point,
+        rows[2].more.points[1].relativeTo, rows[2].more.points[1].relativePoint, rows[2].more.points[1].x })
+      assert.equal(28, rows[2].more:GetWidth())
+      assert.equal(-10 - 28 - 6, rows[2].undo.points[1].x)
+      assert.is_true(rows[2].done:IsEnabled())
+      assert.equal(ran, rows[1].key)
+    end)
+
+    it("shows Unknown, Can't trade and Which copy? as design B words them", function()
+      local unknown = owe(2, CORWIN, "soon")
+      local none = owe(3, MAELIS, nil)
+      local which, _, slot = owe(4, SEFA, "1 hour")
+      wow.setBag(0, slot + 1, { id = 4, link = link(4), guid = "g" .. slot })
+      wow.advance(1)
+      assert.equal("unresolved", ns.Drops.Get(which).state)
+      tradeTab()
+      local rows = tradeRows()
+      assert.same({ which, unknown, none }, { rows[1].key, rows[2].key, rows[3].key })
+      assert.same({ "1 h 00 min", "Unknown", "Can't trade" },
+        { rows[1].time:GetText(), rows[2].time:GetText(), rows[3].time:GetText() })
+      assert.same({ true, false, false }, { rows[1].under:IsShown(), rows[2].under:IsShown(),
+        rows[3].under:IsShown() })
+      assert.same({ colour("fg-3"), colour("fg-3") }, { textColour(rows[2].time), textColour(rows[3].time) })
+      assert.equal("Its trade time couldn't be read from the item. Trade it soon.", rows[2].answer:GetText())
+      assert.equal("This copy has no trade time: the game won't let you trade it.", rows[3].answer:GetText())
+      assert.same({ "Handed over", "Undo" }, words(rows[2]))
+      assert.same({ "Handed over", "Undo award" }, words(rows[3]))
+      assert.is_false(rows[2].bar:IsShown())
+      -- Which copy?: an amber pill and bar, the count of copies held, and Pick the copy.
+      assert.equal("You hold 2 of these. Pick which copy is Sefa's before you trade.",
+        strip(rows[1].answer:GetText()))
+      assert.is_true(rows[1].which:IsShown())
+      assert.same({ true, colour("warn") }, { rows[1].bar:IsShown(), { unpack(rows[1].bar.color, 1, 3) } })
+      assert.same({ "Pick the copy", "Handed over", "Undo" }, words(rows[1]))
+      assert.equal("secondary", rows[1].pick.kind)
+      assert.is_false(rows[1].inset:IsShown())
+      press(rows[1].pick)
+      assert.is_true(rows[1].inset:IsShown())
+      assert.equal("Which Item 4 is this copy?", rows[1].inset.title:GetText())
+      local pick = rows[1].inset.picks[1]
+      assert.equal("Bag 1, slot " .. slot, pick.label:GetText())
+      assert.equal("g" .. slot, pick.guid)
+    end)
+
+    it("amber count when something is due, the hint, and the empty state with nothing owed", function()
+      local section = tradeTab()
+      local control = ns.Loot.drawn.tabs
+      assert.same({ "0", true }, { control.segments[2].count:GetText(),
+        control.segments[2].count:IsShown() })
+      assert.is_true(section.empty:IsShown())
+      assert.same({ "Nothing to trade", "Items you award show here until they're traded." },
+        { section.empty.title:GetText(), section.empty.sentence:GetText() })
+      assert.is_false(ns.Loot.drawn.hint:IsShown())
+      assert.is_false(ns.Loot.drawn.list:IsShown())
+      local id = owe(2, CORWIN, "2 hours")
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.same({ "1", colour("teal-text") }, { control.segments[2].count:GetText(),
+        { unpack(control.segments[2].count.textColor, 1, 3) } })
+      wow.state.bags[0][1].trade = TRADE:format("29 min")
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.same(colour("warn"), { unpack(control.segments[2].count.textColor, 1, 3) })
+      assert.equal(id, tradeRows()[1].key)
+    end)
+
+    it("Handed over confirms the award and the row leaves", function()
+      local id, op = owe(2, CORWIN, "1 hour")
+      tradeTab()
+      local before = #lines()
+      press(tradeRows()[1].done)
+      assert.equal("confirmed", ns.Records.Get(op.id).state)
+      assert.equal("delivered", ns.Drops.Get(id).state)
+      assert.equal(0, #tradeRows())
+      assert.equal(before, #lines()) -- Handed over posts no chat line
+      assert.equal("0", ns.Loot.drawn.tabs.segments[2].count:GetText())
+    end)
+
+    it("Undo takes the award back with an undo line, and the copy is in Drops again", function()
+      local id, op = owe(2, CORWIN, "1 hour")
+      tradeTab()
+      press(tradeRows()[1].undo)
+      assert.is_true(ns.Records.Get(op.id).voided)
+      assert.equal("held", ns.Drops.Get(id).state)
+      assert.equal(0, #tradeRows())
+      assert.equal("Undo: " .. link(2) .. " is no longer awarded to " .. CORWIN,
+        lines()[#lines()]:match("^(.-) <BF1"))
+      ns.Loot.SelectTab("drops")
+      wow.advance(1)
+      assert.equal(1, #drawn())
+    end)
+
+    it("Undo award on a copy whose time ran out takes the award back the same way", function()
+      local id, op, slot = owe(2, CORWIN, "1 min")
+      wow.state.bags[0][slot].trade = nil
+      tradeTab()
+      local row = tradeRows()[1]
+      assert.same({ "Handed over", "Undo award" }, words(row))
+      press(row.undo)
+      assert.same({ true, "held" }, { ns.Records.Get(op.id).voided, ns.Drops.Get(id).state })
+    end)
+
+    it("greys every button for another officer, saying so, and acts on nothing", function()
+      local id = owe(2, CORWIN, "1 hour")
+      wow.state.lootMethod = { "master", nil, 2 }
+      tradeTab()
+      local row = tradeRows()[1]
+      for _, key in ipairs({ "done", "undo", "more" }) do
+        assert.is_false(row[key]:IsEnabled())
+        assert.equal("Only the loot master can change awards.", row[key].reason)
+        assert.equal("tooltip", row[key].reasonIn)
+      end
+      assert.same({ nil, "not ready" }, { ns.Loot.TradeAct(id, "done") })
+      assert.same({ nil, "not ready" }, { ns.Loot.TradeAct(id, "undo") })
+      assert.equal("owed", ns.Drops.Get(id).state)
+    end)
+
+    it("greys Pick the copy for another officer too", function()
+      local which, _, slot = owe(4, SEFA, "1 hour")
+      wow.setBag(0, slot + 1, { id = 4, link = link(4), guid = "g" .. slot })
+      wow.advance(1)
+      assert.equal("unresolved", ns.Drops.Get(which).state)
+      wow.state.lootMethod = { "master", nil, 2 }
+      tradeTab()
+      local row = tradeRows()[1]
+      assert.is_false(row.pick:IsEnabled())
+      assert.equal("Only the loot master can change awards.", row.pick.reason)
+    end)
+
+    it("posts the lines waiting from a boss fight before it acts", function()
+      local id, op = owe(2, CORWIN, "1 hour")
+      wow.bossFight(true)
+      local second = owe(3, MAELIS, "1 hour")
+      wow.bossFight(false)
+      wow.advance(1)
+      assert.equal(1, #lines()) -- the first award's; the second's waits
+      assert.equal(1, #ns.Owed.Waiting())
+      tradeTab()
+      local row
+      for _, r in ipairs(tradeRows()) do
+        if r.key == id then row = r end
+      end
+      press(row.done)
+      assert.equal(2, #lines())
+      assert.equal(0, #ns.Owed.Waiting())
+      assert.equal("confirmed", ns.Records.Get(op.id).state)
+      assert.equal("owed", ns.Drops.Get(second).state)
+    end)
+
+    it("leaves the row with a note when the ledger refuses", function()
+      local id, op = owe(2, CORWIN, "1 hour")
+      tradeTab()
+      assert(ns.Records.Void(op.id)) -- voided elsewhere
+      assert.same({ nil, "voided" }, { ns.Loot.TradeAct(id, "done") })
+      assert.equal("It couldn't be done.", ns.Loot.Note(id))
+      assert.equal("It couldn't be done.", tradeRows()[1].note:GetText())
+      assert.same({ nil, "changed" }, { ns.Loot.TradeAct("dr-99", "done") })
+    end)
+
+    describe("More: give to someone else", function()
+      local function menuWords(menu)
+        local list = {}
+        for _, row in ipairs(menu.rows) do
+          list[#list + 1] = strip(row.text:GetText()) .. (row.sub and (" | " .. row.sub:GetText()) or "")
+        end
+        return list
+      end
+      local function pick(menu, name)
+        for _, row in ipairs(menu.rows) do
+          if strip(row.text:GetText()) == name then
+            wow.click(function() row.scripts.OnClick(row) end)
+            wow.advance(1)
+            return
+          end
+        end
+        error("no " .. name)
+      end
+      local original
+      before_each(function()
+        original = ns.Rolls.RollOf
+        ns.Rolls.RollOf = function(_, name) return ({ [DORAN] = 64, [TESSALY] = 42 })[name] end
+      end)
+      after_each(function() ns.Rolls.RollOf = original end)
+
+      it("lists those who rolled first with their rolls, the other reserve holders, then everyone", function()
+        local id = owe(4, SEFA, "1 hour", { char = SEFA, user = "sefaoakhollow", method = "SR" })
+        tradeTab()
+        press(tradeRows()[1].more)
+        local menu = ns.Loot.elseMenu
+        assert.is_true(menu:IsShown())
+        assert.same({ "Give to someone else", DORAN .. " | rolled 64", TESSALY .. " | rolled 42",
+          "Everyone at the kill…" }, menuWords(menu))
+        assert.equal(1, #menu.separators)
+        assert.equal("disabled", menu.rows[1].state)
+        assert.same({ "TOPRIGHT", tradeRows()[1].more, "BOTTOMRIGHT" }, { menu.points[1].point,
+          menu.points[1].relativeTo, menu.points[1].relativePoint })
+        assert.equal(id, tradeRows()[1].key)
+      end)
+
+      it("gives the copy to a roller: replaced with one correction line, owed to them", function()
+        local id, op = owe(4, SEFA, "1 hour", { char = SEFA, user = "sefaoakhollow", method = "SR" })
+        tradeTab()
+        press(tradeRows()[1].more)
+        pick(ns.Loot.elseMenu, DORAN)
+        assert.is_true(ns.Records.Get(op.id).voided)
+        local drop = ns.Drops.Get(id)
+        assert.same({ "owed", DORAN }, { drop.state, drop.char })
+        local award = ns.Records.Get(drop.key)
+        assert.same({ "SR", 64 }, { award.method, award.roll })
+        assert.equal(DORAN, tradeRows()[1].model.char)
+        assert.equal(1, #tradeRows())
+        assert.is_true(lines()[#lines()]:find("Correction", 1, true) ~= nil)
+      end)
+
+      it("lists the other reserve holders without a roll, hard reserves first", function()
+        ns.Rolls.RollOf = function() end
+        owe(3, "Wilhelminaar Thistlewoode", "1 hour")
+        tradeTab()
+        press(tradeRows()[1].more)
+        assert.same({ "Give to someone else", "Ivo Marchbank", "Everyone at the kill…" },
+          menuWords(ns.Loot.elseMenu))
+      end)
+
+      it("gives an open-roll roller the open roll, and a reserve holder their reserve", function()
+        ns.Rolls.RollOf = function(_, name) return ({ [CORWIN] = 91 })[name] end
+        local id = owe(2, MAELIS, "1 hour")
+        tradeTab()
+        press(tradeRows()[1].more)
+        assert.same({ "Give to someone else", CORWIN .. " | rolled 91", BRANNOC, "Everyone at the kill…" },
+          menuWords(ns.Loot.elseMenu))
+        pick(ns.Loot.elseMenu, CORWIN)
+        local award = ns.Records.Get(ns.Drops.Get(id).key)
+        assert.same({ "OPEN_ROLL", 91, CORWIN }, { award.method, award.roll, award.char })
+        press(tradeRows()[1].more)
+        pick(ns.Loot.elseMenu, BRANNOC)
+        award = ns.Records.Get(ns.Drops.Get(id).key)
+        assert.same({ "SR", BRANNOC }, { award.method, award.char })
+      end)
+
+      it("opens Everyone at the kill… as a menu of the rest, ten at a time, and gives to one as the loot "
+        .. "master's choice", function()
+        for i = 1, 12 do
+          local name = "Raider " .. string.char(64 + i) .. "son"
+          wow.state.group[#wow.state.group + 1] = name
+        end
+        local id = owe(2, MAELIS, "1 hour")
+        tradeTab()
+        press(tradeRows()[1].more)
+        pick(ns.Loot.elseMenu, "Everyone at the kill…")
+        local words2 = menuWords(ns.Loot.elseMenu)
+        assert.equal("Give to someone else", words2[1])
+        assert.equal(12, #words2) -- the title, ten names, More names…
+        assert.equal("More names…", words2[12])
+        pick(ns.Loot.elseMenu, "More names…")
+        assert.is_true(#menuWords(ns.Loot.elseMenu) > 2)
+        pick(ns.Loot.elseMenu, "More names…") -- past the last page: back to the first
+        assert.equal(12, #menuWords(ns.Loot.elseMenu))
+        pick(ns.Loot.elseMenu, words2[2])
+        local award = ns.Records.Get(ns.Drops.Get(id).key)
+        assert.same({ "LOOT_COUNCIL", words2[2] }, { award.method, award.char })
+      end)
+
+      it("leaves out the winner and anyone who wasn't at the kill", function()
+        local id = owe(4, SEFA, "1 hour", { char = SEFA, user = "sefaoakhollow", method = "SR" })
+        local atKill = ns.Drops.AtKill
+        ns.Drops.AtKill = function(_, name)
+          if name == DORAN then return false end
+          return atKill(id, name)
+        end
+        tradeTab()
+        press(tradeRows()[1].more)
+        local list = menuWords(ns.Loot.elseMenu)
+        assert.is_nil(table.concat(list):find(SEFA, 1, true))
+        assert.is_nil(table.concat(list):find(DORAN, 1, true))
+        ns.Drops.AtKill = atKill
+      end)
+
+      it("keeps a Loot council award Loot council, with no roll", function()
+        local id = owe(4, SEFA, "1 hour", { char = SEFA, method = "LOOT_COUNCIL" })
+        tradeTab()
+        press(tradeRows()[1].more)
+        pick(ns.Loot.elseMenu, DORAN)
+        local award = ns.Records.Get(ns.Drops.Get(id).key)
+        assert.same({ "LOOT_COUNCIL", DORAN, nil }, { award.method, award.char, award.roll })
+      end)
+    end)
+  end)
+
+  describe("the trade pop-up (#230)", function()
+    local TRADE = "You may trade this item with players that were also eligible to loot this item"
+      .. " for the next %s."
+    local function owe(item, char, left)
+      local id = hold(item, nil, nil, left and TRADE:format(left) or nil)
+      local slot = slots
+      wow.click(function()
+        assert(ns.Owed.Award(id, { char = char, user = (char:lower():gsub("%s", "")), method = "HR" }))
+      end)
+      return id, slot
+    end
+    local function popup()
+      wow.advance(1)
+      return ns.Loot.tradePopup
+    end
+    local function itemWords(p)
+      local list = {}
+      for i, row in ipairs(p.rows) do
+        if row:IsShown() then list[i] = { strip(row.name:GetText()), row.right:GetText() } end
+      end
+      return list
+    end
+    local function pillOf(p)
+      for kind, pill in pairs(p.pills) do
+        if pill:IsShown() then return kind, pill.text:GetText() end
+      end
+    end
+    before_each(function() load() end)
+
+    it("puts the owed items in by itself with the add-on's window closed, and says so beside the trade",
+      function()
+        local id = owe(2, MAELIS, "6 min")
+        assert.is_nil(ns.Window.frame)
+        wow.openTrade(MAELIS)
+        assert.equal(link(2), GetTradePlayerItemLink(1))
+        assert.is_nil(ns.Window.frame)
+        local p = popup()
+        assert.is_true(p:IsShown())
+        assert.same({ "placed", "Placed" }, { pillOf(p) })
+        assert.equal("Trading with " .. "|cffE8EDF7" .. MAELIS .. "|r", p.title:GetText())
+        assert.same({ { "Item 2", "6 min left" } }, itemWords(p))
+        assert.equal(ns.Loot.TRADE_WORDS.placed[1], p.text:GetText())
+        assert.is_false(p.help:IsShown())
+        assert.same({ "ok" }, { p.pills.placed.tone })
+        assert.is_true(p:GetHeight() > 60)
+        assert.equal(id, p.rows[1].model.id)
+        -- It goes with the trade.
+        wow.closeTrade(false)
+        assert.is_false(p:IsShown())
+      end)
+
+    it("sits beside the game's trade window", function()
+      _G.TradeFrame = CreateFrame("Frame", "TradeFrame", UIParent)
+      owe(2, MAELIS, "6 min")
+      wow.openTrade(MAELIS)
+      local p = popup()
+      assert.same({ "TOPLEFT", _G.TradeFrame, "TOPRIGHT", 8 }, { p.points[1].point, p.points[1].relativeTo,
+        p.points[1].relativePoint, p.points[1].x })
+      _G.TradeFrame = nil
+    end)
+
+    it("lists each copy to place by hand with its bag and slot when the add-on couldn't put it in", function()
+      local _, slot = owe(2, MAELIS, "6 min")
+      wow.state.tradeRefuses = true
+      wow.openTrade(MAELIS)
+      assert.is_nil(GetTradePlayerItemLink(1))
+      local p = popup()
+      assert.same({ "byHand", "Place by hand" }, { pillOf(p) })
+      assert.same({ { "Item 2", "Bag 1, slot " .. slot } }, itemWords(p))
+      assert.equal("warn", p.rows[1].model.boxed)
+      assert.equal(ns.Loot.TRADE_WORDS.byHand[1], p.text:GetText())
+      local at = p.rows[1].points[1]
+      assert.same({ "TOPLEFT", p, "TOPLEFT", 15 }, { at.point, at.relativeTo, at.relativePoint, at.x })
+      assert.equal(36, p.rows[1]:GetHeight())
+    end)
+
+    it("warns about an owed copy offered to someone else, and says when they are owed nothing", function()
+      local _, slot = owe(2, MAELIS, "6 min")
+      wow.openTrade(BRANNOC)
+      assert.is_nil(popup())
+      wow.tradePut(1, 0, slot)
+      local p = popup()
+      assert.is_true(p:IsShown())
+      assert.same({ "wrong", "Wrong person" }, { pillOf(p) })
+      assert.equal("This is owed to " .. MAELIS .. ", not " .. BRANNOC
+        .. ". Take it out of the trade, or the award stays open after it.", strip(p.text:GetText()))
+      assert.same({ "stop" }, { p.rows[1].model.boxed })
+      assert.is_true(p.help:IsShown())
+      assert.equal(BRANNOC .. " is owed nothing.", p.help:GetText())
+      -- Taking it out clears the warning, and the pop-up goes.
+      wow.tradePut(1, nil)
+      assert.is_false(popup():IsShown())
+    end)
+
+    it("leaves out 'owed nothing' when the partner is owed something, which is placed as well", function()
+      local _, slot = owe(2, MAELIS, "6 min")
+      owe(3, BRANNOC, "1 hour")
+      wow.openTrade(BRANNOC)
+      wow.tradePut(2, 0, slot)
+      local p = popup()
+      assert.same({ "wrong", "Wrong person" }, { pillOf(p) })
+      assert.is_false(p.help:IsShown())
+      assert.equal(1, #ns.Trade.State().warnings)
+    end)
+
+    it("shows no pop-up for a partner owed nothing, and none once the trade is over", function()
+      owe(2, MAELIS, "6 min")
+      wow.openTrade(BRANNOC)
+      assert.is_nil(ns.Loot.tradePopup)
+      wow.closeTrade(false)
+      assert.is_nil(ns.Loot.tradePopup)
     end)
   end)
 end)
