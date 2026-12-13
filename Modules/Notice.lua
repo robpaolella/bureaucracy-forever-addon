@@ -250,7 +250,7 @@ local function build()
   -- The link's label and the line under it, and a close mark, for a view that asks (the update notice).
   frame.linkLabel = p.newText(frame, "GameFontHighlightSmall")
   frame.linkHint = p.newText(frame, "GameFontHighlightSmall")
-  frame.close = p.newButton(frame, "×", 22)
+  frame.close = p.newButton(frame, "X", 22)
   frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
   frame.close:SetScript("OnClick", hide)
   frame.buttons = {}
