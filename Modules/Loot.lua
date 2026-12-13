@@ -36,7 +36,10 @@ Loot.FIGHT = { "Boss fight.", "Awards you make now are announced in raid chat wh
 Loot.NO_SNAPSHOT = "No reserves are loaded, so every item is an open roll and awards stay on this"
   .. " computer: they aren't sent to the other officers or the site. Load the raid's reserves in Settings"
   .. " to send them."
-Loot.VIEWER = "%s is the loot master. You see what they see; only they can award."
+-- Until the loot master's drops reach other officers (#310), the officers' note says so (conductor's
+-- decision on #229).
+Loot.VIEWER = "%s is the loot master; only they can award. The drops they hold show only on their"
+  .. " add-on for now."
 Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
   "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer the loot"
     .. " master." }

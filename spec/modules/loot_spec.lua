@@ -516,8 +516,8 @@ describe("the loot list", function()
       open()
       local loot = ns.Loot.drawn
       assert.is_true(loot.viewer:IsShown())
-      assert.equal(CORWIN .. " is the loot master. You see what they see; only they can award.",
-        loot.viewer.text:GetText())
+      assert.equal(CORWIN .. " is the loot master; only they can award. The drops they hold show only on"
+        .. " their add-on for now.", loot.viewer.text:GetText())
       assert.is_false(loot.notOfficer:IsShown())
       assert.equal(1, #drawn())
     end)
