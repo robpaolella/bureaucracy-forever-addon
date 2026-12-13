@@ -61,7 +61,8 @@ local current -- the run in progress
 local last    -- the latest run, finished or not
 local runs = {} -- every run with an item still waiting for the game's answer, and the latest
 
--- Whether a boss fight is on: the Encounter limit, or the chat lockdown that comes with it.
+-- Whether a boss fight is on: the Encounter limit, or the chat lockdown that comes with it. Shared
+-- with Reload's safe-moment check.
 local function inBossFight()
   local active = C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
   local types = Enum and Enum.AddOnRestrictionType
@@ -71,6 +72,7 @@ local function inBossFight()
   end
   return ns.Popup.ChatLocked()
 end
+TakeAll.InBossFight = inBossFight
 
 -- Why Take all can't run now, or nil. Order: guild run, boss fight, master loot, loot master. A
 -- Test drop (practice) has no raid or loot method, so only the boss fight applies.
@@ -373,6 +375,9 @@ function TakeAll.Refusal()
 end
 
 function TakeAll.Last() return last end
+
+-- Whether a run is going: given items it hasn't heard the game's answer to, or not given yet.
+function TakeAll.Running() return current ~= nil end
 
 -- The run and item whose give this attempt is. A run that ended with a give unanswered is still
 -- searched until that give settles; the others are let go.

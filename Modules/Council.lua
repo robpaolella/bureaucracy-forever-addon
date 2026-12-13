@@ -1,0 +1,359 @@
+-- Council: the loot council (ADDON-SPEC.md 10.7 to 10.10; #342), on the transport and store of #225.
+-- The game-named loot master's copy chooses the council (U, the loot master always first; the last
+-- one chosen is remembered in BureaucracyForeverDB.lastCouncil and offered again), puts one of its
+-- listed copies to it (an L of mode LC, through Session.Request), and relays each person who wants it
+-- (A): their Want it (W), someone it adds by hand (H), and no longer (-) after a Pass or when it takes
+-- them off, with what the council sees: their class from the snapshot, what they wear, what they've
+-- won this raid and their reserve. Every copy answers Want it (Session.Want, with what its player
+-- wears in the item's slots) or Pass (Session.Pass), and shows the relays it holds (Council.Seen).
+-- Nothing is sent outside the loot session's rules: practice mode, members' mode and a run that
+-- isn't a guild run send no council message (Session.Running). Votes and the tally are #253's.
+local _, ns = ...
+
+local Council = {}
+ns.Council = Council
+
+local bare = ns.Rules.Bare
+local MAX_WON = 20
+
+local function me() return bare(ns.PlayerName() or "") end
+local function log(text) ns.Log("Council: " .. text) end
+
+-- The council request's relays the loot master's copy means to hold, by sid;copy;call, then by name:
+-- "W", "H" or "-". Saved in BureaucracyForeverDB.session (Session.saved.relaying), so a relay the
+-- queue lost to a /reload is sent again. pending: what was queued for each sid;copy;call;name and
+-- hasn't left yet.
+local relaying, pending = {}, {}
+-- Seconds before a relay the full queue refused is tried again.
+local RETRY = 5
+local retrying = false
+local relayAll
+
+ns.On("ADDON_LOADED", function(addon)
+  if addon ~= ns.name then return end
+  if type(ns.Session.saved.relaying) ~= "table" then ns.Session.saved.relaying = {} end
+  relaying = ns.Session.saved.relaying
+end)
+
+-- Choosing the council ---------------------------------------------------------------------------
+
+-- The names offered ticked when the loot master chooses the council: the player first, then the last
+-- council chosen, as far as they are still in the group.
+function Council.Remembered()
+  local list = { me() }
+  for _, name in ipairs(ns.db.lastCouncil or {}) do
+    if not ns.IsPlayer(name) and ns.Hub.InGroup(name) then list[#list + 1] = name end
+  end
+  return list
+end
+
+-- The game-named loot master's council as this copy holds it (its newest U): their names, the loot
+-- master first; empty with none.
+function Council.Members()
+  local master = ns.Roles.LootMaster()
+  local list = {}
+  for i, member in ipairs((master and ns.SessionStore.Council(master) or {}).members or {}) do
+    list[i] = member.name
+  end
+  return list
+end
+
+-- The council set while its U waits in the queue (its names), saved in Session.saved.councilQueued so
+-- a /reload that empties the queue sends it again; nil once it has left or been dropped. A request
+-- may already count on it.
+local function queued() return ns.Session.saved.councilQueued end
+local function setQueued(list)
+  ns.Session.Keep()
+  ns.Session.saved.councilQueued = list
+end
+local send
+
+-- The loot master sets the council to names (group members): the player is always on it, first.
+-- Remembered for the next raid, and sent to the group as a U, whose since values are worked out as
+-- it leaves from the council held then (a member already on it keeps theirs) and which is applied
+-- to this copy's store then. Returns true, or nil and why: "not the loot master", "practice mode",
+-- "not running" (members' mode or not a guild run), "not in the group: <name>" or Session.Send's.
+function Council.Set(names)
+  if not ns.IsPlayer(ns.Roles.LootMaster()) then return nil, "not the loot master" end
+  if not ns.Session.Running() then return nil, ns.Practice() and "practice mode" or "not running" end
+  local list, seen = { me() }, { [me()] = true }
+  for _, name in ipairs(names or {}) do
+    name = bare(name)
+    if not seen[name] and not ns.IsPlayer(name) then
+      if not ns.Hub.InGroup(name) then return nil, "not in the group: " .. name end
+      seen[name] = true
+      list[#list + 1] = name
+    end
+  end
+  ns.db.lastCouncil = list
+  local ok, why = send(list)
+  if not ok then return nil, why end
+  log("set the council: " .. table.concat(list, ", ") .. ".")
+  return true
+end
+
+-- Queues the U of the council list (names, the loot master first).
+send = function(list)
+  local members = {}
+  for i, name in ipairs(list) do members[i] = { name = name } end
+  -- Marked before it is queued: the queue may send it at once.
+  local before = queued()
+  setQueued(list)
+  local ok, why = ns.Session.Send("U", { members = members }, { stamps = { rev = "council" },
+    still = function()
+      local still = ns.Session.Running()
+      if not still and queued() == list then setQueued(nil) end
+      return still
+    end,
+    sent = function(values)
+      local since, applied = {}, {}
+      for _, member in ipairs((ns.SessionStore.Council(me()) or {}).members or {}) do
+        since[member.name] = member.since
+      end
+      for i, member in ipairs(members) do
+        member.since = since[member.name] or values.rev
+        applied[i] = { name = member.name, since = member.since }
+      end
+      if queued() == list then setQueued(nil) end
+      ns.SessionStore.Apply(me(), { kind = "U", rev = values.rev, members = applied })
+    end })
+  if not ok then setQueued(before) end
+  return ok, why
+end
+
+-- At login or /reload: a council set whose U the queue lost goes again, while this copy still runs
+-- the session; otherwise it is forgotten.
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+  local list = (isLogin or isReload) and queued()
+  if not list then return end
+  setQueued(nil)
+  if ns.Session.Running() and list[1] == me() then send(list) end
+end)
+
+-- Sending a copy to the council ------------------------------------------------------------------
+
+-- The loot master puts one of its listed copies to the council: Session.Request's LC call, once a
+-- council is set. Returns true, or nil and why: "no council" or Session.Request's.
+function Council.Request(sid, copy)
+  if ns.Session.Running() and not ns.SessionStore.Council(me()) and not queued() then
+    return nil, "no council"
+  end
+  return ns.Session.Request(sid, copy)
+end
+
+-- Ends the copy's council request with no award (Session.EndRequest).
+function Council.EndRequest(sid, copy)
+  return ns.Session.EndRequest(sid, copy)
+end
+
+-- Want it ----------------------------------------------------------------------------------------
+
+-- The inventory slots an equip location fills (1 head to 19 tabard): both for a ring, a trinket or a
+-- weapon (10.8). The equip locations are the game's; robe, two-handed weapon and wand were seen on
+-- WoW Forever (#206), the rest are the usual ones, not checked there.
+local SLOTS = {
+  INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_BODY = { 4 },
+  INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 },
+  INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 },
+  INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 },
+  INVTYPE_2HWEAPON = { 16, 17 }, INVTYPE_WEAPONMAINHAND = { 16, 17 }, INVTYPE_WEAPONOFFHAND = { 16, 17 },
+  INVTYPE_SHIELD = { 17 }, INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 },
+  INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 }, INVTYPE_TABARD = { 19 },
+}
+
+-- What the player wears in the item's slot or slots: each worn item's item:... text, at most two;
+-- empty for an item that isn't worn or one the game gives no equip location for.
+function Council.Worn(item)
+  local info = C_Item and C_Item.GetItemInfoInstant
+  local equip = info and select(4, info(item))
+  local list = {}
+  for _, slot in ipairs(SLOTS[equip] or {}) do
+    local link = GetInventoryItemLink("player", slot)
+    local text = link and link:match("|H(item:[^|]+)|h")
+    if text then list[#list + 1] = text end
+  end
+  return list
+end
+
+-- The player wants a copy the game-named loot master put to the council, wearing what Council.Worn
+-- reads; call, when given, must be the copy's open call. Returns Session.Want's answer, or nil and
+-- "no call". Pass is Session.Pass(sid, copy).
+function Council.Want(sid, copy, call)
+  local master = ns.Roles.LootMaster()
+  local open = master and ns.SessionStore.OpenCall(master, sid, copy)
+  if not open or (call and open.rev ~= call) then return nil, "no call" end
+  local listing = ns.SessionStore.Get(master, sid).items[copy].listing
+  return ns.Session.Want(sid, copy, Council.Worn(listing.item))
+end
+
+-- The relays, on the loot master's copy ----------------------------------------------------------
+
+-- What the council sees of name for the item, from the selected raid's snapshot and awards: their
+-- class (the roster's or stand-by's, nil when the snapshot lacks it), their reserve on the item (HR
+-- over SR, nil for none) and the item ids of their awards this raid not voided, the latest 20.
+local function about(name, item)
+  local raidId = ns.db.activeRaid
+  local snapshot = raidId and ns.Raids.Get(raidId) or {}
+  local class, reserve
+  for _, field in ipairs({ "roster", "standby" }) do
+    for _, member in ipairs(snapshot[field] or {}) do
+      if not class and bare(member.char) == name then class = member.class end
+    end
+  end
+  for _, holder in ipairs((snapshot.reserves or {})[item] or {}) do
+    if bare(holder.char) == name and reserve ~= "HR" then reserve = holder.kind end
+  end
+  local awards = {}
+  for _, award in ipairs(raidId and ns.Raids.Awards(raidId) or {}) do
+    if award.char and bare(award.char) == name and not award.voided and not award.practice then
+      awards[#awards + 1] = award
+    end
+  end
+  table.sort(awards, function(a, b) return (a.at or 0) < (b.at or 0) end)
+  local won = {}
+  for i = math.max(1, #awards - MAX_WON + 1), #awards do won[#won + 1] = awards[i].item end
+  return class, reserve, won
+end
+
+-- The copy's open council request on the loot master's own copy, when its rev is call.
+local function openRequest(sid, copy, call)
+  local open = ns.SessionStore.OpenCall(me(), sid, copy)
+  return open and open.mode == "LC" and (not call or open.rev == call) and open or nil
+end
+
+-- Queues the A that brings name's relay for the call to what the copy means to hold, unless that is
+-- already held or queued. Its fields are read now; it is applied to this copy's store as it leaves,
+-- and dropped unsent once the request closes or this copy stops running the session.
+local function relay(sid, copy, call, name)
+  local key = table.concat({ sid, copy, call }, ";")
+  local answer = (relaying[key] or {})[name]
+  if not answer then return end
+  local slot = key .. ";" .. name
+  local held = ns.SessionStore.Relays(me(), sid, copy, call)[name]
+  local want = answer == "W" and ns.SessionStore.Answers(me(), sid, copy, call)[name]
+  local worn = want and want.worn or {}
+  -- The relay as compared: its answer and worn items, so a newer Want it wearing other items goes too.
+  local meant = answer .. ";" .. table.concat(worn, ",")
+  if meant == (pending[slot] or (held and held.answer .. ";" .. table.concat(held.worn, ","))) then return end
+  local listing = ns.SessionStore.Get(me(), sid).items[copy].listing
+  local class, reserve, won = about(name, listing.item)
+  local fields = { kind = "A", sid = sid, copy = copy, call = call, name = name, answer = answer,
+    class = class, reserve = reserve, worn = worn, won = won }
+  local function forget()
+    if pending[slot] == meant then pending[slot] = nil end
+  end
+  pending[slot] = meant
+  local ok, why = ns.Session.Send("A", fields, { stamps = { rev = "copy:" .. sid .. ":" .. copy },
+    still = function()
+      local still = ns.Session.Running() and openRequest(sid, copy, call) ~= nil
+      if not still then forget() end
+      return still
+    end,
+    sent = function(values)
+      forget()
+      local applied = {}
+      for field, value in pairs(fields) do applied[field] = value end
+      applied.rev = values.rev
+      ns.SessionStore.Apply(me(), applied)
+    end })
+  if not ok then
+    forget()
+    log("didn't relay " .. name .. ": " .. why .. ".")
+    -- A full queue drains: it looks again in RETRY seconds, once at a time.
+    if why == "the sending queue is full" and not retrying then
+      retrying = true
+      C_Timer.After(RETRY, function()
+        retrying = false
+        relayAll()
+      end)
+    end
+  end
+end
+
+-- Forgets the relays meant for calls no longer open, and queues what any open one still lacks.
+relayAll = function()
+  for key, names in pairs(relaying) do
+    local sid, copy, call = key:match("^(%w+);(%d+);(%d+)$")
+    copy, call = tonumber(copy), tonumber(call)
+    if not openRequest(sid, copy, call) then
+      relaying[key] = nil
+    elseif ns.Session.Running() then
+      for name in pairs(names) do relay(sid, copy, call, name) end
+    end
+  end
+end
+
+-- Sets what the copy means to hold for name on the call, and relays it.
+local function mean(sid, copy, call, name, answer)
+  local key = table.concat({ sid, copy, call }, ";")
+  ns.Session.Keep()
+  relaying[key] = relaying[key] or {}
+  relaying[key][name] = answer
+  relay(sid, copy, call, name)
+end
+
+-- An answer the loot master's copy kept (a W or an X, from the player named by the game or its own
+-- player): a Want it is relayed as W; a Pass after wanting it, or after being added by hand, as -.
+ns.Session.onAnswer = function(fields, name)
+  if not openRequest(fields.sid, fields.copy, fields.call) then return end
+  local key = table.concat({ fields.sid, fields.copy, fields.call }, ";")
+  local now = (relaying[key] or {})[name]
+  if fields.kind == "W" then
+    mean(fields.sid, fields.copy, fields.call, name, "W")
+  elseif now and now ~= "-" then
+    mean(fields.sid, fields.copy, fields.call, name, "-")
+  end
+end
+
+-- The loot master adds name (a group member, such as someone without the add-on) to the copy's open
+-- council request as wanting it (H). Returns true (with "already" when they want it themselves), or
+-- nil and why: "not running", "no request" or "not in the group".
+function Council.Add(sid, copy, name)
+  if not ns.Session.Running() then return nil, "not running" end
+  local open = openRequest(sid, copy)
+  if not open then return nil, "no request" end
+  name = bare(name)
+  if not ns.IsPlayer(name) and not ns.Hub.InGroup(name) then return nil, "not in the group" end
+  if (relaying[table.concat({ sid, copy, open.rev }, ";")] or {})[name] == "W" then
+    return true, "already"
+  end
+  mean(sid, copy, open.rev, name, "H")
+  return true
+end
+
+-- The loot master takes name off the copy's open council request (-). Returns true, or nil and why:
+-- "not running", "no request" or "not listed" (they don't want it).
+function Council.Remove(sid, copy, name)
+  if not ns.Session.Running() then return nil, "not running" end
+  local open = openRequest(sid, copy)
+  if not open then return nil, "no request" end
+  name = bare(name)
+  local now = (relaying[table.concat({ sid, copy, open.rev }, ";")] or {})[name]
+  if not now or now == "-" then return nil, "not listed" end
+  mean(sid, copy, open.rev, name, "-")
+  return true
+end
+
+-- What the council sees for a council request of the game-named loot master's, on any copy: each
+-- person who wants it (an A of W or H held), by name, as { name, answer, class, reserve, worn, won }.
+-- call defaults to the copy's open call.
+function Council.Seen(sid, copy, call)
+  local master = ns.Roles.LootMaster()
+  if not master then return {} end
+  if not call then
+    local open = ns.SessionStore.OpenCall(master, sid, copy)
+    call = open and open.rev
+  end
+  local list = {}
+  for name, fields in pairs(call and ns.SessionStore.Relays(master, sid, copy, call) or {}) do
+    if fields.answer ~= "-" then
+      list[#list + 1] = { name = name, answer = fields.answer, class = fields.class, reserve = fields.reserve,
+        worn = fields.worn, won = fields.won }
+    end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return list
+end
+
+ns.Session.OnChange(relayAll)
+ns.On("PLAYER_ENTERING_WORLD", relayAll)

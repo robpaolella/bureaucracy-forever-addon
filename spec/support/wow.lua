@@ -355,6 +355,7 @@ local function installGlobals(metadata)
   local function addMessage(_, text) wow.printed[#wow.printed + 1] = tostring(text) end
   _G.DEFAULT_CHAT_FRAME = { AddMessage = addMessage }
   wow.reloads = 0
+  _G.InCombatLockdown = function() return wow.state.combat == true end
   _G.ReloadUI = protected("ReloadUI", function() wow.reloads = wow.reloads + 1 end)
   _G.LoggingChat = function(on)
     if on ~= nil then wow.state.chatLog = on end
@@ -465,7 +466,20 @@ local function installGlobals(metadata)
       local item = wow.bagItem(location.bag, location.slot)
       return item and item.guid or nil
     end,
+    -- An item's id, type, subtype and equip location, from its id or link: the equip location is
+    -- wow.state.items[id].equip, nil for an item it doesn't know.
+    GetItemInfoInstant = function(item)
+      local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
+      local known = id and wow.state.items[id]
+      if not known then return nil end
+      return id, "", "", known.equip or "", known.icon
+    end,
   }
+  -- What the player wears, as wow.state.worn[slot] = an item link (slots 1 to 19).
+  _G.GetInventoryItemLink = function(unit, index)
+    if unit ~= "player" then return nil end
+    return (wow.state.worn or {})[index]
+  end
 
   -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines } }
   -- (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its trade-time
@@ -746,6 +760,12 @@ function wow.bossFight(on)
     wow.fire("ADDON_RESTRICTION_STATE_CHANGED", _G.Enum.AddOnRestrictionType[name], on and 1 or 0)
   end
   if not on then wow.fire("ENCOUNTER_END", 1, "Boss", 0, 5, 1) end
+end
+
+-- Combat starts (true) or ends, with the game's events.
+function wow.combat(on)
+  wow.state.combat = on
+  wow.fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
 end
 
 -- The game's error line for a failed action: UI_ERROR_MESSAGE with a code and the text.
