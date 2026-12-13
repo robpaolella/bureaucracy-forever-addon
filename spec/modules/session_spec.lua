@@ -673,3 +673,372 @@ describe("Session", function()
     end)
   end)
 end)
+
+-- The session's own kinds (#308), as registered: ADDON-SPEC 10.8 to 10.10, with 10.13's examples.
+describe("Session kinds", function()
+  local ns, Session, Store
+  local RAE, ANA, DEE = "Rae Quill", "Ana Vale", "Dee Holt"
+  local B1 = "B;s7k2m4;1/2;1792001100;SA0001;1792001100;Lucifron;16805;HR;Ana Vale"
+  local B2 = "B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;SR;Bo Marsh,Zoé Brûlé"
+  local L2 = "L;s7k2m4;2;1792001130;SR;1;Bo Marsh,Zoé Brûlé"
+  local X2 = "X;s7k2m4;2;1792001130;1792001134"
+  local R2 = "R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z"
+
+  local function logged(text)
+    for _, entry in ipairs(ns.log) do
+      if entry.text:find(text, 1, true) then return true end
+    end
+    return false
+  end
+
+  local function texts()
+    local list = {}
+    for _, message in ipairs(wow.addonMessages) do list[#list + 1] = message.text end
+    return list
+  end
+
+  local function receive(body, sender, channel)
+    wow.fire("CHAT_MSG_ADDON", "BFSESS1", body, channel or "RAID", sender or RAE)
+  end
+
+  -- The game names the group member at index i (the player is 1) the loot master.
+  local function masterIs(i)
+    wow.state.lootMethod = { "master", i == 1 and 0 or 1, i }
+  end
+
+  local function stage(owner, copy)
+    local session = Store.Get(owner, "s7k2m4")
+    local held = session and session.items[copy]
+    return held and held.stage and held.stage.rev
+  end
+
+  local function listed(owner, copy)
+    local session = Store.Get(owner, "s7k2m4")
+    return session ~= nil and session.items[copy] ~= nil and session.items[copy].listing ~= nil
+  end
+
+  before_each(function()
+    ns = wow.start()
+    Session, Store = ns.Session, ns.SessionStore
+    wow.state.player = DEE
+    wow.state.group, wow.state.groupIsRaid = { DEE, RAE, ANA, BO, ZOE, CY }, true
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+    masterIs(2)
+    ns.log = {}
+  end)
+
+  describe("codecs", function()
+    -- Each body of 10.13 (the council's aside) and its bytes with the prefix and its tab.
+    local examples = {
+      { B1, 76 }, { B2, 89 }, { L2, 56 }, { X2, 40 }, { R2, 58 },
+      { "R;s7k2m4;1;1792001200;A;HR;;Ana Vale;aw-7f3k2m9q", 56 }, { "R;s7k2m4;2;1792001260;N;;;;", 35 },
+      { "C", 9 }, { "E;1792001305;1792000900;s7k2m4:ab3f1235", 47 },
+      { "L;p9x3c1;1;1792002010;LC;1;", 35 },
+      { "R;p9x3c1;1;1792002060;A;LOOT_COUNCIL;;Bo Marsh;aw-2h6j9z4b", 66 }, { "P;1;2.0.0", 17 },
+    }
+    for _, example in ipairs(examples) do
+      it("decode and encode 10.13's " .. example[1], function()
+        local kind = example[1]:sub(1, 1)
+        local codec = Session.Kind(kind)
+        local fields = codec.decode(example[1])
+        assert.is_table(fields)
+        assert.are.equal(kind, fields.kind)
+        assert.are.equal(example[1], codec.encode(fields))
+        assert.are.equal(example[2], #"BFSESS1\t" + #example[1])
+      end)
+    end
+
+    it("read the fields 10.8 names", function()
+      assert.are.same({ kind = "B", sid = "s7k2m4", copy = 2, copies = 2, rev = 1792001101, raid = "SA0001",
+        at = 1792001100, boss = "Lucifron", item = 16800, answer = "SR", names = { BO, ZOE } },
+        Session.Kind("B").decode(B2))
+      assert.are.same({ kind = "R", sid = "s7k2m4", copy = 2, rev = 1792001190, outcome = "A", method = "SR",
+        roll = 77, winner = BO, key = "aw-6k1m4v8z" }, Session.Kind("R").decode(R2))
+      assert.are.same({ kind = "P", reply = 1, version = "2.0.0" }, Session.Kind("P").decode("P;1;2.0.0"))
+    end)
+
+    -- R's 127 counts a 15-character method with a roll and a winner; the longest that may have both
+    -- is MAIN_SPEC (or OFF_SPEC), 6 shorter.
+    it("fit 255 bytes at the worst cases 10.8 counts: P 44, C 9, X 41, R 127", function()
+      local longest = string.rep("é", 12) .. " " .. string.rep("ü", 12)
+      assert.are.equal(49, #longest)
+      local worst = {
+        P = { { reply = 1, version = "1." .. string.rep("9", 30) }, 44 },
+        C = { {}, 9 },
+        X = { { sid = "s7k2m4", copy = 40, call = 1792001130, at = 1792001134 }, 41 },
+        R = { { sid = "s7k2m4", copy = 40, rev = 1792001190, outcome = "A", method = "MAIN_SPEC",
+          roll = 100, winner = longest, key = string.rep("k", 24) }, 127 - 6 },
+      }
+      for kind, case in pairs(worst) do
+        local codec = Session.Kind(kind)
+        local body = codec.encode(case[1])
+        assert.is_table(codec.decode(body), kind)
+        assert.are.equal(case[2], #"BFSESS1\t" + #body, kind)
+        assert.is_true(#"BFSESS1\t" + #body <= 255)
+      end
+    end)
+
+    it("cut a boss name past 64 bytes, escaped, never inside a letter or a %XX", function()
+      local codec = Session.Kind("B")
+      local bosses = { "a" .. ("é"):rep(40), string.rep("a", 62) .. "%%%%", string.rep("a", 63) .. ";;" }
+      for _, boss in ipairs(bosses) do
+        local fields = codec.decode(codec.encode({ sid = "s7k2m4", copy = 1, copies = 1, rev = 1792001100,
+          at = 1792001100, boss = boss, item = 16805, answer = "OPEN" }))
+        assert.is_table(fields)
+        assert.is_true(#ns.OpText.Escape(fields.boss) <= 64)
+        assert.are.equal(boss:sub(1, #fields.boss), fields.boss)
+      end
+    end)
+
+    local malformed = {
+      { "a name with =", "B;s7k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16805;HR;Ana=Vale" },
+      { "an empty name", "L;s7k2m4;2;1792001130;SR;1;Bo Marsh,,Zoé Brûlé" },
+      { "a name over 49 bytes", "L;s7k2m4;2;1792001130;SR;1;" .. string.rep("a", 50) },
+      { "copy 41", "L;s7k2m4;41;1792001130;SR;1;Bo Marsh" },
+      { "a copy past its copies", "B;s7k2m4;3/2;1792001100;SA0001;1792001100;Lucifron;16805;HR;Ana Vale" },
+      { "a short sid", "L;s7k2m;2;1792001130;SR;1;Bo Marsh" },
+      { "an unknown mode", "L;s7k2m4;2;1792001130;NEED;1;Bo Marsh" },
+      { "round 100", "L;s7k2m4;2;1792001130;SR;100;Bo Marsh" },
+      { "HR naming no one", "B;s7k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;16805;HR;" },
+      { "an 8-digit item", "B;s7k2m4;1/1;1792001100;SA0001;1792001100;Lucifron;12345678;OPEN;" },
+      { "a bad raid code", "B;s7k2m4;1/1;1792001100;XA0001;1792001100;Lucifron;16805;OPEN;" },
+      { "a boss over 64 bytes", "B;s7k2m4;1/1;1792001100;SA0001;1792001100;" .. string.rep("a", 65)
+        .. ";16805;OPEN;" },
+      { "a key over 24", "R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;" .. string.rep("k", 25) },
+      { "an open roll with no roll", "R;s7k2m4;2;1792001190;A;OPEN_ROLL;;Bo Marsh;aw-6k1m4v8z" },
+      { "a loot council roll", "R;s7k2m4;2;1792001190;A;LOOT_COUNCIL;7;Bo Marsh;aw-6k1m4v8z" },
+      { "a winner for disenchant/bank", "R;s7k2m4;2;1792001190;A;DISENCHANT_BANK;;Bo Marsh;aw-6k1m4v8z" },
+      { "an undo with a winner", "R;s7k2m4;2;1792001260;N;;;Bo Marsh;" },
+      { "a bad escape", "L;s7k2m4;2;1792001130;SR;1;Bo%G1Marsh" },
+      { "a field too many", "R;s7k2m4;2;1792001260;N;;;;;" },
+      { "an upper-case digest", "E;1792001305;1792000900;s7k2m4:AB3F1235" },
+      { "a P version that can't be read", "P;1;v2.0" },
+      { "a P version with an empty number", "P;1;2..0" },
+      { "a P version that isn't dotted", "P;1;2" },
+      { "a P version with a suffix not after - or +", "P;1;2.0garbage" },
+      { "a P version with an empty suffix", "P;1;2.0+" },
+      { "a P version over 32 bytes", "P;1;2." .. string.rep("0", 31) },
+      { "a P reply of 2", "P;2;2.0.0" },
+    }
+    for _, case in ipairs(malformed) do
+      it("drop and log a message with " .. case[1], function()
+        local summaries = 0
+        Session.onSummary = function() summaries = summaries + 1 end
+        Session.onPresence = function() summaries = summaries + 1 end
+        receive(case[2])
+        assert.is_true(logged("dropped a malformed " .. case[2]:sub(1, 1) .. " message from Rae Quill"))
+        assert.is_nil(Store.Get(RAE, "s7k2m4"))
+        assert.are.equal(0, summaries)
+      end)
+    end
+
+    it("never send a message their own decode would refuse", function()
+      local ok, why = Session.Send("L", { sid = "s7k2m4", copy = 2, mode = "SR", round = 1,
+        names = { "Bo,Marsh" } }, { stamps = { rev = "copy:2" } })
+      assert.is_false(ok)
+      assert.are.equal("it is malformed", why)
+      assert.is_true(logged("didn't send a L message: it is malformed."))
+    end)
+  end)
+
+  describe("whom a copy trusts", function()
+    it("takes B, L, R and E on the group channel from the game-named loot master", function()
+      local summaries = {}
+      Session.onSummary = function(fields, sender) summaries[#summaries + 1] = { fields.at, sender } end
+      receive(B2)
+      receive(L2)
+      receive("E;1792001305;1792000900;s7k2m4:ab3f1235")
+      assert.is_true(listed(RAE, 2))
+      assert.are.equal(1792001130, stage(RAE, 2))
+      assert.are.same({ { 1792001305, RAE } }, summaries)
+    end)
+
+    it("ignores B, L, R and E from anyone else, even one naming the loot master inside it", function()
+      Session.onSummary = function() error("not from the loot master") end
+      receive("B;s7k2m4;2/2;1792001101;SA0001;1792001100;Lucifron;16800;SR;Rae Quill", BO)
+      receive("L;s7k2m4;2;1792001130;SR;1;Rae Quill", BO)
+      receive("R;s7k2m4;2;1792001190;A;SR;77;Rae Quill;aw-6k1m4v8z", BO)
+      receive("E;1792001305;1792000900;s7k2m4:ab3f1235", BO)
+      assert.is_nil(Store.Get(BO, "s7k2m4"))
+      assert.is_nil(Store.Get(RAE, "s7k2m4"))
+      assert.is_true(logged("refused Bo Marsh's B message: they aren't the loot master."))
+      assert.is_true(logged("refused Bo Marsh's E message: they aren't the loot master."))
+    end)
+
+    it("ignores the loot master's B, L, R and E as a whisper", function()
+      for _, body in ipairs({ B2, L2, R2, "E;1792001305;1792000900;" }) do receive(body, RAE, "WHISPER") end
+      assert.is_nil(Store.Get(RAE, "s7k2m4"))
+      assert.is_true(logged("refused Rae Quill's R message: it didn't come on the group channel."))
+    end)
+
+    it("applies none with master loot off", function()
+      wow.state.lootMethod = { "group", 0, 0 }
+      for _, body in ipairs({ B2, L2, R2 }) do receive(body) end
+      assert.is_nil(Store.Get(RAE, "s7k2m4"))
+      assert.is_true(logged("refused Rae Quill's L message: master loot is off."))
+    end)
+
+    it("ignores B, L and R for a session that has ended", function()
+      receive(B2)
+      Store.End(RAE, "s7k2m4")
+      receive(L2)
+      receive(R2)
+      receive("B;s7k2m4;1/2;1792001100;SA0001;1792001100;Lucifron;16805;HR;Ana Vale")
+      assert.is_nil(stage(RAE, 2))
+      assert.is_false(listed(RAE, 1))
+      assert.is_true(logged("refused Rae Quill's R message: session s7k2m4 has ended."))
+    end)
+
+    it("never lets a new loot master touch a session the previous one owns", function()
+      receive(B2)
+      receive(L2)
+      masterIs(4)
+      receive("R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;aw-6k1m4v8z", BO)
+      receive(R2)
+      assert.are.equal(1792001130, stage(RAE, 2))
+      assert.are.equal(1792001190, stage(BO, 2))
+      assert.is_false(listed(BO, 2))
+    end)
+
+    describe("X, on the loot master's copy", function()
+      -- Dee is the loot master, with copy 2 listed and called by the SR mode given.
+      local function called(mode, names)
+        masterIs(1)
+        Store.Apply(DEE, Session.Kind("B").decode(B2))
+        Store.Apply(DEE, { kind = "L", sid = "s7k2m4", copy = 2, rev = 1792001130, mode = mode, round = 1,
+          names = names })
+      end
+
+      local function answered(name)
+        local answers = Store.Get(DEE, "s7k2m4").items[2].answers[1792001130]
+        return answers ~= nil and answers[name] ~= nil
+      end
+
+      it("is taken whispered from a group member the call names", function()
+        called("SR", { BO, ZOE })
+        receive(X2, ZOE, "WHISPER")
+        assert.is_true(answered(ZOE))
+      end)
+
+      it("is refused from a group member the call doesn't name, on the group channel, or outside the group",
+        function()
+          called("SR", { BO, ZOE })
+          receive(X2, CY, "WHISPER")
+          receive(X2, BO, "RAID")
+          wow.state.group[6] = nil
+          receive(X2, CY, "WHISPER")
+          assert.is_false(answered(CY))
+          assert.is_false(answered(BO))
+          assert.is_true(logged("refused Cy Orchard's X message: they aren't named in the call."))
+          assert.is_true(logged("refused Bo Marsh's X message: it wasn't whispered."))
+        end)
+
+      for _, mode in ipairs({ "OPEN", "LC" }) do
+        it("is taken from anyone in the group for an " .. mode .. " call", function()
+          called(mode, {})
+          receive(X2, CY, "WHISPER")
+          assert.is_true(answered(CY))
+        end)
+      end
+
+      it("is refused for a call that isn't the copy's open one, or once a result closed it", function()
+        called("SR", { BO, ZOE })
+        receive("X;s7k2m4;2;1792001129;1792001134", ZOE, "WHISPER")
+        assert.is_true(logged("refused Zoé Brûlé's X message: call 1792001129 isn't open."))
+        Store.Apply(DEE, Session.Kind("R").decode(R2))
+        receive(X2, ZOE, "WHISPER")
+        assert.is_false(answered(ZOE))
+      end)
+
+      it("is refused when this copy's player isn't the loot master", function()
+        called("SR", { BO, ZOE })
+        masterIs(2)
+        receive(X2, ZOE, "WHISPER")
+        assert.is_false(answered(ZOE))
+        assert.is_true(logged("refused Zoé Brûlé's X message: this player isn't the loot master."))
+      end)
+    end)
+
+    it("takes C whispered to the loot master's copy from a group member, once per 30 seconds each", function()
+      local asks = {}
+      Session.onCatchUp = function(sender) asks[#asks + 1] = sender end
+      masterIs(1)
+      receive("C", CY, "WHISPER")
+      receive("C", CY, "WHISPER")
+      receive("C", BO, "WHISPER")
+      receive("C", ANA, "RAID")
+      wow.advance(29)
+      receive("C", CY, "WHISPER")
+      wow.advance(1)
+      receive("C", CY, "WHISPER")
+      masterIs(2)
+      receive("C", ANA, "WHISPER")
+      assert.are.same({ CY, BO, CY }, asks)
+      assert.is_true(logged("refused Cy Orchard's C message: they asked less than 30 seconds ago."))
+      assert.is_true(logged("refused Ana Vale's C message: it wasn't whispered."))
+      assert.is_true(logged("refused Ana Vale's C message: this player isn't the loot master."))
+    end)
+
+    it("takes P from a group member on the group channel and anyone on GUILD, never as a whisper", function()
+      local heard = {}
+      Session.onPresence = function(fields, sender, channel)
+        heard[#heard + 1] = { fields.reply, fields.version, sender, channel }
+      end
+      receive("P;1;2.0.0", BO, "RAID")
+      receive("P;0;2.1.0-rc1", "Fen Wold", "GUILD")
+      receive("P;1;2.0.0", "Fen Wold", "RAID")
+      receive("P;1;2.0.0", BO, "WHISPER")
+      assert.are.same({ { 1, "2.0.0", BO, "RAID" }, { 0, "2.1.0-rc1", "Fen Wold", "GUILD" } }, heard)
+      assert.is_true(logged("refused Bo Marsh's P message: presence only comes to the group or the guild."))
+    end)
+
+    it("never makes an award operation from any kind", function()
+      local function copy(value)
+        if type(value) ~= "table" then return value end
+        local out = {}
+        for key, each in pairs(value) do out[key] = copy(each) end
+        return out
+      end
+      local saved = copy(ns.db)
+      masterIs(1)
+      Store.Apply(DEE, Session.Kind("B").decode(B2))
+      Store.Apply(DEE, Session.Kind("L").decode(L2))
+      receive(X2, ZOE, "WHISPER")
+      receive("C", ZOE, "WHISPER")
+      masterIs(2)
+      for _, body in ipairs({ B1, B2, L2, R2, "E;1792001305;1792000900;s7k2m4:ab3f1235", "P;1;2.0.0" }) do
+        receive(body)
+      end
+      assert.are.equal(1792001190, stage(RAE, 2))
+      assert.are.same(saved, ns.db)
+    end)
+  end)
+  it("keeps only the newest waiting message per 10.6's keys in a boss fight", function()
+    masterIs(1)
+    wow.state.inGuild = true
+    local B, L, R = Session.Kind("B").decode(B1), Session.Kind("L").decode(L2), Session.Kind("R").decode(R2)
+    B.copy, B.copies = 1, 2
+    local function send(kind, fields, to) assert.is_true(Session.Send(kind, fields, { to = to })) end
+    wow.bossFight(true)
+    send("B", B)
+    send("B", Session.Kind("B").decode(B2))
+    send("B", (function() local f = Session.Kind("B").decode(B1); f.rev = f.rev + 50; return f end)())
+    send("L", L)
+    send("R", R)
+    send("X", { sid = "s7k2m4", copy = 2, call = 1, at = 1792001134 }, RAE)
+    send("X", { sid = "s7k2m4", copy = 2, call = 1, at = 1792001135 }, RAE)
+    send("X", { sid = "s7k2m4", copy = 2, call = 2, at = 1792001136 }, RAE)
+    send("C", {}, RAE)
+    send("C", {}, RAE)
+    send("E", { at = 1792001305, sessions = {} })
+    send("E", { at = 1792001306, sessions = {} })
+    send("P", { reply = 1, version = "2.0.0" })
+    send("P", { reply = 0, version = "2.0.0" })
+    send("P", { reply = 1, version = "2.0.0" }, "GUILD")
+    wow.bossFight(false)
+    for _ = 1, 12 do wow.advance(1) end
+    assert.are.same({ B2, "B;s7k2m4;1/2;1792001150;SA0001;1792001100;Lucifron;16805;HR;Ana Vale", R2,
+      "X;s7k2m4;2;1;1792001135", "X;s7k2m4;2;2;1792001136", "C", "E;1792001306;;", "P;0;2.0.0", "P;1;2.0.0" },
+      texts())
+  end)
+end)
