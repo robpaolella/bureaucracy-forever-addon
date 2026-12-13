@@ -2,8 +2,9 @@
 -- notice-gone, design/213-loot). Notice.Raise(key, view) draws one with the toolkit's Kit.Notice in the
 -- middle of the screen. One shows at a time: a notice raised while another shows, during a boss fight
 -- or before the add-on has loaded waits its turn, and one with the same key as a shown or waiting one
--- replaces it. The update notice (#109) is raised when a loaded snapshot's `addon` record names a newer
--- version, or the loot master's version is newer (#324); the handover notice (#110) when the game makes
+-- replaces it (in a boss fight the replacement waits, and replaces it when the fight ends). The update
+-- notice (#109) is raised when a loaded snapshot's `addon` record names a newer version, or the loot
+-- master's version is newer (#324); the handover notice (#110) when the game makes
 -- the player the loot master; the gone notice (#53) at login when the selected raid has left the
 -- helper's list. Its decisions are functions that return data and draw nothing: Notice.View(key) (the
 -- view to draw for the notice showing or waiting under that key, with an OK when it has no actions;
@@ -77,6 +78,12 @@ local function draw(notice)
   parent:Show()
   Notice.frame = parent
   Notice.notice = notice.frame
+  -- An address to copy has the keyboard, selected, so Ctrl+C copies it at once.
+  local copy = notice.frame.copy
+  if copy then
+    copy:SetFocus()
+    copy:HighlightText()
+  end
 end
 
 -- Shows the next waiting notice, unless one shows, a boss fight is on or the add-on hasn't loaded.
@@ -90,7 +97,7 @@ end
 -- note, copy, actions = { { words, primary, onClick } }, width }); with no actions there is an OK. Any
 -- action, or the close mark, closes the notice, then runs its onClick.
 function Notice.Raise(key, view)
-  if shown and shown.key == key then
+  if shown and shown.key == key and not fighting and ready then
     local old = shown
     shown = nil
     old.frame:SetScript("OnHide", nil)
@@ -196,6 +203,14 @@ end)
 ns.On("ENCOUNTER_START", function() fighting = true end)
 ns.On("ENCOUNTER_END", function()
   fighting = false
+  -- A replacement held through the fight replaces the notice it was raised for.
+  for i, notice in ipairs(waiting) do
+    if shown and notice.key == shown.key then
+      table.remove(waiting, i)
+      Notice.Raise(notice.key, notice.view)
+      break
+    end
+  end
   showNext()
 end)
 
