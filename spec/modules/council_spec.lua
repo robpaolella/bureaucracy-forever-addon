@@ -116,7 +116,7 @@ describe("Council", function()
     ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
     Council, Store = ns.Council, ns.SessionStore
     for _, field in ipairs({ "bags", "player", "group", "groupIsRaid", "lootMethod", "time", "items",
-      "worn" }) do
+      "worn", "sendResult" }) do
       wow.state[field] = state[field]
     end
     wow.fire("PLAYER_ENTERING_WORLD", false, true)
@@ -419,6 +419,279 @@ describe("Council", function()
     end)
   end)
 
+  -- Votes and the tally (#253): Ana and Zoé are on the council with Rae; Bo and Cy want the ring.
+  describe("votes, on the loot master's copy", function()
+    local sid, call
+    local function sinceOf(name)
+      for _, each in ipairs(Store.Council(RAE).members) do
+        if each.name == name then return each.since end
+      end
+    end
+    -- A vote whispered to Rae by from, for person (nil withdraws), at the given at and council.
+    local function vote(from, person, at, council, forCall)
+      receive(("V;%s;1;%d;%d;%d;%s"):format(sid, forCall or call, council or sinceOf(from) or 1792000000,
+        at or wow.state.time, person or ""), from, "WHISPER")
+    end
+    local function lastT() local t = of("T"); return t[#t] end
+    local function votesOf(t) return t:match(";([^;]*)$") end
+    local function shown() return Council.Votes(sid, 1).votes end
+
+    before_each(function()
+      asLootMaster()
+      assert.is_true(Council.Set({ ANA, ZOE }))
+      hold({ RING }, "ring")
+      tick(5)
+      sid = sidOf()
+      assert.is_true(Council.Request(sid, 1))
+      tick(6)
+      call = Store.OpenCall(RAE, sid, 1).rev
+      want(sid, call, BO, "")
+      want(sid, call, CY, "")
+      tick(6)
+    end)
+
+    it("sends a tally when the request opens, and counts a vote only from a council member", function()
+      -- The request's first tally: no votes yet.
+      local council = Store.Council(RAE).rev
+      assert.truthy(of("T")[1]:find("^T;" .. sid .. ";1;" .. call .. ";%d+;" .. council .. ";"))
+      assert.equal("", votesOf(lastT()))
+      local before = #of("T")
+      vote(CY, BO)                       -- not on the council
+      vote("Eve Stone", BO, nil, Store.Council(RAE).rev) -- not in the group
+      vote(ANA, BO, nil, nil, call - 1)  -- an older call
+      vote(ANA, DEE)                     -- Dee hasn't asked
+      receive(("V;%s;1;%d;%d;%d;Bo Marsh"):format(sid, call, sinceOf(ANA), wow.state.time), ANA, "RAID")
+      tick(5)
+      assert.equal(before, #of("T"))
+      assert.is_true(logged("refused Cy Orchard's V message: they aren't on the council."))
+      assert.is_true(logged("ignored a message from Eve Stone, who isn't in the group."))
+      assert.is_true(logged("refused Ana Vale's V message: call " .. (call - 1)
+        .. " isn't an open council request."))
+      assert.is_true(logged("refused Ana Vale's V message: Dee Holt doesn't want it."))
+      assert.same({}, shown())
+      -- A vote counts for the sender the game names: Zoé's is Zoé's, whoever it was meant from.
+      vote(ZOE, BO, nil, sinceOf(ANA))
+      tick(5)
+      assert.equal("Zoé Brûlé=Bo Marsh", votesOf(lastT()))
+      assert.same({ { voter = ZOE, person = BO } }, shown())
+      assert.same({ [BO] = 1 }, Council.Votes(sid, 1).counts)
+    end)
+
+    it("refuses a vote for someone whose Want it became no longer, and stops counting theirs", function()
+      vote(ANA, BO)
+      vote(ZOE, CY)
+      tick(5)
+      assert.equal("Ana Vale=Bo Marsh,Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+      pass(sid, call, BO)
+      tick(6)
+      assert.equal("Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+      vote(ZOE, BO, wow.state.time + 5)
+      tick(5)
+      assert.is_true(logged("refused Zoé Brûlé's V message: Bo Marsh doesn't want it."))
+      -- Ana may vote again; Bo wanting it again brings no old vote back.
+      tick(1)
+      want(sid, call, BO, "")
+      tick(6)
+      assert.equal("Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+      vote(ANA, CY)
+      tick(5)
+      assert.same({ [CY] = 2 }, Council.Votes(sid, 1).counts)
+      -- Taken off by the loot master: the same.
+      assert.is_true(Council.Remove(sid, 1, CY))
+      tick(6)
+      assert.equal("", votesOf(lastT()))
+    end)
+
+    it("lets its own player vote again for someone listed again, as a new vote", function()
+      assert.is_true(Council.Vote(sid, 1, BO))
+      tick(6)
+      assert.equal("Rae Quill=Bo Marsh", votesOf(lastT()))
+      pass(sid, call, BO)
+      tick(6)
+      assert.equal("", votesOf(lastT()))
+      assert.is_nil(Council.Votes(sid, 1).mine)
+      tick(1)
+      want(sid, call, BO, "")
+      tick(6)
+      assert.equal("", votesOf(lastT()))
+      assert.same({ true }, { Council.Vote(sid, 1, BO) })
+      tick(6)
+      assert.equal("Rae Quill=Bo Marsh", votesOf(lastT()))
+    end)
+
+    it("sends a tally again after a /reload when the game never took it", function()
+      local before = #of("T")
+      vote(ANA, BO)
+      wow.state.sendResult = 3 -- AddonMessageThrottle: built, applied here, never sent
+      tick(5)
+      assert.same({ { voter = ANA, person = BO } }, Store.Tally(RAE, sid, 1, call).votes)
+      assert.equal(before, #of("T"))
+      wow.state.sendResult = nil
+      reload()
+      tick(6)
+      assert.equal(1, #of("T"))
+      assert.equal("Ana Vale=Bo Marsh", votesOf(lastT()))
+      -- Once it has left, a later /reload sends none.
+      reload()
+      tick(6)
+      assert.same({}, of("T"))
+    end)
+
+    it("takes a changed or withdrawn vote by its at, until the award", function()
+      local at = wow.state.time
+      vote(ANA, BO, at)
+      tick(5)
+      vote(ANA, CY, at + 1)
+      tick(5)
+      assert.equal("Ana Vale=Cy Orchard", votesOf(lastT()))
+      local count = #of("T")
+      -- A lower or equal at changes nothing.
+      vote(ANA, BO, at + 1)
+      vote(ANA, BO, at)
+      tick(5)
+      assert.equal(count, #of("T"))
+      vote(ANA, nil, at + 2)
+      tick(5)
+      assert.equal("", votesOf(lastT()))
+      assert.same({}, shown())
+      vote(ANA, BO, at + 3)
+      tick(5)
+      assert.same({ { voter = ANA, person = BO } }, shown())
+    end)
+
+    it("counts the answers: passed, waiting and those waiting without the add-on", function()
+      receive("P;0;0.0.0-dev", ANA)
+      pass(sid, call, DEE)
+      assert.is_true(Council.Add(sid, 1, DEE))
+      tick(6)
+      -- Of six: Dee passed then was added by hand, Bo and Cy want it; Rae, Ana and Zoé are waited on,
+      -- and only Zoé's add-on hasn't been heard.
+      assert.truthy(lastT():find(";1;3;1;$"))
+      pass(sid, call, ANA)
+      tick(6)
+      assert.truthy(lastT():find(";2;2;1;$"))
+      assert.same({ 2, 2, 1 }, { Council.Votes(sid, 1).passed, Council.Votes(sid, 1).waiting,
+        Council.Votes(sid, 1).noaddon })
+    end)
+
+    it("keeps only the newest tally waiting through a boss fight", function()
+      local count = #of("T")
+      wow.bossFight(true)
+      vote(ANA, BO)
+      tick(2)
+      vote(ZOE, CY)
+      tick(2)
+      vote(ANA, CY, wow.state.time + 1)
+      tick(2)
+      wow.bossFight(false)
+      tick(6)
+      assert.equal(count + 1, #of("T"))
+      assert.equal("Ana Vale=Cy Orchard,Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+    end)
+
+    it("drops a member's votes once a U takes them off, and never brings them back (10.10)", function()
+      local first = Store.Council(RAE).rev
+      vote(ANA, BO)
+      vote(ZOE, CY)
+      tick(5)
+      wow.addonMessages = {}
+      assert.is_true(Council.Set({ ZOE }))
+      tick(6)
+      -- A fresh tally straight after the U, under it.
+      local second = Store.Council(RAE).rev
+      local sent = bodies()
+      assert.equal("U", sent[1]:sub(1, 1))
+      assert.truthy(sent[2]:find("^T;" .. sid .. ";1;" .. call .. ";%d+;" .. second .. ";"))
+      assert.equal("Zoé Brûlé=Cy Orchard", votesOf(sent[2]))
+      -- Put back on: a late vote from before, and one under the first council, count for nothing.
+      assert.is_true(Council.Set({ ZOE, ANA }))
+      tick(6)
+      assert.equal(Store.Council(RAE).rev, sinceOf(ANA))
+      vote(ANA, CY, nil, first)
+      tick(5)
+      assert.is_true(logged("refused Ana Vale's V message: council " .. first
+        .. " is from before they were last added."))
+      assert.equal("Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+      vote(ANA, CY)
+      tick(5)
+      -- In the council's order.
+      assert.equal("Zoé Brûlé=Cy Orchard,Ana Vale=Cy Orchard", votesOf(lastT()))
+    end)
+
+    it("stops counting a member who leaves the group until they vote again on rejoining", function()
+      vote(ANA, BO)
+      vote(ZOE, CY)
+      tick(5)
+      wow.state.group = { RAE, ANA, BO, CY, DEE }
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(5)
+      assert.equal("Ana Vale=Bo Marsh", votesOf(lastT()))
+      wow.state.group = GROUP
+      wow.fire("GROUP_ROSTER_UPDATE")
+      tick(5)
+      assert.equal("Ana Vale=Bo Marsh", votesOf(lastT()))
+      vote(ZOE, CY, wow.state.time + 1)
+      tick(5)
+      assert.equal("Ana Vale=Bo Marsh,Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+    end)
+
+    it("applies its own vote, sends no V, and keeps the votes through a /reload", function()
+      assert.same({ nil, "doesn't want it" }, { Council.Vote(sid, 1, DEE) })
+      assert.is_true(Council.Vote(sid, 1, BO))
+      assert.same({ true, "already" }, { Council.Vote(sid, 1, BO) })
+      vote(ANA, CY)
+      tick(6)
+      assert.same({}, of("V"))
+      assert.equal("Rae Quill=Bo Marsh,Ana Vale=Cy Orchard", votesOf(lastT()))
+      assert.equal(BO, Council.Votes(sid, 1).mine)
+      local before = Council.Votes(sid, 1)
+      -- A vote the queue held through a /reload: the tally goes again with it.
+      wow.bossFight(true)
+      vote(ZOE, CY)
+      tick(2)
+      reload()
+      wow.bossFight(false)
+      wow.addonMessages = {}
+      tick(6)
+      assert.equal(1, #of("T"))
+      assert.equal("Rae Quill=Bo Marsh,Ana Vale=Cy Orchard,Zoé Brûlé=Cy Orchard", votesOf(lastT()))
+      assert.same(before.votes, { unpack(Council.Votes(sid, 1).votes, 1, 2) })
+      assert.equal(BO, Council.Votes(sid, 1).mine)
+      -- And the change it held from before: a lower at still changes nothing.
+      vote(ANA, BO, wow.state.time - 30)
+      tick(5)
+      assert.equal(1, #of("T"))
+    end)
+
+    it("awards as loot council with no roll, ends the request and drops the votes", function()
+      vote(ANA, BO)
+      vote(ZOE, BO)
+      assert.is_true(Council.Vote(sid, 1, CY))
+      tick(6)
+      local ring = ns.Drops.List()[1].id
+      wow.sent = {}
+      local op = assert(click(ns.Owed.Award, ring, { char = BO, user = "bomarsh", method = "LOOT_COUNCIL" }))
+      tick(6)
+      assert.truthy(wow.sent[1].text:find("-> Bo Marsh (loot council)", 1, true))
+      local record = ns.Records.Get(op.id)
+      assert.same({ "LOOT_COUNCIL", nil }, { record.method, record.roll })
+      assert.truthy(of("R")[1]:find("^R;" .. sid .. ";1;%d+;A;LOOT_COUNCIL;;Bo Marsh;"))
+      assert.is_nil(Council.Votes(sid, 1))
+      assert.same({}, BureaucracyForeverDB.session.ballots)
+      assert.same({}, BureaucracyForeverDB.session.votes)
+      -- A vote after the R is refused, and no tally follows.
+      local count = #of("T")
+      vote(ANA, CY, wow.state.time + 1)
+      tick(5)
+      assert.equal(count, #of("T"))
+      -- Nothing of the votes, the Want it or the Pass is in the operations or the awards out.
+      local text = ns.Sync.CopyOut(RAID_ID)
+      for _, each in ipairs(ns.Records.Ops(RAID_ID)) do text = text .. "\n" .. ns.OpText.Encode(each) end
+      for _, name in ipairs({ ANA, ZOE, CY }) do assert.is_nil(text:find(name, 1, true), name) end
+      assert.is_nil(text:find("vote", 1, true))
+    end)
+  end)
+
   describe("practice mode", function()
     before_each(asLootMaster)
 
@@ -481,6 +754,150 @@ describe("Council", function()
       assert.same({ { name = ZOE, answer = "W", reserve = "SR", worn = { WORN_1 }, won = {} } },
         Council.Seen(sid, 1))
       assert.same({ RAE, BO }, Council.Members())
+    end)
+
+    it("shows the same votes on every council member's copy, after /reload and through catch-up", function()
+      asLootMaster()
+      assert.is_true(Council.Set({ ANA, ZOE }))
+      hold({ RING }, "ring")
+      tick(5)
+      local sid = sidOf()
+      assert.is_true(Council.Request(sid, 1))
+      tick(6)
+      local call = Store.OpenCall(RAE, sid, 1).rev
+      want(sid, call, BO, "")
+      want(sid, call, CY, "")
+      tick(6)
+      local lootMaster, fromRae = BureaucracyForeverDB, bodies()
+      -- Zoé votes for Bo on her copy: a V whispered to Rae.
+      copyFor(ZOE, nil, wow.state.time)
+      for _, body in ipairs(fromRae) do receive(body) end
+      assert.is_true(Council.Vote(sid, 1, BO))
+      tick(6)
+      local v = of("V")
+      assert.equal(1, #v)
+      assert.same({ "WHISPER", RAE }, { wow.addonMessages[#wow.addonMessages].channel,
+        wow.addonMessages[#wow.addonMessages].target })
+      local zoes = BureaucracyForeverDB
+      -- Rae counts it, votes for Cy herself, and relays the tally.
+      copyFor(RAE, lootMaster, wow.state.time)
+      receive(v[1], ZOE, "WHISPER")
+      assert.is_true(Council.Vote(sid, 1, CY))
+      tick(6)
+      local votes = { { voter = RAE, person = CY }, { voter = ZOE, person = BO } }
+      assert.same(votes, Council.Votes(sid, 1).votes)
+      assert.same({ [BO] = 1, [CY] = 1 }, Council.Votes(sid, 1).counts)
+      local tally = of("T")[#of("T")]
+      reload()
+      assert.same(votes, Council.Votes(sid, 1).votes)
+      assert.equal(CY, Council.Votes(sid, 1).mine)
+      lootMaster = BureaucracyForeverDB
+      -- Zoé's copy shows them from the tally, with her own vote, after her /reload too.
+      copyFor(ZOE, zoes, wow.state.time)
+      receive(tally)
+      assert.same(votes, Council.Votes(sid, 1).votes)
+      assert.equal(BO, Council.Votes(sid, 1).mine)
+      reload()
+      assert.same(votes, Council.Votes(sid, 1).votes)
+      assert.same({ [BO] = 1, [CY] = 1 }, Council.Votes(sid, 1).counts)
+      -- Ana joins late: Rae's catch-up answer brings her the council, the relays and the tally.
+      copyFor(RAE, lootMaster, wow.state.time)
+      tick(40)
+      wow.addonMessages = {}
+      receive("C", ANA, "WHISPER")
+      tick(20)
+      local answer = bodies()
+      copyFor(ANA, nil, wow.state.time)
+      for _, body in ipairs(answer) do receive(body) end
+      assert.same(votes, Council.Votes(sid, 1).votes)
+      assert.is_nil(Council.Votes(sid, 1).mine)
+      assert.equal(2, #Council.Seen(sid, 1))
+    end)
+
+    it("whispers the player's vote, again after a /reload while it counts, and not once closed", function()
+      copyFor(ZOE)
+      receive("B;s7k2m4;1/1;1792001101;SA0001;1792001100;Lucifron;17063;SR;Bo Marsh,Zoé Brûlé")
+      assert.same({ nil, "no call" }, { Council.Vote("s7k2m4", 1, BO) })
+      receive("L;s7k2m4;1;1792001140;LC;1;")
+      receive("A;s7k2m4;1;1792001140;1792001141;Bo Marsh;W;;;;")
+      assert.same({ nil, "not on the council" }, { Council.Vote("s7k2m4", 1, BO) })
+      receive("U;1792001000;Rae Quill=1792001000,Zoé Brûlé=1792001000")
+      assert.same({ nil, "doesn't want it" }, { Council.Vote("s7k2m4", 1, CY) })
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
+      assert.same({ true, "already" }, { Council.Vote("s7k2m4", 1, BO) })
+      tick(6)
+      local v = of("V")
+      assert.equal(1, #v)
+      assert.truthy(v[1]:find("^V;s7k2m4;1;1792001140;1792001000;%d+;Bo Marsh$"))
+      reload()
+      tick(6)
+      local again = of("V")
+      assert.equal(1, #again)
+      assert.truthy(again[1]:find("^V;s7k2m4;1;1792001140;1792001000;%d+;Bo Marsh$"))
+      assert.is_true(tonumber(again[1]:match("(%d+);Bo Marsh$")) > tonumber(v[1]:match("(%d+);Bo Marsh$")))
+      -- Taken off and put back, the vote is gone: nothing is whispered again.
+      receive("U;1792001150;Rae Quill=1792001000")
+      receive("U;1792001160;Rae Quill=1792001000,Zoé Brûlé=1792001160")
+      assert.is_nil(Council.Votes("s7k2m4", 1).mine)
+      reload()
+      tick(6)
+      assert.same({}, of("V"))
+      -- A vote for someone who then stops wanting it, and wants it again, is not sent again by a
+      -- /reload; voting for them again is a new vote.
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
+      tick(6)
+      receive("A;s7k2m4;1;1792001140;1792001170;Bo Marsh;-;;;;")
+      receive("A;s7k2m4;1;1792001140;1792001171;Bo Marsh;W;;;;")
+      tick(1)
+      assert.is_nil(Council.Votes("s7k2m4", 1).mine)
+      reload()
+      tick(6)
+      assert.same({}, of("V"))
+      assert.same({ true }, { Council.Vote("s7k2m4", 1, BO) })
+      tick(6)
+      assert.truthy(of("V")[1]:find(";Bo Marsh$"))
+      wow.addonMessages = {}
+      -- A vote still waiting to go when its person stops wanting it is never sent, even when they want
+      -- it again: before a /reload and after one.
+      for _, reloading in ipairs({ false, true }) do
+        assert.is_true(Council.Vote("s7k2m4", 1, nil))
+        tick(6)
+        wow.addonMessages = {}
+        wow.state.sendResult = 3 -- AddonMessageThrottle
+        assert.is_true(Council.Vote("s7k2m4", 1, BO))
+        tick(2)
+        if reloading then reload() end
+        tick(2)
+        local at = reloading and 1792001182 or 1792001180
+        receive(("A;s7k2m4;1;1792001140;%d;Bo Marsh;-;;;;"):format(at))
+        receive(("A;s7k2m4;1;1792001140;%d;Bo Marsh;W;;;;"):format(at + 1))
+        wow.state.sendResult = nil
+        tick(10)
+        assert.same({}, of("V"))
+        assert.is_nil(Council.Votes("s7k2m4", 1).mine)
+      end
+      -- A vote waiting through a boss fight when practice mode is turned on is dropped, and practice
+      -- mode takes none.
+      wow.bossFight(true)
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
+      wow.slash("/bf practice")
+      wow.bossFight(false)
+      tick(6)
+      assert.same({}, of("V"))
+      assert.same({ nil, "practice mode" }, { Council.Vote("s7k2m4", 1, nil) })
+      wow.slash("/bf practice")
+      -- Withdrawn, then the award closes the call: nothing after it.
+      assert.is_true(Council.Vote("s7k2m4", 1, BO))
+      assert.is_true(Council.Vote("s7k2m4", 1, nil))
+      tick(6)
+      local sentV = of("V")
+      assert.truthy(sentV[#sentV]:find("^V;s7k2m4;1;1792001140;1792001160;%d+;$"))
+      receive("R;s7k2m4;1;1792001200;A;LOOT_COUNCIL;;Bo Marsh;aw-2h6j9z4b")
+      assert.is_nil(Council.Votes("s7k2m4", 1))
+      assert.same({ nil, "no call" }, { Council.Vote("s7k2m4", 1, BO) })
+      reload()
+      tick(6)
+      assert.same({}, of("V"))
     end)
 
     it("refuses Want it on a roll call, and a Pass after a Want it is sent as the newer answer", function()
