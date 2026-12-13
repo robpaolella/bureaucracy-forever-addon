@@ -462,6 +462,16 @@ codecs.E = {
   end,
 }
 
+-- A version 10.11 can read: a dotted number (2.0.0), then nothing or a suffix after "-" or "+"
+-- (2.1.0-rc1).
+local function readable(version)
+  local rest, dots = version:match("^%d+(.*)$"), 0
+  while rest and rest:find("^%.%d") do
+    rest, dots = rest:gsub("^%.%d+", ""), dots + 1
+  end
+  return rest ~= nil and dots > 0 and (rest == "" or rest:find("^[%-%+][%w%.%+%-]+$") ~= nil)
+end
+
 -- P;reply;version: reply 1 asks for answers, 0 is one (10.11).
 codecs.P = {
   encode = function(f) return join({ "P", f.reply, f.version }, 3) end,
@@ -469,7 +479,7 @@ codecs.P = {
     local v = split(body, 3)
     if not v or (v[2] ~= "0" and v[2] ~= "1") then return nil end
     local version = v[3]
-    if #version > MAX_VERSION or not version:find("^%d") or version:find("[^%w%.%+%-]") then return nil end
+    if #version > MAX_VERSION or not readable(version) then return nil end
     return { kind = "P", reply = tonumber(v[2]), version = version }
   end,
 }

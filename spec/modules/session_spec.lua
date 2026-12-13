@@ -813,6 +813,10 @@ describe("Session kinds", function()
       { "a field too many", "R;s7k2m4;2;1792001260;N;;;;;" },
       { "an upper-case digest", "E;1792001305;1792000900;s7k2m4:AB3F1235" },
       { "a P version that can't be read", "P;1;v2.0" },
+      { "a P version with an empty number", "P;1;2..0" },
+      { "a P version that isn't dotted", "P;1;2" },
+      { "a P version with a suffix not after - or +", "P;1;2.0garbage" },
+      { "a P version with an empty suffix", "P;1;2.0+" },
       { "a P version over 32 bytes", "P;1;2." .. string.rep("0", 31) },
       { "a P reply of 2", "P;2;2.0.0" },
     }

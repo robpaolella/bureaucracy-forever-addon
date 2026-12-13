@@ -61,12 +61,13 @@ function SessionStore.Apply(owner, fields)
   return true
 end
 
--- The copy's open call (its L fields) on the owner's session: its stage is an L. Nil when the
--- session has ended, or an R (an award or an undo) or nothing is its stage.
+-- The copy's open call (its L fields) on the owner's session: it is listed and its stage is an L.
+-- Nil when the session has ended, the copy has no listing yet, or an R (an award or an undo) or
+-- nothing is its stage.
 function SessionStore.OpenCall(owner, sid, copy)
   local session = find(owner, sid)
   local kept = session and not session.ended and session.items[copy]
-  local stage = kept and kept.stage
+  local stage = kept and kept.listing and kept.stage
   return stage and stage.kind == "L" and stage or nil
 end
 
