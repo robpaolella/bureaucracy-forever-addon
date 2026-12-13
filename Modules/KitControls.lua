@@ -280,7 +280,7 @@ local function paintField(field, state)
   field:SetTextColor(Kit.Color(look.text))
   field.placeholder:SetShown((field:GetText() or "") == "")
   local note, colour = field.hint, "fg-3"
-  if state == "copy" then note = KitControls.COPY_HINT end
+  if state == "copy" then note = field.copyHint or KitControls.COPY_HINT end
   if state == "invalid" and field.error then note, colour = field.error, "stop" end
   field.note:SetTextColor(Kit.Color(colour))
   Kit.SetText(field.note, note or "")
@@ -289,7 +289,8 @@ end
 
 -- A text field width wide, 28 high (a paste box with options.paste: 56). options: label (11
 -- upper-case fg-2, 4 above), placeholder (fg-3), hint (12 fg-3 under it; an error replaces it),
--- copy (read-only text to copy, selected, with "Press Ctrl+C to copy." under it) and onEnter(text).
+-- copy (read-only text to copy, selected, with "Press Ctrl+C to copy." under it, or copyHint) and
+-- onEnter(text).
 function KitControls.Field(parent, width, options)
   options = options or {}
   local field = CreateFrame("EditBox", nil, parent)
@@ -322,7 +323,7 @@ function KitControls.Field(parent, width, options)
   end
   field.note = Kit.Text(parent, "help")
   field.note:SetPoint("TOPLEFT", field, "BOTTOMLEFT", 0, -4)
-  field.hint, field.copyText = options.hint, options.copy
+  field.hint, field.copyText, field.copyHint = options.hint, options.copy, options.copyHint
   field.kitPaint = paintField
   field:SetScript("OnEditFocusGained", function(self)
     self.focused = true
