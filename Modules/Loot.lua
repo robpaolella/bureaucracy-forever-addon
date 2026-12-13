@@ -57,10 +57,8 @@ Loot.FIGHT = { "Boss fight.", "Awards you make now are announced in raid chat wh
 Loot.NO_SNAPSHOT = "No reserves are loaded, so every item is an open roll and awards stay on this"
   .. " computer: they aren't sent to the other officers or the site. Load the raid's reserves in Settings"
   .. " to send them."
--- Until the loot master's drops reach other officers (#310), the officers' note says so (conductor's
--- decision on #229).
-Loot.VIEWER = "%s is the loot master; only they can award. The drops they hold show only on their"
-  .. " add-on for now."
+-- Another officer's note over the loot master's drops, in design B's officer-view words (#310).
+Loot.VIEWER = "%s is the loot master. You see what they see; only they can award."
 Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
   "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer the loot"
     .. " master." }
@@ -475,6 +473,50 @@ function Loot.Rows()
   return rows
 end
 
+-- Another officer's list (#310): the game-named loot master's live sessions' copies not yet awarded,
+-- from the B listings the session store holds, answered as the loot master's own list words it (never
+-- resolved again from this officer's reserves). Rows as Loot.Rows gives them, with no drop or slot:
+-- { key, viewer (true), item, name, colour, icon, kind, names, copy, index, boss, sid, copyOf (the
+-- session copy) }.
+local KINDS = { HR = { "hr", "hrroll" }, SR = { "sr", "srroll" } }
+
+function Loot.ViewerRows()
+  local owner = ns.Roles.LootMaster()
+  local rows = {}
+  if not owner or ns.IsPlayer(owner) then return rows end
+  local sessions = {}
+  for _, session in ipairs(ns.Session.View()) do
+    if session.owner == owner and not session.ended then sessions[#sessions + 1] = session end
+  end
+  table.sort(sessions, function(a, b)
+    if (a.at or 0) ~= (b.at or 0) then return (a.at or 0) < (b.at or 0) end
+    return a.sid < b.sid
+  end)
+  for _, session in ipairs(sessions) do
+    for _, entry in ipairs(session.copies) do
+      local stage, listing = entry.stage, entry.listing
+      if not (stage and stage.kind == "R" and stage.outcome == "A") then
+        local pair = KINDS[listing.answer]
+        local row = { key = table.concat({ owner, session.sid, entry.copy }, ";"), item = listing.item,
+          viewer = true, boss = listing.boss, names = listing.names, copyOf = entry.copy, sid = session.sid,
+          kind = pair and (#listing.names == 1 and pair[1] or pair[2]) or "open" }
+        describe(row)
+        rows[#rows + 1] = row
+      end
+    end
+  end
+  local total, seen = {}, {}
+  for _, row in ipairs(rows) do total[row.item] = (total[row.item] or 0) + 1 end
+  for _, row in ipairs(rows) do
+    if total[row.item] > 1 then
+      seen[row.item] = (seen[row.item] or 0) + 1
+      row.index = seen[row.item]
+      row.copy = string.format("Copy %d of %d", row.index, total[row.item])
+    end
+  end
+  return rows
+end
+
 -- What Loot shows ------------------------------------------------------------------------------
 
 -- The Loot section's state now: { lists (the loot master's list and sub-tabs show), master (the
@@ -838,6 +880,7 @@ Loot.WonTonight = wonTonight
 -- the one picked in the table, else the single highest), parts (the row's answer), pill ({ tone, word }),
 -- hint, again (why Call again is greyed, or nil), primary ({ act, words, reason }) }.
 function Loot.Roll(row)
+  if row.viewer then return nil end -- another officer's row: the loot master's roll-off isn't theirs
   local r = ns.Rolls.Result(row.drop or row.slot, row.item)
   if not r or r.over or r.forKey or r.item ~= row.item then return nil end
   local hidden = r.hidden
@@ -3353,7 +3396,8 @@ function Loot.Refresh(section)
   loot.tabs:SetShown(state.lists)
 
   local shownLists = state.lists and not state.notOfficer
-  local rows = shownLists and Loot.Rows() or {}
+  local rows = {}
+  if shownLists then rows = state.viewer and Loot.ViewerRows() or Loot.Rows() end
   local trade, due = shownLists and Loot.TradeRows() or {}, false
   for _, model in ipairs(trade) do due = due or model.due end
   loot.count = #rows
@@ -3853,6 +3897,7 @@ end
 -- The list redraws on what changes it: the drops, the loot window, a Take all, the bags.
 ns.Drops.OnChange(function() ns.Window.Refresh() end)
 ns.Rolls.OnChange(function() ns.Window.Refresh() end)
+ns.Session.OnChange(function() ns.Window.Refresh() end)
 for _, event in ipairs({ "confirmed", "unconfirmed", "late" }) do
   ns.Tracking.On(event, function() ns.Window.Refresh() end)
 end
