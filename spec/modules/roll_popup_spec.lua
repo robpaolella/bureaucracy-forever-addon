@@ -129,6 +129,25 @@ describe("RollPopup", function()
       assert.same({ "1 waiting for your answer.", "warning" }, lines[3])
     end)
 
+    it("keeps counting a closed request on the minimap while a newer one shows", function()
+      Popup.frame.close.scripts.OnClick(Popup.frame.close)
+      receive(B2)
+      receive(L2)
+      assert.is_true(Popup.IsShown())
+      assert.equal(1, Popup.Unseen())
+      assert.equal(1, ns.UI.badge.text:GetText())
+    end)
+
+    it("keeps a long item name inside the pop-up, clear of its pill", function()
+      _G.C_Item = { GetItemInfo = function() return string.rep("W", 60), nil, 4 end }
+      Popup.Refresh()
+      _G.C_Item = nil
+      local b = Popup.blocks[1]
+      assert.equal(string.rep("W", 60), b.name.text)
+      assert.is_true(b.name:GetWidth() + b.mark:GetWidth() + 18 + 12 <= 270)
+      assert.is_true(b.name:GetWidth() > 100)
+    end)
+
     it("leaves no count on the minimap while the pop-up shows it", function()
       assert.is_false(ns.UI.badge:IsShown())
       for _, line in ipairs(ns.UI.TooltipLines()) do

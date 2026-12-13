@@ -98,6 +98,7 @@ local function newBlock(i)
   b.icon:SetSize(ICON, ICON)
   b.icon:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, 0)
   b.name = Kit.Text(b.frame, "strong")
+  b.name:SetWordWrap(false)
   b.name:SetPoint("LEFT", b.icon, "RIGHT", GAP, 0)
   b.text = Kit.Text(b.frame, "body")
   b.hint = Kit.Text(b.frame, "help")
@@ -148,6 +149,11 @@ local function layout(list, stacked)
     b.frame:ClearAllPoints()
     b.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 1 + PAD_X, -y)
     local h = ICON
+    -- A long item name gives way to the pill after it, and is cut short.
+    b.name:SetWidth(0)
+    local room = INNER - ICON - GAP
+    if b.mark then room = room - b.mark:GetWidth() - GAP end
+    b.name:SetWidth(math.max(math.min(Kit.Width(b.name) or room, room), 1))
     b.line:Hide()
     if stacked and i > 1 then
       b.line:ClearAllPoints()
@@ -282,9 +288,15 @@ function RollPopup.Shown() return shown end
 -- Whether the pop-up is on screen.
 function RollPopup.IsShown() return frame ~= nil and frame:IsShown() and #shown > 0 end
 
--- The requests waiting for an answer that the pop-up isn't showing: what the minimap button counts.
+-- How many requests wait for an answer that the pop-up isn't showing: what the minimap button counts.
 function RollPopup.Unseen()
-  return RollPopup.IsShown() and 0 or #ns.Requests.Waiting()
+  local on = {}
+  for _, key in ipairs(RollPopup.IsShown() and shown or {}) do on[key] = true end
+  local count = 0
+  for _, request in ipairs(ns.Requests.Waiting()) do
+    if not on[request.key] then count = count + 1 end
+  end
+  return count
 end
 
 ns.On("ADDON_LOADED", function(name)

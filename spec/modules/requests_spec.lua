@@ -116,6 +116,7 @@ describe("Requests", function()
     assert.same({}, r.buttons)
     assert.same({ "neutral", "Rolled" }, { r.pill.tone, r.pill.word })
     assert.truthy(r.text:find("You rolled |c%x%x%x%x%x%x%x%x87|r, the highest so far%."))
+    assert.truthy(r.text:find(" Waiting on .-Bo|r%.$"))
     assert.same({}, Requests.Waiting())
   end)
 
@@ -137,6 +138,34 @@ describe("Requests", function()
     wow.fire("CHAT_MSG_SYSTEM", wow.secret)
     wow.fire("CHAT_MSG_SYSTEM", CY .. " rolls 99 (1-100)")
     assert.is_nil(Requests.List()[1].answer)
+  end)
+
+  it("counts a typed /roll for the newest call waiting, and a click's for its own call", function()
+    receive(B1)
+    receive(B2)
+    receive(L1)
+    receive(L2)
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 50 (1-100)")
+    local list = Requests.List()
+    assert.same({ 16800, nil, 16801, "Rolled" },
+      { list[1].item, list[1].answer, list[2].item, list[2].answer })
+    assert.is_true(Requests.Press(list[1].key, "roll"))
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 60 (1-100)")
+    assert.equal("Rolled", Requests.Find(list[1].key).answer)
+  end)
+
+  it("keeps each player's first roll on a call, and names who is still to roll", function()
+    local names = "Ana Vale,Bo Marsh,Zoé Brûlé,Cy Orchard"
+    receive("B;s7k2m4;1/2;1792001100;SA0001;1792001100;Lucifron;16800;SR;" .. names)
+    receive("L;s7k2m4;1;1792001130;SR;1;" .. names)
+    wow.fire("CHAT_MSG_SYSTEM", BO .. " rolls 10 (1-100)")
+    wow.fire("CHAT_MSG_SYSTEM", ZOE .. " rolls 87 (1-100)")
+    wow.fire("CHAT_MSG_SYSTEM", BO .. " rolls 100 (1-100)") -- a second roll doesn't count
+    local text = Requests.List()[1].text
+    assert.truthy(text:find("the highest so far%. Waiting on .-Ana|r and .-Cy|r%.$"))
+    wow.fire("CHAT_MSG_SYSTEM", ANA .. " rolls 91 (1-100)")
+    text = Requests.List()[1].text
+    assert.truthy(text:find("You rolled .-87|r%. Waiting on .-Cy|r%.$"))
   end)
 
   it("tells an open roll's roller good luck", function()

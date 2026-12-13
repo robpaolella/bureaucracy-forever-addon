@@ -100,12 +100,32 @@ local function who(call)
   return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
 end
 
--- What the player's own rolls and the highest of the others' show, per request key (a re-roll is a new
--- call, so a new key): { mine, best }. Kept for this session.
+-- What the player's own roll and the others' show, per request key (a re-roll is a new call, so a new
+-- key): { mine, others = { [bare name] = their first roll } }. Like the loot master's count, a player's
+-- first roll on a call is the one that counts. Kept for this session.
 local rolls = {}
 local clicked = {} -- by key: Roll was pressed and the game's roll line hasn't come yet
 
 local function keyOf(owner, sid, copy, call) return table.concat({ owner, sid, copy, call }, ";") end
+
+-- " Waiting on A and B.": those the call names who haven't rolled (their first names; past two, the rest
+-- counted). A Pass by someone else isn't told to a member's copy, so a player who passed still counts.
+local function waitingOn(call, seen)
+  local left = {}
+  for _, name in ipairs(call.names) do
+    if not ns.IsPlayer(name) and not (seen.others or {})[ns.Rules.Bare(name)] then
+      left[#left + 1] = name
+    end
+  end
+  if #left == 0 then return "" end
+  local words = {}
+  for i = 1, math.min(#left, #left > 3 and 2 or 3) do
+    words[i] = ns.Window.ClassColour(left[i]) .. plain(left[i]:match("^%S+")) .. "|r"
+  end
+  if #left > 3 then words[3] = (#left - 2) .. " more" end
+  local last = table.remove(words)
+  return " Waiting on " .. (#words > 0 and table.concat(words, ", ") .. " and " or "") .. last .. "."
+end
 
 -- One copy's open call as a request, or nil when the player isn't in it or it isn't a roll call.
 local function rollRequest(session, held)
@@ -132,10 +152,11 @@ local function rollRequest(session, held)
     local words = "You rolled " .. strong(seen.mine)
     if call.mode == "OPEN" then
       request.text = words .. ". Good luck!"
-    elseif seen.mine >= (seen.best or 0) then
-      request.text = words .. ", the highest so far."
     else
-      request.text = words .. "."
+      local best = 0
+      for _, roll in pairs(seen.others or {}) do best = math.max(best, roll) end
+      request.text = words .. (seen.mine >= best and ", the highest so far." or ".")
+        .. waitingOn(call, seen)
     end
   elseif call.mode == "OPEN" then
     request.text = "Nobody reserved it. Anyone can roll."
@@ -193,10 +214,9 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
   if ns.IsPlayer(name) then
     local target
     for _, request in ipairs(open) do
-      if clicked[request.key] and not request.answer then target = request end
-    end
-    for _, request in ipairs(open) do
-      if not target and not request.answer then target = request end
+      if not request.answer and (clicked[request.key] or not (target and clicked[target.key])) then
+        target = request
+      end
     end
     if target then
       clicked[target.key] = nil
@@ -210,9 +230,10 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
         if ns.Rules.Bare(each) == ns.Rules.Bare(name) then named = true end
       end
       if named then
-        rolls[request.key] = rolls[request.key] or {}
-        local seen = rolls[request.key]
-        seen.best = math.max(seen.best or 0, roll)
+        local seen = rolls[request.key] or {}
+        rolls[request.key] = seen
+        seen.others = seen.others or {}
+        seen.others[ns.Rules.Bare(name)] = seen.others[ns.Rules.Bare(name)] or roll
       end
     end
   end
