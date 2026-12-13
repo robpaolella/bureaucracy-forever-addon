@@ -715,6 +715,9 @@ end
 -- Why the last choice on the award was refused, in the row's words, or nil.
 function Popup.Refusal(key) return refusals[key] end
 
+-- A refusal's words for why (the loot list's notes, #245), or nil when it has none.
+function Popup.RefusalText(why) return REFUSALS[why] end
+
 -- The chat the add-on posts its lines in now, by the words officers see: raid chat in a raid
 -- group, party chat in a party or alone.
 function Popup.ChatName() return IsInRaid() and "raid chat" or "party chat" end

@@ -34,13 +34,13 @@ describe("the loot list", function()
 
   local function tree(fields)
     local t = {
-      formatVersion = 1, raid = "raid00001", code = "HY0001", env = "staging", name = "Hyjal Summit",
+      formatVersion = 1, raid = "raid00001", code = "SHY001", env = "staging", name = "Hyjal Summit",
       startsAt = 1792000000, durationMin = 240, generated = 1791990000,
       addon = { version = "0.1.0", url = "https://example.invalid/addon" },
       officers = { ME, CORWIN },
       bosses = {
-        { id = "ane", name = "Anetheron", trash = false, items = { 1, 2, 3, 4, 5, 6, 7 } },
-        { id = "kaz", name = "Kaz'rogal", trash = false, items = { 8 } },
+        { id = "b_anetheron", name = "Anetheron", trash = false, items = { 1, 2, 3, 4, 5, 6, 7 } },
+        { id = "b_kazrogal", name = "Kaz'rogal", trash = false, items = { 8 } },
       },
       reserves = {
         [1] = { holder(CORWIN, "SR") },
@@ -186,7 +186,7 @@ describe("the loot list", function()
     it("counts an award already made, as the pop-up does", function()
       ns.Raids.Load(assert(ns.Snapshot.Validate(tree({ awards = {
         { key = "a1", item = 2, user = "maelisthornbury", char = MAELIS, method = "HR", at = 1791999000,
-          boss = "ane", voided = false },
+          boss = "b_anetheron", voided = false },
       } }), "0.1.0")), "pasted")
       hold(2)
       assert.same({ "Soft reserve: " .. BRANNOC .. ". Award?" }, answers())
@@ -548,6 +548,308 @@ describe("the loot list", function()
         section.empty.sentence:GetText())
       assert.equal("0", loot.tabs.segments[1].count:GetText())
       assert.equal("Loot master: " .. BRANNOC .. " (not an officer)", strip(section.master:GetText()))
+    end)
+  end)
+
+  describe("Award and Disenchant/bank (#245)", function()
+    local function ops()
+      local list = {}
+      for _, op in ipairs(ns.Records.Ops("raid00001")) do list[#list + 1] = op end
+      return list
+    end
+    local function lines()
+      local list = {}
+      for _, m in ipairs(wow.sent) do list[#list + 1] = m.text end
+      return list
+    end
+    -- How many times op went out to the other officers.
+    local function sent(op)
+      local n = 0
+      for _, m in ipairs(wow.addonMessages) do
+        local chunk = ns.Sync.ParseChunk(m.text)
+        if chunk and chunk.piece == ns.OpText.Encode(op) then n = n + 1 end
+      end
+      return n
+    end
+    local function press(button)
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+    local function words(row)
+      local list = {}
+      for _, key in ipairs({ "pick", "award", "db" }) do
+        if row[key]:IsShown() then list[#list + 1] = row[key].label:GetText() end
+      end
+      return list
+    end
+    -- Item 1 drops from both bosses, so a copy of it has no boss.
+    local BOTH = { bosses = {
+      { id = "b_anetheron", name = "Anetheron", trash = false, items = { 1, 2, 3, 4, 5, 6, 7 } },
+      { id = "b_kazrogal", name = "Kaz'rogal", trash = false, items = { 1, 8 } },
+    } }
+
+    it("shows Award on one winner, only Disenchant/bank on a roll-off, right-aligned 6 apart", function()
+      load()
+      for _, item in ipairs({ 1, 2, 3, 4, 6 }) do hold(item) end
+      open()
+      local rows = drawn()
+      assert.same({ "Award", "Disenchant/bank" }, words(rows[1]))
+      assert.same({ "Award", "Disenchant/bank" }, words(rows[2]))
+      assert.same({ "Disenchant/bank" }, words(rows[3]))
+      assert.same({ "Disenchant/bank" }, words(rows[4]))
+      assert.same({ "Disenchant/bank" }, words(rows[5]))
+      local award, db = rows[1].award, rows[1].db
+      assert.equal("primary", award.kind)
+      assert.equal("secondary", db.kind)
+      assert.is_true(award.small and db.small)
+      assert.same({ "RIGHT", rows[1], "TOPRIGHT", -10 }, { db.points[1].point, db.points[1].relativeTo,
+        db.points[1].relativePoint, db.points[1].x })
+      assert.equal(("Disenchant/bank"):len() * 6 + 20, db:GetWidth())
+      assert.equal(-10 - db:GetWidth() - 6, award.points[1].x)
+      assert.is_true(award:IsEnabled())
+    end)
+
+    it("greys Disenchant/bank until a pick is remembered, then names the pick in its tooltip", function()
+      load()
+      hold(1)
+      open()
+      local db = drawn()[1].db
+      assert.is_false(db:IsEnabled())
+      assert.equal("Choose who gets disenchant/bank items first.", db.reason)
+      assert.equal("tooltip", db.reasonIn)
+      assert.same({ ns.Kit.Color("fg-3") }, { unpack(db.label.textColor, 1, 3) })
+      assert.same({ nil, "not ready" }, { ns.Loot.Act(ns.Loot.Rows()[1].key, "db") })
+      assert(ns.Popup.SetDBPick(DORAN))
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.is_true(db:IsEnabled())
+      assert.is_nil(db.reason)
+      assert.equal("Award to the raid's disenchant/bank pick, " .. DORAN .. ".", db.tip)
+      db.scripts.OnEnter(db)
+      for _, hook in ipairs(db.hooks.OnEnter) do hook(db) end
+      assert.is_true(GameTooltip:IsShown())
+    end)
+
+    it("awards a held copy: recorded, sent and announced once, and it moves to the owed ledger", function()
+      load()
+      local id = hold(2)
+      hold(6)
+      open()
+      assert.equal("2", ns.Loot.drawn.tabs.segments[1].count:GetText())
+      press(drawn()[1].award)
+      local list = ops()
+      assert.equal(1, #list)
+      assert.same({ "award", MAELIS, "HR", "b_anetheron", 2 }, { list[1].type, list[1].char, list[1].method,
+        list[1].boss, list[1].item })
+      assert.equal(1, #lines())
+      assert.truthy(lines()[1]:find(MAELIS, 1, true))
+      assert.same({ "owed", MAELIS }, { ns.Drops.Get(id).state, ns.Drops.Get(id).char })
+      assert.same({ id }, { ns.Owed.List()[1].id })
+      assert.equal(1, #drawn())
+      assert.equal("1", ns.Loot.drawn.tabs.segments[1].count:GetText())
+      assert.equal(1, sent(list[1])) -- sent to the other officers
+    end)
+
+    it("posts the lines waiting from a boss fight before the award's own", function()
+      load()
+      hold(2)
+      ns.db.waitingLines = { { line = "an earlier line", what = "Award line", at = 1 } }
+      open()
+      press(drawn()[1].award)
+      assert.equal("an earlier line", lines()[1])
+      assert.equal(2, #lines())
+      assert.same({}, ns.Owed.Waiting())
+    end)
+
+    it("asks which boss for a held copy with none, then awards with the boss picked", function()
+      load(BOTH)
+      local id = hold(1)
+      assert.is_nil(ns.Drops.Get(id).boss)
+      ns.db.waitingLines = { { line = "an earlier line", what = "Award line", at = 1 } }
+      open()
+      local award = drawn()[1].award
+      press(award)
+      assert.equal("an earlier line", lines()[1]) -- the click posted them, before asking
+      assert.equal(0, #ops())
+      local menu = ns.Loot.bossMenu
+      assert.is_true(menu:IsShown())
+      assert.equal(award, menu.anchor)
+      assert.same({ "Which boss dropped this?", "Anetheron", "Kaz'rogal" },
+        { menu.rows[1].text:GetText(), menu.rows[2].text:GetText(), menu.rows[3].text:GetText() })
+      assert.equal("disabled", menu.rows[1].state)
+      wow.click(function() menu.rows[3].scripts.OnClick(menu.rows[3]) end)
+      assert.is_false(menu:IsShown())
+      local list = ops()
+      assert.same({ 1, "b_kazrogal", CORWIN, "SR" }, { #list, list[1].boss, list[1].char, list[1].method })
+      assert.equal("owed", ns.Drops.Get(id).state)
+    end)
+
+    it("asks nothing when the boss is known", function()
+      load()
+      hold(2)
+      assert.is_nil(ns.Loot.BossMenu(ns.Loot.Rows()[1].key))
+    end)
+
+    it("hands a corpse copy over directly, recorded and announced once", function()
+      load()
+      corpse({ { id = 2 }, { id = 6 } })
+      open()
+      local rows = drawn()
+      assert.same({ "Award", "Disenchant/bank" }, words(rows[1]))
+      press(rows[1].award)
+      assert.same({ { slot = 1, candidate = 3 } }, wow.gives)
+      local list = ops()
+      assert.same({ 1, MAELIS, "b_anetheron" }, { #list, list[1].char, list[1].boss })
+      assert.equal(1, #lines())
+      assert.equal(1, sent(list[1]))
+      assert.equal(1, #drawn()) -- the copy being given leaves the list
+      -- The old pop-up can't hand the same copy out again.
+      local again
+      wow.click(function() again = { ns.Popup.Give(1, 2, MAELIS) } end)
+      assert.is_nil(again[1])
+      assert.equal(1, #ops())
+      assert.equal(1, #wow.gives)
+    end)
+
+    it("asks which boss at a corpse whose items point to no one boss, then hands over", function()
+      load(BOTH)
+      corpse({ { id = 1 } })
+      open()
+      press(drawn()[1].award)
+      assert.equal(0, #wow.gives)
+      local menu = ns.Loot.bossMenu
+      assert.is_true(menu:IsShown())
+      wow.click(function() menu.rows[2].scripts.OnClick(menu.rows[2]) end)
+      assert.same({ { slot = 1, candidate = 2 } }, wow.gives)
+      assert.same({ "b_anetheron", CORWIN }, { ops()[1].boss, ops()[1].char })
+      assert.equal("b_anetheron", ns.Popup.WindowBoss())
+    end)
+
+    it("gives Disenchant/bank to the remembered pick, from the bags and at the corpse", function()
+      load()
+      local id = hold(6)
+      corpse({ { id = 3 } })
+      assert(ns.Popup.SetDBPick(DORAN))
+      open()
+      press(drawn()[1].db)
+      local list = ops()
+      assert.same({ "DISENCHANT_BANK", nil, "b_anetheron" }, { list[1].method, list[1].char, list[1].boss })
+      assert.same({ "owed", DORAN }, { ns.Drops.Get(id).state, ns.Drops.Get(id).char })
+      press(drawn()[1].db)
+      assert.same({ { slot = 1, candidate = 7 } }, wow.gives)
+      assert.same({ 2, "DISENCHANT_BANK" }, { #ops(), ops()[2].method })
+      assert.equal(2, #lines())
+      assert.equal(0, #drawn())
+    end)
+
+    it("leaves the row and says why when the pick can't be handed the item", function()
+      load()
+      local others = {}
+      for _, name in ipairs(wow.state.group) do
+        if name ~= DORAN then others[#others + 1] = name end
+      end
+      assert(ns.Popup.SetDBPick(DORAN))
+      corpse({ { id = 2, candidates = others } })
+      open()
+      press(drawn()[1].db)
+      assert.same({}, wow.gives)
+      assert.equal(0, #ops())
+      assert.equal(0, #lines())
+      local row = drawn()[1]
+      assert.is_true(row.note:IsShown())
+      assert.equal("The game won't let them receive it now (usually: not nearby when the boss died).",
+        row.note:GetText())
+      assert.same({ ns.Kit.Color("warn") }, { unpack(row.note.textColor, 1, 3) })
+      assert.same({ row, 10, -48 }, { row.note.points[1].relativeTo, row.note.points[1].x,
+        row.note.points[1].y })
+      assert.equal(48 + 2 * 12 + 8, row:GetHeight()) -- the note wraps to two lines beside the actions
+      -- A click that works clears it.
+      press(row.award)
+      assert.equal(1, #wow.gives)
+      assert.is_nil(ns.Loot.Note("slot:1:" .. link(2)))
+    end)
+
+    it("in a boss fight, awards a held copy with its line waiting, and leaves the corpse's", function()
+      load()
+      local id = hold(2)
+      corpse({ { id = 1 } })
+      open()
+      wow.bossFight(true)
+      wow.advance(1)
+      press(drawn()[1].award)
+      assert.equal("owed", ns.Drops.Get(id).state)
+      assert.equal(0, #lines())
+      assert.equal(1, #ns.Owed.Waiting())
+      press(drawn()[1].award)
+      assert.same({}, wow.gives)
+      assert.equal(1, #ops())
+      assert.equal("Chat is locked in the boss fight. Hand it out when the fight ends.",
+        drawn()[1].note:GetText())
+    end)
+
+    it("says It couldn't be done. for a refusal with no words of its own", function()
+      load()
+      local id = hold(2)
+      local award = ns.Owed.Award
+      ns.Owed.Award = function() return nil, "something new" end
+      open()
+      press(drawn()[1].award)
+      ns.Owed.Award = award
+      assert.equal("It couldn't be done.", ns.Loot.Note(id))
+      assert.equal("It couldn't be done.", drawn()[1].note:GetText())
+      assert.equal("held", ns.Drops.Get(id).state)
+    end)
+
+    it("greys every button for another officer, with the reason", function()
+      load()
+      assert(ns.Popup.SetDBPick(DORAN))
+      wow.state.lootMethod = { "master", nil, 2 }
+      corpse({ { id = 2 } })
+      open()
+      local row = drawn()[1]
+      for _, button in ipairs({ row.award, row.db }) do
+        assert.is_false(button:IsEnabled())
+        assert.equal("Only the loot master can award.", button.reason)
+      end
+      assert.same({ nil, "not ready" }, { ns.Loot.Act(ns.Loot.Rows()[1].key, "award") })
+      assert.same({}, wow.gives)
+    end)
+
+    it("greys an unresolved copy's Disenchant/bank until the copy is picked", function()
+      load()
+      assert(ns.Popup.SetDBPick(DORAN))
+      wow.state.bagsUnread = true
+      local a = assert(ns.Drops.Record({ item = 2, link = link(2), corpse = "c1", index = 1 }))
+      local b = assert(ns.Drops.Record({ item = 2, link = link(2), corpse = "c1", index = 2 }))
+      assert(ns.Drops.Take(a))
+      assert(ns.Drops.Take(b))
+      wow.state.bagsUnread = false
+      wow.state.bags[0][4] = { id = 2, link = link(2), guid = "gA" }
+      wow.state.bags[0][5] = { id = 2, link = link(2), guid = "gB" }
+      wow.fire("BAG_UPDATE", 0)
+      wow.advance(1)
+      open()
+      local row = drawn()[1]
+      assert.same({ "Pick the copy", "Disenchant/bank" }, words(row))
+      assert.is_true(row.pick:IsEnabled())
+      assert.is_false(row.db:IsEnabled())
+      assert.equal("Pick which copy it is first.", row.db.reason)
+      assert(ns.Loot.Pick(a, "gA"))
+      wow.advance(1)
+      row = drawn()[1]
+      assert.same({ "Award", "Disenchant/bank" }, words(row))
+      assert.is_true(row.db:IsEnabled())
+    end)
+
+    it("leaves roll-offs to the old pop-up at the corpse, unchanged", function()
+      load()
+      corpse({ { id = 3 }, { id = 6 } })
+      open()
+      assert.same({ "Disenchant/bank" }, words(drawn()[1]))
+      local model = assert(ns.Popup.Build())
+      assert.same({ "roll", "Call roll (2)", true }, { model.rows[1].buttons[1].action,
+        model.rows[1].buttons[1].text, model.rows[1].buttons[1].enabled })
+      assert.equal("openroll", model.rows[2].buttons[1].action)
     end)
   end)
 
