@@ -352,9 +352,13 @@ describe("the toolkit's controls (#272)", function()
 
     it("keeps Copy awards on Award's row, right of its reason, at 60%, 100% and 140%, measured or not", function()
       for _, stuck in ipairs({ false, true }) do
-        firstPage()
+        ns = wow.start()
+        Kit, C = ns.Kit, ns.KitControls
         wow.state.fontsStuck = stuck
+        wow.slash("/bf toolkit")
+        if not stuck then ready() end
         local award, copy = disabledRow()
+        if not stuck then assert.is_true(copy:GetWidth() > 0) end
         for _, scale in ipairs({ 0.6, 1.0, 1.4 }) do
           ns.KitSample.SetScale(scale)
           -- a place hung off the reason line moves with the card, so it is the same at each scale
