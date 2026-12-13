@@ -40,6 +40,11 @@ function Session.Register(kind, def)
   kinds[kind] = def
 end
 
+-- A registered kind's definition, or nil: #242 and #225 encode and decode with it.
+function Session.Kind(kind)
+  return kinds[kind]
+end
+
 -- Stamps (spec 10.7): Unix seconds, strictly increasing within a sequence, given when a message
 -- leaves the queue. A sequence is named by its key (such as one item copy's, or a player's per call);
 -- last holds each one's last stamp, for #242 to save and restore.
@@ -121,7 +126,10 @@ function Session.Send(kind, fields, options)
     local provisional = {}
     for name, spec in pairs(stamps) do provisional[name] = type(spec) == "number" and spec or time() end
     local body = def.encode(fields, provisional)
-    if #body > WHOLE then
+    -- What its own kind's decode would refuse, such as a name with a ",", is never sent.
+    if not def.decode(body) then
+      why = "it is malformed"
+    elseif #body > WHOLE then
       size = #ns.Sync.Cut(body)
       if not CHUNKED[kind] then
         why = "it is too long"
@@ -245,3 +253,333 @@ end
 ns.On("CHAT_MSG_ADDON", function(prefix, body, channel, sender)
   Session.Receive(prefix, body, channel, sender)
 end)
+
+-- The session's own kinds (spec 10.8 to 10.10; #308): B drops, L call, R result, X Pass, C
+-- catch-up request, E sessions summary and P presence. Each is its codec, its sender rule (10.9,
+-- by the sender the game reports, never a name inside the message) and its key in 10.6's table;
+-- what an accepted B, L, R or X does is the session store's revision rule (SessionStore). Decoded
+-- fields carry their kind; a field that breaks 10.8's rules makes the whole message malformed.
+local escape, unescape = ns.OpText.Escape, ns.OpText.Unescape
+
+local MAX_NAME = 49   -- bytes: 12 + 1 + 12 two-byte letters (9.1a)
+local MAX_BOSS = 64   -- bytes, escaped
+local MAX_KEY = 24
+local MAX_VERSION = 32
+local MAX_SESSIONS = 100
+local CATCH_UP_WAIT = 30 -- seconds between two catch-up requests answered from one sender
+
+-- The body's fields, unescaped, when it has exactly count of them; else nil.
+local function split(body, count)
+  local fields = {}
+  for field in (body .. ";"):gmatch("([^;]*);") do
+    fields[#fields + 1] = unescape(field)
+    if not fields[#fields] then return nil end
+  end
+  return #fields == count and fields or nil
+end
+
+-- Escapes and joins the values; a nil one is an empty field.
+local function join(values, count)
+  local parts = {}
+  for i = 1, count do parts[i] = escape(values[i]) end
+  return table.concat(parts, ";")
+end
+
+local function sid(text)
+  return #text == 6 and not text:find("[^a-z0-9]") and text or nil
+end
+
+-- A whole number of at most digits digits, from min to max; nil otherwise.
+local function number(text, digits, min, max)
+  if not text:find("^%d+$") or #text > digits or text:find("^0%d") then return nil end
+  local n = tonumber(text)
+  return n >= min and n <= (max or n) and n or nil
+end
+
+local function stamp(text) return number(text, 10, 1) end
+
+local function name(text)
+  return text ~= "" and #text <= MAX_NAME and not text:find("[,=]") and text or nil
+end
+
+-- A list of names separated by ",": a table, or nil when any is malformed. Empty: no names.
+local function names(text)
+  local list = {}
+  if text == "" then return list end
+  for each in (text .. ","):gmatch("([^,]*),") do
+    if not name(each) or #list == 40 then return nil end
+    list[#list + 1] = each
+  end
+  return list
+end
+
+-- The names as one field. A name with "," or "=" can't be told apart in it, so the list is then
+-- written as a lone "=", which no decode accepts: Session.Send refuses it.
+local function joinNames(list)
+  for _, each in ipairs(list or {}) do
+    if each:find("[,=]") then return "=" end
+  end
+  return table.concat(list or {}, ",")
+end
+
+-- The escaped text cut to at most limit bytes, never inside a UTF-8 character or a %XX.
+local function cut(text, limit)
+  if #text <= limit then return text end
+  local stop = limit
+  while text:byte(stop + 1) >= 0x80 and text:byte(stop + 1) <= 0xBF do stop = stop - 1 end
+  if text:sub(stop, stop) == "%" then stop = stop - 1
+  elseif text:sub(stop - 1, stop - 1) == "%" then stop = stop - 2 end
+  return text:sub(1, stop)
+end
+
+-- A stamped field: the stamp given as it leaves the queue, else the one the fields keep.
+local function stamped(f, stamps, field)
+  return (stamps and stamps[field]) or f[field]
+end
+
+local ANSWERS = { HR = true, SR = true, OPEN = true }
+local MODES = { HR = true, SR = true, OPEN = true, LC = true }
+local METHODS = { HR = true, SR = true, MAIN_SPEC = true, OFF_SPEC = true, OPEN_ROLL = true,
+  DISENCHANT_BANK = true, LOOT_COUNCIL = true }
+
+local codecs = {}
+
+-- B;sid;copy/copies;rev;raid;at;boss;item;answer;names
+codecs.B = {
+  encode = function(f, stamps)
+    local body = join({ "B", f.sid, f.copy .. "/" .. f.copies, stamped(f, stamps, "rev"), f.raid,
+      stamped(f, stamps, "at") }, 6)
+    return body .. ";" .. cut(escape(f.boss), MAX_BOSS) .. ";"
+      .. join({ f.item, f.answer, joinNames(f.names) }, 3)
+  end,
+  decode = function(body)
+    local v = split(body, 10)
+    if not v or #escape(v[7]) > MAX_BOSS then return nil end
+    local copy, copies = v[3]:match("^(%d+)/(%d+)$")
+    local f = { kind = "B", sid = sid(v[2]), copy = copy and number(copy, 2, 1, 40),
+      copies = copies and number(copies, 2, 1, 40), rev = stamp(v[4]), at = stamp(v[6]),
+      item = number(v[8], 7, 1), answer = ANSWERS[v[9]] and v[9], names = names(v[10]) }
+    if not (f.sid and f.copy and f.copies and f.copy <= f.copies and f.rev and f.at and f.item
+      and f.answer and f.names) then return nil end
+    -- HR and SR name their holders; an open roll names none.
+    if (#f.names == 0) ~= (f.answer == "OPEN") then return nil end
+    if v[5] ~= "" and not v[5]:find("^[PS]%w%w%w%w%w$") then return nil end
+    f.raid = v[5] ~= "" and v[5] or nil
+    f.boss = v[7] ~= "" and v[7] or nil
+    return f
+  end,
+}
+
+-- L;sid;copy;rev;mode;round;names
+codecs.L = {
+  encode = function(f, stamps)
+    return join({ "L", f.sid, f.copy, stamped(f, stamps, "rev"), f.mode, f.round,
+      joinNames(f.names) }, 7)
+  end,
+  decode = function(body)
+    local v = split(body, 7)
+    if not v then return nil end
+    local f = { kind = "L", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), rev = stamp(v[4]),
+      mode = MODES[v[5]] and v[5], round = number(v[6], 2, 1, 99), names = names(v[7]) }
+    return f.sid and f.copy and f.rev and f.mode and f.round and f.names and f or nil
+  end,
+}
+
+-- R;sid;copy;rev;outcome;method;roll;winner;key: A awarded, or N no result (an undo or a call ended).
+codecs.R = {
+  encode = function(f, stamps)
+    return join({ "R", f.sid, f.copy, stamped(f, stamps, "rev"), f.outcome, f.method, f.roll, f.winner,
+      f.key }, 9)
+  end,
+  decode = function(body)
+    local v = split(body, 9)
+    if not v then return nil end
+    local f = { kind = "R", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), rev = stamp(v[4]),
+      outcome = v[5] }
+    if not (f.sid and f.copy and f.rev) then return nil end
+    if f.outcome == "N" then
+      return v[6] == "" and v[7] == "" and v[8] == "" and v[9] == "" and f or nil
+    end
+    if f.outcome ~= "A" or not METHODS[v[6]] or v[9] == "" or #v[9] > MAX_KEY then
+      return nil
+    end
+    f.method, f.key = v[6], v[9]
+    if v[7] ~= "" then
+      f.roll = number(v[7], 3, 1, 100)
+      if not f.roll or f.method == "LOOT_COUNCIL" then return nil end
+    elseif f.method == "OPEN_ROLL" then
+      return nil
+    end
+    -- Disenchant/bank has no winner; every other method has one.
+    if (v[8] == "") ~= (f.method == "DISENCHANT_BANK") then return nil end
+    if v[8] ~= "" then
+      f.winner = name(v[8])
+      if not f.winner then return nil end
+    end
+    return f
+  end,
+}
+
+-- X;sid;copy;call;at
+codecs.X = {
+  encode = function(f, stamps)
+    return join({ "X", f.sid, f.copy, f.call, stamped(f, stamps, "at") }, 5)
+  end,
+  decode = function(body)
+    local v = split(body, 5)
+    if not v then return nil end
+    local f = { kind = "X", sid = sid(v[2]), copy = number(v[3], 2, 1, 40), call = stamp(v[4]),
+      at = stamp(v[5]) }
+    return f.sid and f.copy and f.call and f.at and f or nil
+  end,
+}
+
+codecs.C = {
+  encode = function() return "C" end,
+  decode = function(body) return body == "C" and { kind = "C" } or nil end,
+}
+
+-- E;at;council;sessions, sessions as sid:digest separated by ",".
+codecs.E = {
+  encode = function(f, stamps)
+    local list = {}
+    for i, entry in ipairs(f.sessions) do list[i] = entry.sid .. ":" .. entry.digest end
+    return join({ "E", stamped(f, stamps, "at"), f.council, table.concat(list, ",") }, 4)
+  end,
+  decode = function(body)
+    local v = split(body, 4)
+    if not v then return nil end
+    local f = { kind = "E", at = stamp(v[2]), council = v[3] ~= "" and stamp(v[3]) or nil, sessions = {} }
+    if not f.at or (v[3] ~= "" and not f.council) then return nil end
+    if v[4] == "" then return f end
+    for entry in (v[4] .. ","):gmatch("([^,]*),") do
+      local id, digest = entry:match("^(%w+):(%x+)$")
+      if not (id and sid(id) and #digest == 8 and not digest:find("%u")) then return nil end
+      f.sessions[#f.sessions + 1] = { sid = id, digest = digest }
+      if #f.sessions > MAX_SESSIONS then return nil end
+    end
+    return f
+  end,
+}
+
+-- A version 10.11 can read: a dotted number (2.0.0), then nothing or a suffix after "-" or "+"
+-- (2.1.0-rc1).
+local function readable(version)
+  local rest, dots = version:match("^%d+(.*)$"), 0
+  while rest and rest:find("^%.%d") do
+    rest, dots = rest:gsub("^%.%d+", ""), dots + 1
+  end
+  return rest ~= nil and dots > 0 and (rest == "" or rest:find("^[%-%+][%w%.%+%-]+$") ~= nil)
+end
+
+-- P;reply;version: reply 1 asks for answers, 0 is one (10.11).
+codecs.P = {
+  encode = function(f) return join({ "P", f.reply, f.version }, 3) end,
+  decode = function(body)
+    local v = split(body, 3)
+    if not v or (v[2] ~= "0" and v[2] ~= "1") then return nil end
+    local version = v[3]
+    if #version > MAX_VERSION or not readable(version) then return nil end
+    return { kind = "P", reply = tonumber(v[2]), version = version }
+  end,
+}
+
+local function onGroup(channel)
+  return channel == "RAID" or channel == "PARTY"
+end
+
+-- Sent on the group channel by the game-named loot master (none with master loot off).
+local function fromLootMaster(sender, channel)
+  if not onGroup(channel) then return false, "it didn't come on the group channel" end
+  local master = ns.Roles.LootMaster()
+  if not master then return false, "master loot is off" end
+  if sender ~= master then return false, "they aren't the loot master" end
+  return true
+end
+
+-- B, L and R: from the loot master, for a session of theirs that hasn't ended.
+local function ownSession(f, sender, channel)
+  local ok, why = fromLootMaster(sender, channel)
+  if not ok then return false, why end
+  if ns.SessionStore.Ended(sender, f.sid) then return false, "session " .. f.sid .. " has ended" end
+  return true
+end
+
+-- Whispered to this copy while its player is the loot master.
+local function toLootMaster(channel)
+  if channel ~= "WHISPER" then return false, "it wasn't whispered" end
+  if not ns.IsPlayer(ns.Roles.LootMaster()) then return false, "this player isn't the loot master" end
+  return true
+end
+
+-- X: whispered to the loot master's copy by a group member who may answer the copy's open call.
+local function mayAnswer(f, sender, channel)
+  local ok, why = toLootMaster(channel)
+  if not ok then return false, why end
+  if not ns.Hub.InGroup(sender) then return false, "they aren't in the group" end
+  local call = ns.SessionStore.OpenCall(ns.Roles.LootMaster(), f.sid, f.copy)
+  if not call or call.rev ~= f.call then return false, "call " .. f.call .. " isn't open" end
+  if call.mode == "OPEN" or call.mode == "LC" then return true end
+  for _, each in ipairs(call.names) do
+    if each == sender then return true end
+  end
+  return false, "they aren't named in the call"
+end
+
+-- When each sender's last catch-up request was accepted.
+local asked = {}
+
+local rules = {
+  B = ownSession, L = ownSession, R = ownSession,
+  E = function(_, sender, channel) return fromLootMaster(sender, channel) end,
+  X = mayAnswer,
+  C = function(_, sender, channel)
+    local ok, why = toLootMaster(channel)
+    if not ok then return false, why end
+    if not ns.Hub.InGroup(sender) then return false, "they aren't in the group" end
+    if asked[sender] and GetTime() - asked[sender] < CATCH_UP_WAIT then
+      return false, "they asked less than " .. CATCH_UP_WAIT .. " seconds ago"
+    end
+    return true
+  end,
+  -- The game delivers GUILD messages only from the player's own guild, which is the check (10.11).
+  P = function(_, sender, channel)
+    if channel == "GUILD" then return true end
+    if not onGroup(channel) then return false, "presence only comes to the group or the guild" end
+    if not ns.Hub.InGroup(sender) then return false, "they aren't in the group" end
+    return true
+  end,
+}
+
+-- What an accepted one does: B, L, R and X go to the session store; C, E and P are handed to
+-- Session.onCatchUp(sender), Session.onSummary(fields, sender) and Session.onPresence(fields,
+-- sender, channel) when set (#242, #243).
+local applies = {
+  B = function(f, sender) ns.SessionStore.Apply(sender, f) end,
+  L = function(f, sender) ns.SessionStore.Apply(sender, f) end,
+  R = function(f, sender) ns.SessionStore.Apply(sender, f) end,
+  X = function(f, sender) ns.SessionStore.Answer(ns.Roles.LootMaster(), f, sender) end,
+  C = function(_, sender)
+    asked[sender] = GetTime()
+    if Session.onCatchUp then Session.onCatchUp(sender) end
+  end,
+  E = function(f, sender) if Session.onSummary then Session.onSummary(f, sender) end end,
+  P = function(f, sender, channel) if Session.onPresence then Session.onPresence(f, sender, channel) end end,
+}
+
+-- 10.6's keys: the newest listing per item copy, the newest call or result per item copy, the
+-- player's newest answer per call, one C, the newest E, the newest P per channel.
+local keys = {
+  B = function(f) return "listing:" .. f.sid .. ":" .. f.copy end,
+  L = function(f) return "stage:" .. f.sid .. ":" .. f.copy end,
+  R = function(f) return "stage:" .. f.sid .. ":" .. f.copy end,
+  X = function(f) return "answer:" .. f.sid .. ":" .. f.copy .. ":" .. f.call end,
+  C = function() return "C" end,
+  E = function() return "E" end,
+  P = function(_, to) return "P:" .. (to or "group") end,
+}
+
+for kind, codec in pairs(codecs) do
+  Session.Register(kind, { encode = codec.encode, decode = codec.decode, allow = rules[kind],
+    apply = applies[kind], key = keys[kind], guild = kind == "P" })
+end

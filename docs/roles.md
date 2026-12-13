@@ -3,7 +3,7 @@
 Every guild member can run the add-on (#206). This page is the rule for what each role's copy does with the
 officers' hidden sync messages (`BFLOOT1`: `O`, `Q`, `H`, `C`, `D`, `P`, `S`), as ADDON-SPEC 10.2a sets it.
 `Modules/Roles.lua` holds the mode, the officer check and the loot master; `Modules/Hub.lua` applies them.
-The loot session and council voting (later tasks) follow this page and add their rows.
+The loot session's messages (`BFSESS1`) have their own rules, below; council voting (#225) adds its rows.
 
 ## The two modes
 
@@ -54,6 +54,25 @@ A raid's officers are its snapshot's `officers` list. The sender of a message is
 The check runs before a chunk is kept for assembly and before any answer, so a refused sender costs nothing and
 gets no reply. Each refusal is logged (`/bf log`) with the kind, the sender and why; nothing shows in chat. The
 group check (a sender outside the group is ignored) and the version check run first, as before.
+
+## The loot session (`BFSESS1`)
+
+Every copy, in members' and officer mode alike, takes the loot session's messages (ADDON-SPEC 10.8 to 10.10;
+`Modules/Session.lua`, kept in `Modules/SessionStore.lua`). The `officers` list plays no part: the loot master is
+the one the game names (`Roles.LootMaster()`; none with master loot off), and each sender is the name the game
+reports, never one inside the message. A message that fails its rule is ignored and logged, never shown. Nothing
+in a session becomes an award operation: awards still travel as `BFLOOT1` `O` messages.
+
+| Message | Who may send it | A copy acts on it only if |
+| --- | --- | --- |
+| `B` drops, `L` call, `R` result | The game-named loot master | it came on the group channel from the game-named loot master, for a session that sender owns (a session is known by its owner and `sid`) and that hasn't ended |
+| `E` sessions summary | The game-named loot master | it came on the group channel from the game-named loot master |
+| `X` Pass | A group member, for themselves | it was whispered to this copy while its player is the loot master; the sender is in the group and may answer the call (named in it, or anyone in the group for an `OPEN` or `LC` call); `call` is the copy's open call |
+| `C` catch-up request | Any group member | it was whispered to this copy while its player is the loot master, by a group member; at most one per sender every 30 seconds |
+| `P` presence | Any copy in the group; any guild member on `GUILD` | on the group channel, the sender is in the group; on `GUILD`, any sender (the game delivers it only from the player's guild); never as a whisper |
+| `K` chunk | The game-named loot master | it came from the game-named loot master; the whole message is then checked as its kind |
+
+The council's kinds (`U`, `W`, `A`, `V`, `T`) add their rows with #225.
 
 ## Transitions
 
