@@ -51,5 +51,6 @@ Modules\Window.lua
 Modules\Minimap.lua
 Modules\RollPopup.lua
 Modules\Reload.lua
+Modules\ReloadPrompt.lua
 Modules\MembersLoot.lua
 Inbox.lua

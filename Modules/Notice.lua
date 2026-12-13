@@ -64,6 +64,14 @@ local function getHolder()
 end
 
 local function draw(notice)
+  -- A notice may decline at the moment it would show (view.onShow returns false): it is dropped. It
+  -- may give a view made now instead (a table), drawn in place of the one raised.
+  local now = notice.view.onShow and notice.view.onShow()
+  if now == false then
+    shown = nil
+    return showNext()
+  end
+  if type(now) == "table" then notice.view = now end
   local view = Notice.Drawable(notice.view)
   local parent = getHolder()
   shown = notice
@@ -95,7 +103,8 @@ end
 
 -- Shows a notice, or keeps it waiting (see the header). view: Kit.Notice's view ({ title, text, small,
 -- note, copy, actions = { { words, primary, onClick } }, width }); with no actions there is an OK. Any
--- action, or the close mark, closes the notice, then runs its onClick.
+-- action, or the close mark, closes the notice, then runs its onClick. view.onShow, when given, runs
+-- just before it is drawn; returning false drops it instead, and a view draws that one instead.
 function Notice.Raise(key, view)
   if shown and shown.key == key and not fighting and ready then
     local old = shown
@@ -113,6 +122,14 @@ function Notice.Raise(key, view)
   end
   waiting[#waiting + 1] = { key = key, view = view }
   showNext()
+end
+
+-- Takes down the notice under key, shown or waiting, when its reason has gone (#290).
+function Notice.Withdraw(key)
+  for i = #waiting, 1, -1 do
+    if waiting[i].key == key then table.remove(waiting, i) end
+  end
+  if shown and shown.key == key then shown.frame:Hide() end
 end
 
 -- For the tests: the notice on screen, or the next one waiting.
