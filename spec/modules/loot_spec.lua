@@ -371,7 +371,8 @@ describe("the loot list", function()
       local section = open()
       assert.is_table(section)
       local rows = drawn()
-      assert.same({ true, true, true, false, false },
+      -- It keeps its reserve's pill (the item is Maelis's hard reserve) beside Which copy?.
+      assert.same({ true, true, true, true, false },
         { rows[1].which:IsShown(), rows[1].bar:IsShown(), rows[1].pick:IsShown(), rows[1].hr:IsShown(),
           rows[1].inset:IsShown() })
       assert.equal("Pick the copy", rows[1].pick.label:GetText())
@@ -393,6 +394,32 @@ describe("the loot list", function()
       wow.click(function() inset.picks[2].scripts.OnClick(inset.picks[2]) end)
       assert.equal("held", ns.Drops.Get(a).state)
       assert.equal("gB", ns.Drops.Get(a).copy)
+      -- The other copy is then the other drop's: both rows are answered again.
+      assert.same({ "held", "gA" }, { ns.Drops.Get(b).state, ns.Drops.Get(b).copy })
+      wow.advance(1)
+      assert.same({ "Hard reserve: " .. MAELIS .. ". Award?", "Soft reserve: " .. BRANNOC .. ". Award?" },
+        answers())
+      assert.same({ false, false, false }, { drawn()[1].which:IsShown(), drawn()[2].which:IsShown(),
+        drawn()[1].inset:IsShown() })
+    end)
+
+    it("leaves the others to pick when more than one copy is still unclaimed", function()
+      load()
+      wow.state.bagsUnread = true
+      local ids = {}
+      for i = 1, 3 do
+        ids[i] = assert(ns.Drops.Record({ item = 6, link = link(6), corpse = "c1", index = i }))
+        assert(ns.Drops.Take(ids[i]))
+      end
+      wow.state.bagsUnread = false
+      for i = 1, 3 do wow.state.bags[0][i] = { id = 6, link = link(6), guid = "g" .. i } end
+      wow.fire("BAG_UPDATE", 0)
+      wow.advance(1)
+      assert.equal("The add-on can't tell the 3 copies apart. Pick one.", answers()[1])
+      assert.is_true(ns.Loot.Pick(ids[1], "g2"))
+      assert.same({ "held", "unresolved", "unresolved" },
+        { ns.Drops.Get(ids[1]).state, ns.Drops.Get(ids[2]).state, ns.Drops.Get(ids[3]).state })
+      assert.is_false(ns.Loot.Pick(ids[2], "g2")) -- that copy is taken
     end)
   end)
 
@@ -523,6 +550,12 @@ describe("the loot list", function()
       assert.equal("…", rows[1].name:GetText():match("…$"))
       assert.equal("Copy 1 of 3", rows[2].tag.text:GetText())
       assert.is_true(rows[2].answer.cut)
+      -- Hovering a cut row shows its whole words.
+      rows[1].scripts.OnEnter(rows[1])
+      assert.is_true(ns.Kit.sharedTooltip:IsShown())
+      assert.equal(rows[1].name, ns.Kit.sharedTooltip.owner)
+      rows[1].scripts.OnLeave(rows[1])
+      assert.is_false(ns.Kit.sharedTooltip:IsShown())
       -- The list stops at the window's foot and scrolls the rest.
       local list = ns.Loot.drawn.list
       assert.is_true(list.content:GetHeight() > list:GetHeight())

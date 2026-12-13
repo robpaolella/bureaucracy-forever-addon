@@ -429,6 +429,25 @@ local function newRow(parent)
     open[self.key] = not open[self.key] or nil
     ns.Window.Refresh()
   end)
+  -- Hovering a row shows the whole words of a cut name or answer, as the table does.
+  row:SetScript("OnEnter", function(self)
+    local lines, first = {}, nil
+    for _, text in ipairs({ self.name, self.answer }) do
+      if text.cut then
+        lines[#lines + 1] = text.whole
+        first = first or text
+      end
+    end
+    if not first then return end
+    Kit.ShowTooltip(first, lines)
+    Kit.sharedTooltip:ClearAllPoints()
+    Kit.sharedTooltip:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, -Kit.space.group)
+    self.tip = true
+  end)
+  row:SetScript("OnLeave", function(self)
+    if self.tip then Kit.HideTooltip() end
+    self.tip = nil
+  end)
 
   local inset = CreateFrame("Frame", nil, row)
   row.inset = inset
@@ -444,6 +463,27 @@ local function newRow(parent)
   return row
 end
 
+-- Picks the bag copy (its id) for an unresolved drop. When that leaves one other unresolved drop of
+-- the item and one bag copy no drop claims, the pairing is certain, so that copy is picked for it.
+function Loot.Pick(id, guid)
+  local drop = ns.Drops.Get(id)
+  if not drop or not ns.Drops.Pick(id, guid) then return false end
+  open[id] = nil
+  local others = {}
+  for _, d in ipairs(ns.Drops.List("unresolved")) do
+    if d.item == drop.item then others[#others + 1] = d end
+  end
+  local left = {}
+  for _, c in ipairs(unclaimed(drop.item)) do
+    if c.guid then left[#left + 1] = c end
+  end
+  if #others == 1 and #left == 1 and #unclaimed(drop.item) == 1 then
+    ns.Drops.Pick(others[1].id, left[1].guid)
+    open[others[1].id] = nil
+  end
+  return true
+end
+
 -- The inset's bag buttons: one per copy the loot master can pick.
 local function copyButton(row, i)
   local inset = row.inset
@@ -451,7 +491,7 @@ local function copyButton(row, i)
     inset.copies[i] = KitControls.Button(inset, "secondary", "Bag 1, slot 1", { small = true,
       ground = "ink-850", onClick = function(self)
         local id = row.model and row.model.drop
-        if id and self.guid and ns.Drops.Pick(id, self.guid) then open[row.key] = nil end
+        if id and self.guid then Loot.Pick(id, self.guid) end
         ns.Window.Refresh()
       end })
   end
@@ -508,7 +548,6 @@ local function fillRow(row, model, first)
   paintIcon(row.icon, model)
   row.hr:SetShown(model.kind == "hr" or model.kind == "hrroll")
   row.sr:SetShown(model.kind == "sr" or model.kind == "srroll")
-  if model.unresolved then row.hr:Hide() row.sr:Hide() end
   row.tag:SetShown(model.copy ~= nil)
   if model.copy then tagWords(row.tag, model.copy) end
   row.group:SetShown(model.group ~= nil)
