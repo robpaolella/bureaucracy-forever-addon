@@ -786,8 +786,11 @@ local function listing(drop, entry, row)
   local info = drop.raid and ns.Raids.Info(drop.raid)
   local fields = { copies = session.count, raid = info and info.code, boss = bossName(drop),
     item = drop.item, answer = entry.answer[1], names = entry.answer[2] }
-  local what = table.concat({ fields.copies, tostring(fields.raid), tostring(fields.boss), fields.item,
+  -- Kept as its CRC-32 and length: saved, and 40 holders' names would pass the helper's 1,000-byte
+  -- limit for a saved string (spec 8.3).
+  local text = table.concat({ fields.copies, tostring(fields.raid), tostring(fields.boss), fields.item,
     fields.answer, table.concat(fields.names, ",") }, ";")
+  local what = ns.Digest.Crc32(text) .. ":" .. #text
   if entry.listing == what then return end
   sendOwn("B", entry, "listing", what, fields, { at = function() return session.at or "sessions" end },
     function(values) session.at = session.at or values.at end)

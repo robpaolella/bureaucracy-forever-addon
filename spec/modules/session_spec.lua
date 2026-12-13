@@ -1388,6 +1388,34 @@ describe("The loot session (#242)", function()
       assert.equal(1, #bodies())
     end)
 
+    it("saves no string longer than the helper's 1,000 bytes, even with 40 holders", function()
+      local many = tree()
+      many.reserves[SR_ITEM] = {}
+      -- The raid: Rae and 39 holders of 25 bytes each, whose names joined pass 1,000 bytes.
+      wow.state.group = { RAE }
+      for i = 1, 39 do
+        local name = "Aaaaaaaaaa" .. string.char(96 + math.ceil(i / 26), 96 + (i - 1) % 26 + 1)
+          .. " Bbbbbbbbbbbb"
+        many.reserves[SR_ITEM][i] = holder(name, "SR")
+        wow.state.group[i + 1] = name
+      end
+      wow.state.lootMethod = { "master", 0, 1 }
+      local valid, why = ns.Snapshot.Validate(many, "0.1.0")
+      assert(valid, why)
+      assert(ns.Raids.Load(valid, "pasted"))
+      hold({ SR_ITEM })
+      tick(30)
+      assert.truthy(bodies()[1]:find("^K;"))
+      local function longest(value)
+        if type(value) == "string" then return #value end
+        if type(value) ~= "table" then return 0 end
+        local most = 0
+        for key, each in pairs(value) do most = math.max(most, longest(key), longest(each)) end
+        return most
+      end
+      assert.is_true(longest(BureaucracyForeverDB.session) <= 1000)
+    end)
+
     it("sends after a /reload what it had queued but not sent", function()
       wow.bossFight(true)
       hold({ HR_ITEM })
