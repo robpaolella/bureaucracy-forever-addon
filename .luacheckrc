@@ -15,7 +15,7 @@ read_globals = {
   "UIParent", "Minimap", "GameTooltip", "UISpecialFrames", "UIMenus", "GetCursorPosition", "GetInstanceInfo",
   "GetItemInfo", "IsInRaid", "IsInGroup", "IsInGuild", "GetNumGuildMembers", "GetGuildRosterInfo", "C_GuildInfo", "GuildRoster", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsConnected", "ItemRefTooltip",
   "TooltipDataProcessor", "UnitIsGroupLeader", "UnitIsGroupAssistant", "issecretvalue", "Enum", "C_PartyInfo", "C_RestrictedActions",
-  "IsShiftKeyDown", "C_Container", "ItemLocation", "NUM_BAG_SLOTS",
+  "IsShiftKeyDown", "C_Container", "ItemLocation", "NUM_BAG_SLOTS", "InCombatLockdown",
   -- The throwaway probe (spec/probe/BFProbe) calls these.
   "RandomRoll", "GetInventoryItemLink", "C_Texture", "C_ClassColor", "ITEM_QUALITY_COLORS", "RAID_CLASS_COLORS",
   "Settings", "CreateColor", "CreateScrollBoxListLinearView", "CreateDataProvider", "ScrollUtil",

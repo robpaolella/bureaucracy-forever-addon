@@ -355,6 +355,7 @@ local function installGlobals(metadata)
   local function addMessage(_, text) wow.printed[#wow.printed + 1] = tostring(text) end
   _G.DEFAULT_CHAT_FRAME = { AddMessage = addMessage }
   wow.reloads = 0
+  _G.InCombatLockdown = function() return wow.state.combat == true end
   _G.ReloadUI = protected("ReloadUI", function() wow.reloads = wow.reloads + 1 end)
   _G.LoggingChat = function(on)
     if on ~= nil then wow.state.chatLog = on end
@@ -759,6 +760,12 @@ function wow.bossFight(on)
     wow.fire("ADDON_RESTRICTION_STATE_CHANGED", _G.Enum.AddOnRestrictionType[name], on and 1 or 0)
   end
   if not on then wow.fire("ENCOUNTER_END", 1, "Boss", 0, 5, 1) end
+end
+
+-- Combat starts (true) or ends, with the game's events.
+function wow.combat(on)
+  wow.state.combat = on
+  wow.fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
 end
 
 -- The game's error line for a failed action: UI_ERROR_MESSAGE with a code and the text.
