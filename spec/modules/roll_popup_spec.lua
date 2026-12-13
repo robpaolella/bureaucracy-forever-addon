@@ -552,7 +552,7 @@ describe("RollPopup", function()
         assert.equal("Or type /roll for the roll-off.", Popup.frame.hint.text)
       end)
 
-      it("folds each answered one, and the close mark leaves the rest counted in the minimap's tooltip", function()
+      it("folds each answered one, and the close mark leaves the rest counted in the tooltip", function()
         wow.bossFight(false)
         click(2, "Want it")
         local b = Popup.blocks[2]
