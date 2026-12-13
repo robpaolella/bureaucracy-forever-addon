@@ -55,6 +55,17 @@ describe("Selection", function()
     assert.is_false(Selection.IsQuiet())
   end)
 
+  it("tells its hooks after every change to the selection", function()
+    local calls = 0
+    Selection.OnChange(function() calls = calls + 1 end)
+    Selection.ChooseRaid("raid00001")
+    assert.are.equal(1, calls)
+    Selection.ChooseOff()
+    assert.are.equal(2, calls)
+    Selection.Clear()
+    assert.are.equal(3, calls)
+  end)
+
   it("asks before moving off a raid with awards, then changes", function()
     assert.is_true(Selection.ChooseRaid("raid00001"))
     award("raid00001")

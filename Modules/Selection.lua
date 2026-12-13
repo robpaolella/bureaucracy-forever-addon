@@ -15,6 +15,11 @@ local NEEDS_CONFIRMATION = "needs confirmation"
 local function db() return ns.db end
 local goneThisSession = false
 
+local hooks = {}
+
+-- fn() runs after the selection changes: the Group section redraws on it.
+function Selection.OnChange(fn) hooks[#hooks + 1] = fn end
+
 local function set(activeBy, raidId, code, at, by)
   local d = db()
   local snapshot = ns.Raids.Get(raidId)
@@ -23,6 +28,7 @@ local function set(activeBy, raidId, code, at, by)
   d.selectionCode, d.selectionAt, d.selectionBy = code, at, by
   d.selectionName, d.selectionStartsAt = snapshot and snapshot.name, snapshot and snapshot.startsAt
   d.gone = nil
+  for _, fn in ipairs(hooks) do fn() end
 end
 
 -- True when name a comes before b byte by byte, whatever the game's locale (spec 2.1, 10.4).
