@@ -6,9 +6,13 @@
 -- holds (a drop held, being taken, or unresolved and awarded to no one), then, while the game's loot
 -- window is open with master loot on, the corpse's copies that no Take all has failed on (those are
 -- named by Take all's own notes, #297). Each row's answer comes from the same rules as the pop-up's
--- (Rules.Resolve, a single winner's earlier copies counted as received). Its action buttons are
--- #245's; this build has only Pick the copy, for a copy the add-on can't tell apart. To trade, Awards
--- and Reserves show an empty state until their builds (#230, #246, #247).
+-- (Rules.Resolve, a single winner's earlier copies counted as received). Its buttons (#245): Award on a
+-- copy with one winner, Pick the copy on one the add-on can't tell apart, and Disenchant/bank on every
+-- copy; only the loot master's are enabled. A held copy is awarded through the owed ledger (Owed), a
+-- corpse copy handed over as the pop-up does (Popup.Give, Popup.GiveDB); each click first posts the
+-- lines waiting from a boss fight (Owed.PostWaiting), and a copy with no boss asks for it first. The
+-- More menu is #312's, roll-off buttons #298's. To trade, Awards and Reserves show an empty state until
+-- their builds (#230, #246, #247).
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded.
 local _, ns = ...
@@ -45,13 +49,23 @@ Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
     .. " master." }
 Loot.UNRESOLVED = "The add-on can't tell the %s copies apart. Pick one."
 Loot.PICK = "Pick the copy"
+Loot.AWARD, Loot.DB = "Award", "Disenchant/bank"
+-- Why a row's button is greyed, and Disenchant/bank's tooltip naming the raid's pick.
+Loot.ONLY_LM = "Only the loot master can award."
+Loot.PICK_FIRST = "Pick which copy it is first."
+Loot.NO_PICK = "Choose who gets disenchant/bank items first."
+Loot.DB_TIP = "Award to the raid's disenchant/bank pick, %s."
+-- A refused action's note in the row: the pop-up's words for why, else these.
+Loot.COULDNT = "It couldn't be done."
+Loot.FIGHT_REFUSAL = "Chat is locked in the boss fight. Hand it out when the fight ends."
 Loot.GROUP_PILL, Loot.WHICH_PILL = "Group not fully known", "Which copy?"
 Loot.ELIGIBILITY = "The game only lets you trade this to someone who was there. If the trade is"
   .. " refused, award it again to someone else."
 
 local CONTENT = Kit.size.window.width - 2 - 2 * Kit.space.padSides
 local ROW, SIDES, TOP, LINE1, LINE_GAP, ICON, ICON_GAP, PILL_GAP = 54, 10, 7, 20, 3, 18, 6, 8
-local ACTIONS = 330 -- room on the right of a row for its actions (#245's buttons)
+local ACTIONS = 330 -- room on the right of a row for its actions
+local ACTION_GAP, NOTE_AT, NOTE_BELOW = 6, 48, 8 -- design B's gap between actions; a refusal's note
 local BAR, INSET_LEFT, INSET_SIDES, INSET_TOP, INSET_GAP = 3, 40, 12, 10, 8
 local NOTE_SIDES, NOTE_TOP, NOTE_GAP, TABS_GAP, COUNT_GAP = 12, 8, 14, 14, 6
 local ITEM_FONT, ITEM_SIZE = "Archivo-Medium", 16
@@ -62,6 +76,7 @@ local plain = ns.Sync.Plain
 
 local tab = "drops" -- the sub-tab shown, this session
 local open = {}     -- row key -> its inset is open
+local notes = {}    -- row key -> why its last action was refused, in the row's words
 
 -- Text ---------------------------------------------------------------------------------------
 
@@ -177,6 +192,7 @@ local function resolve(row, ctx, earlier, cands)
   row.names = names
   if mode == "hr-single" or (mode == "sr" and #names == 1) then
     row.kind = mode == "sr" and "sr" or "hr"
+    row.user = resolved.contenders[1].user
     earlier[#earlier + 1] = { item = row.item, user = resolved.contenders[1].user }
   elseif mode == "hr-multi" then
     row.kind = "hrroll"
@@ -260,7 +276,8 @@ local function failedTakes()
 end
 
 -- The open loot window's copies to list: at or above the threshold, with master loot on, on a guild
--- run, none of a give in flight, none a Take all failed to take. { slot, item, link, quality, cands }.
+-- run, none of a give in flight, none a Take all failed to take. { slot, item, link, quality, source
+-- (the corpse), cands }.
 local function corpse()
   local list = {}
   if ns.LootWindow.fake or not masterLootOn() or ns.Selection.IsQuiet() then return list end
@@ -274,7 +291,8 @@ local function corpse()
     local item = itemOf(link)
     local quality = select(5, ns.LootWindow.SlotInfo(slot))
     if item and quality and quality >= threshold and not giving[slot] then
-      local key = tostring((ns.LootWindow.SourceInfo(slot))) .. ";" .. link
+      local source = ns.LootWindow.SourceInfo(slot)
+      local key = tostring(source) .. ";" .. link
       if (failed[key] or 0) > 0 then
         failed[key] = failed[key] - 1
       else
@@ -284,7 +302,7 @@ local function corpse()
           if not name then break end
           cands[#cands + 1] = name
         end
-        list[#list + 1] = { slot = slot, item = item, link = link, quality = quality,
+        list[#list + 1] = { slot = slot, item = item, link = link, quality = quality, source = source,
           cands = #cands > 0 and cands or nil }
       end
     end
@@ -301,9 +319,10 @@ local function bossName(drop)
 end
 
 -- Every copy waiting for an award, oldest drop first, as rows: { key, item, link, name, colour, icon,
--- kind ("hr", "sr", "hrroll", "srroll" or "open"), names, copy ("Copy 1 of 2"), index (its copy
--- number), drop (its record's id) or slot (on the corpse), unresolved (how many copies the add-on
--- can't tell apart), group ({ boss, recorded, size } when the group at its kill isn't fully known) }.
+-- kind ("hr", "sr", "hrroll", "srroll" or "open"), names, user (a single winner's), copy ("Copy 1 of
+-- 2"), index (its copy number), raid, boss (a held copy's, when known), drop (its record's id) or slot
+-- (on the corpse), unresolved (how many copies the add-on can't tell apart), group ({ boss, recorded,
+-- size } when the group at its kill isn't fully known) }.
 function Loot.Rows()
   local roster = ns.Popup.Roster()
   local contexts, earlier, rows = {}, {}, {}
@@ -312,15 +331,13 @@ function Loot.Rows()
     contexts[key] = contexts[key] or context(raidId, roster)
     return contexts[key]
   end
+  local later = {}
   local function add(row, raidId, cands)
-    local ctx = ctxOf(raidId)
-    local ek = tostring(raidId) .. ";" .. row.item
-    earlier[ek] = earlier[ek] or {}
-    resolve(row, ctx, earlier[ek], cands)
     rows[#rows + 1] = row
+    later[#later + 1] = { row, raidId, cands, n = #rows }
   end
   for _, d in ipairs(held()) do
-    local row = { key = d.id, drop = d.id, item = d.item, link = d.link }
+    local row = { key = d.id, drop = d.id, item = d.item, link = d.link, raid = d.raid, boss = d.boss }
     describe(row)
     if d.state == "unresolved" then row.unresolved = math.max(#unclaimed(d.item), 2) end
     local group = ns.Drops.Group(d.id)
@@ -335,9 +352,22 @@ function Loot.Rows()
   end
   local raidId = ns.Selection.Status().activeRaid
   for _, c in ipairs(corpse()) do
-    local row = { key = "slot:" .. c.slot .. ":" .. c.link, slot = c.slot, item = c.item, link = c.link }
+    local row = { key = "slot:" .. c.slot .. ":" .. tostring(c.source) .. ":" .. c.link, slot = c.slot,
+      item = c.item, link = c.link, raid = raidId }
     describe(row, c.quality)
     add(row, raidId, c.cands)
+  end
+  -- The corpse's copies are answered first, as the pop-up answers them, so the hand-out it makes is
+  -- the one the row shows; the held copies then go to the holders left (#245 review).
+  table.sort(later, function(a, b)
+    if (a[1].slot ~= nil) ~= (b[1].slot ~= nil) then return a[1].slot ~= nil end
+    return a.n < b.n
+  end)
+  for _, entry in ipairs(later) do
+    local row, raid = entry[1], entry[2]
+    local ek = tostring(raid) .. ";" .. row.item
+    earlier[ek] = earlier[ek] or {}
+    resolve(row, ctxOf(raid), earlier[ek], entry[3])
   end
   local total, seen = {}, {}
   for _, row in ipairs(rows) do total[row.item] = (total[row.item] or 0) + 1 end
@@ -367,6 +397,100 @@ function Loot.State()
   state.noSnapshot = mine and not officer
   state.lists = officer or mine
   return state
+end
+
+-- Actions ------------------------------------------------------------------------------------
+
+-- A row's buttons, left to right as drawn: { key ("award", "pick" or "db"), kind, words, reason (why
+-- it is greyed, or nil), tip (an enabled button's tooltip) }. A roll-off or open roll shows no main
+-- button until #298. lootMaster: the player is the loot master, who alone may award.
+function Loot.Actions(row, lootMaster)
+  local list = {}
+  local reason = not lootMaster and Loot.ONLY_LM or nil
+  if row.unresolved then
+    if row.drop then list[1] = { key = "pick", kind = "primary", words = Loot.PICK, reason = reason } end
+  elseif row.kind == "hr" or row.kind == "sr" then
+    list[1] = { key = "award", kind = "primary", words = Loot.AWARD, reason = reason }
+  end
+  local pick = ns.Popup.DBPick(row.raid)
+  local db = { key = "db", kind = "secondary", words = Loot.DB,
+    reason = reason or (row.unresolved and Loot.PICK_FIRST) or (not pick and Loot.NO_PICK) or nil }
+  if not db.reason then db.tip, db.pick = Loot.DB_TIP:format(pick), pick end
+  list[#list + 1] = db
+  return list
+end
+
+-- Why the row's last action was refused, in its words, or nil.
+function Loot.Note(key) return notes[key] end
+
+local function rowOf(key)
+  for _, row in ipairs(Loot.Rows()) do
+    if row.key == key then return row end
+  end
+end
+
+-- Whether the copy's boss must be asked first: a held copy with none recorded, or a corpse whose
+-- items point to no one boss, in a loaded raid.
+local function needsBoss(row)
+  if row.drop then return not row.boss and row.raid ~= nil and ns.Popup.BossMenu(nil, row.raid) ~= nil end
+  return ns.Popup.WindowBoss() == nil and ns.Popup.BossMenu(nil, row.raid) ~= nil
+end
+
+-- The boss list a copy with no boss asks from: the pop-up's, for the copy's raid, or nil.
+function Loot.BossMenu(key)
+  local row = rowOf(key)
+  if not (row and needsBoss(row)) then return nil end
+  return ns.Popup.BossMenu(nil, row.raid)
+end
+
+local function refusal(why)
+  if why == "fight" then return Loot.FIGHT_REFUSAL end
+  return ns.Popup.RefusalText(why) or Loot.COULDNT
+end
+
+-- The loot master clicked a row's Award ("award") or Disenchant/bank ("db"): first the lines waiting
+-- from a boss fight are posted. A held copy is awarded through the owed ledger, to the answer's winner
+-- or the raid's disenchant/bank pick; a corpse copy is handed over as the pop-up does. A copy with no
+-- boss needs boss (a boss row id from Loot.BossMenu), and expect, what the click meant (returned with
+-- "boss"): the boss list carries on only if who gets it hasn't changed meanwhile. Returns the award
+-- operation or hand-out, or nil and why: "boss" (ask for the boss first, then expect), "changed" (no
+-- such row now), "not ready" (the button is greyed or not shown), "answer changed", "pick changed" or
+-- the refusals of Owed.Award, Popup.PickBoss, Popup.Give and Popup.GiveDB. A refusal records nothing
+-- and leaves its note in the row (Loot.Note).
+function Loot.Act(key, action, boss, expect)
+  ns.Owed.PostWaiting()
+  local row = rowOf(key)
+  if not row then return nil, "changed" end
+  local button
+  for _, b in ipairs(Loot.Actions(row, ns.Popup.IsLootMaster())) do
+    if b.key == action and action ~= "pick" then button = b end
+  end
+  if not button or button.reason then return nil, "not ready" end
+  local meant = table.concat({ tostring(row.raid), action,
+    tostring(action == "db" and button.pick or (row.kind .. ":" .. row.names[1])) }, ";")
+  if not boss and needsBoss(row) then return nil, "boss", meant end
+  local done, why
+  if expect and expect ~= meant then
+    why = action == "db" and "pick changed" or "answer changed"
+  elseif row.drop then
+    local fields = action == "db" and { method = "DISENCHANT_BANK", boss = boss }
+      or { char = row.names[1], user = row.user, method = row.kind == "hr" and "HR" or "SR", boss = boss }
+    done, why = ns.Owed.Award(row.drop, fields)
+  else
+    done = true
+    if boss then done, why = ns.Popup.PickBoss(boss) end
+    if done and action == "db" then
+      done, why = ns.Popup.GiveDB(row.slot, row.item, button.pick)
+    elseif done then
+      done, why = ns.Popup.Give(row.slot, row.item, row.names[1])
+    end
+  end
+  notes[key] = not done and refusal(why) or nil
+  if not done then
+    ns.Log("Loot: " .. action .. " on " .. tostring(row.link) .. " refused: " .. tostring(why))
+  end
+  ns.Window.Refresh()
+  return done, why
 end
 
 -- Drawing ------------------------------------------------------------------------------------
@@ -406,6 +530,37 @@ local function tagWords(tag, words) Kit.SetText(tag.text, words) end
 
 local list -- the drawn list: { frame (the scroll list), rows (the pool) }
 
+-- The boss list a click asks from (Loot.BossMenu), drawn as a menu under its button, headed by the
+-- pop-up's question; picking a boss carries on with the click. Made again only when its bosses change.
+local asking, bossMenu, bossMenuOf = nil, nil, nil
+local function askBoss(anchor, key, action, meant)
+  local boss = Loot.BossMenu(key)
+  if not boss then return end
+  local items, sig = { { words = boss.title, disabled = true } }, {}
+  for _, b in ipairs(boss.menu) do
+    items[#items + 1] = { words = b.name, sub = b.killed and ("killed " .. b.killed) or nil, id = b.id }
+    sig[#sig + 1] = b.id .. "=" .. b.name .. "=" .. tostring(b.killed)
+  end
+  sig = table.concat(sig, ";")
+  if bossMenuOf ~= sig then
+    if bossMenu then Kit.CloseMenu(bossMenu) end
+    bossMenu = Kit.Menu(list.body, items, function(item)
+      if asking then Loot.Act(asking.key, asking.action, item.id, asking.meant) end
+    end)
+    bossMenuOf = sig
+  end
+  asking = { key = key, action = action, meant = meant }
+  Kit.OpenMenu(bossMenu, anchor)
+  Loot.bossMenu = bossMenu
+end
+
+-- A row's Award or Disenchant/bank was clicked.
+local function onAction(button)
+  local row = button:GetParent()
+  local _, why, meant = Loot.Act(row.key, button.action)
+  if why == "boss" then askBoss(button, row.key, button.action, meant) end
+end
+
 -- A row frame, made once and reused.
 local function newRow(parent)
   local row = CreateFrame("Button", nil, parent)
@@ -423,10 +578,25 @@ local function newRow(parent)
   row.which = Kit.StatusPill(row, "warn", Loot.WHICH_PILL)
   row.answer = Kit.Text(row, "body")
   row.pick = KitControls.Button(row, "primary", Loot.PICK, { small = true, onClick = function(self)
+    ns.Owed.PostWaiting()
     local key = self:GetParent().key
     open[key] = not open[key] or nil
     ns.Window.Refresh()
   end })
+  row.award = KitControls.Button(row, "primary", Loot.AWARD, { small = true, onClick = onAction })
+  row.award.action = "award"
+  row.db = KitControls.Button(row, "secondary", Loot.DB, { small = true, onClick = onAction })
+  row.db.action = "db"
+  -- Disenchant/bank names the raid's pick in its tooltip; a greyed button shows its reason instead.
+  row.db:HookScript("OnEnter", function(self)
+    if self.reason or not self.tip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(Loot.DB)
+    GameTooltip:AddLine(self.tip)
+    GameTooltip:Show()
+  end)
+  row.db:HookScript("OnLeave", function(self) if not self.reason then GameTooltip:Hide() end end)
+  row.note = Kit.Text(row, "help", "warn")
   row:SetScript("OnClick", function(self)
     if not self.model or not self.model.group then return end
     open[self.key] = not open[self.key] or nil
@@ -528,8 +698,26 @@ local function insetWords(row, model)
   end
 end
 
+-- Shows a row's buttons from Loot.Actions, each enabled or greyed with its reason.
+local function fillActions(row, model, lootMaster)
+  row.actions = {}
+  local shown = {}
+  for _, a in ipairs(Loot.Actions(model, lootMaster)) do
+    local button = row[a.key]
+    shown[a.key] = true
+    if a.reason then
+      KitControls.DisableButton(button, a.reason, "tooltip")
+    elseif button.reason then
+      KitControls.EnableButton(button)
+    end
+    button.tip = a.tip
+    row.actions[#row.actions + 1] = button
+  end
+  for _, key in ipairs({ "pick", "award", "db" }) do row[key]:SetShown(shown[key] == true) end
+end
+
 -- Fills a row from its model; its sizes are fitted in layRow.
-local function fillRow(row, model, first)
+local function fillRow(row, model, first, lootMaster)
   row.model, row.key = model, model.key
   row.line:SetShown(not first)
   row.bar:SetShown(model.group ~= nil or model.unresolved ~= nil)
@@ -540,7 +728,9 @@ local function fillRow(row, model, first)
   if model.copy then tagWords(row.tag, model.copy) end
   row.group:SetShown(model.group ~= nil)
   row.which:SetShown(model.unresolved ~= nil)
-  row.pick:SetShown(model.unresolved ~= nil and model.drop ~= nil)
+  fillActions(row, model, lootMaster)
+  row.note:SetShown(notes[model.key] ~= nil)
+  if notes[model.key] then Kit.SetText(row.note, notes[model.key]) end
   row.inset:SetShown(open[model.key] == true and (model.group ~= nil or model.unresolved ~= nil))
   if row.inset:IsShown() then insetWords(row, model) end
   row:Show()
@@ -587,10 +777,27 @@ local function layRow(row, y)
   row.answer:ClearAllPoints()
   row.answer:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -(TOP + LINE1 + LINE_GAP))
   if fit(row.answer, Loot.AnswerParts(model), room) == false then return false end
-  row.pick:ClearAllPoints()
-  row.pick:SetPoint("RIGHT", row, "TOPRIGHT", -SIDES, -(ROW - 1) / 2)
+  -- The actions from the right edge, design B's 6 apart.
+  local right = -SIDES
+  for i = #row.actions, 1, -1 do
+    local button = row.actions[i]
+    local w = Kit.Width(button.label)
+    if not w then return false end
+    button:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", row, "TOPRIGHT", right, -(ROW - 1) / 2)
+    right = right - button:GetWidth() - ACTION_GAP
+  end
 
-  local height = ROW
+  local top = ROW
+  if row.note:IsShown() then
+    row.note:SetWidth(room)
+    if not Kit.Width(row.note) then return false end
+    row.note:ClearAllPoints()
+    row.note:SetPoint("TOPLEFT", row, "TOPLEFT", SIDES, -NOTE_AT)
+    top = NOTE_AT + math.ceil(row.note:GetStringHeight()) + NOTE_BELOW
+  end
+  local height = top
   local inset = row.inset
   if inset:IsShown() then
     local h = INSET_TOP + Kit.type.buttonSmall.size + INSET_GAP
@@ -619,8 +826,8 @@ local function layRow(row, y)
     h = h + INSET_TOP
     inset:SetHeight(h)
     inset:ClearAllPoints()
-    inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(ROW - 1))
-    height = ROW - 1 + h + SIDES
+    inset:SetPoint("TOPLEFT", row, "TOPLEFT", INSET_LEFT, -(top - 1))
+    height = top - 1 + h + SIDES
   end
   row:SetHeight(height)
   row.bar:SetHeight(height - 1)
@@ -720,6 +927,17 @@ function Loot.Refresh(section)
 
   local rows = (state.lists and not state.notOfficer) and Loot.Rows() or {}
   loot.count = #rows
+  -- A note goes with its row.
+  local keys = {}
+  for _, model in ipairs(rows) do keys[model.key] = true end
+  for key in pairs(notes) do
+    if not keys[key] then notes[key] = nil end
+  end
+  -- The boss list closes once its copy has left the list (another corpse, a hand-out elsewhere).
+  if asking and not keys[asking.key] then
+    asking = nil
+    if bossMenu then Kit.CloseMenu(bossMenu) end
+  end
   tabWords(loot.tabs, { drops = #rows })
   local showRows = state.lists and tab == "drops" and #rows > 0
   loot.list:SetShown(showRows)
@@ -727,7 +945,7 @@ function Loot.Refresh(section)
   if showRows then
     for i, model in ipairs(rows) do
       loot.rows[i] = loot.rows[i] or newRow(loot.list.content)
-      fillRow(loot.rows[i], model, i == 1)
+      fillRow(loot.rows[i], model, i == 1, state.lootMaster)
     end
   end
   empty:SetShown(not showRows)
