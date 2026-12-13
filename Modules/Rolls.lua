@@ -4,7 +4,9 @@
 -- slot and item (Rolls.Start); every function taking (slot, item) takes a drop's id alone too. A
 -- player may Pass (Rolls.Pass, from the loot session): they are marked passed, and a roll they make
 -- after it still counts. It draws nothing and records nothing: the pick and the roll recorded with
--- the award are #90's. In memory only (#316 keeps roll-offs through /reload).
+-- the award are #90's. A held copy's roll-off is saved, rolls counted included, so it carries on
+-- after a /reload or logout (#316); rolls made while the add-on wasn't running may be missing, so
+-- the loot master is told and may call it again (Result's interrupted).
 local _, ns = ...
 
 local Rolls = {}
@@ -24,7 +26,10 @@ local bare = ns.Rules.Bare
 local offs = {} -- roll-offs by key, so a result can be read later
 local current -- the roll-off now reading rolls: the newest one not over
 local early = {} -- rolls seen while none was reading, kept to show with the next call
-local calls = 0 -- each call and re-roll's number, this session
+local calls = 0 -- each call and re-roll's number, kept with the saved roll-offs
+-- BureaucracyForeverDB.session.rolls: { offs = the held copies' roll-offs by drop id (the same
+-- tables), current = the drop id of the one reading rolls, calls }.
+local saved
 
 -- A drop's id is its roll-off's key; a loot-window slot's is its slot and item.
 local function keyOf(slot, item)
@@ -37,8 +42,38 @@ end
 local hooks = {}
 function Rolls.OnChange(fn) hooks[#hooks + 1] = fn end
 local function changed()
+  if saved then
+    local kept = {}
+    for key, off in pairs(offs) do
+      if off.drop then kept[key] = off end
+    end
+    if next(kept) then ns.Session.Keep() end
+    saved.offs, saved.calls, saved.current = kept, calls, current and current.drop
+  end
   for _, fn in ipairs(hooks) do fn() end
 end
+
+-- Restores the held copies' roll-offs; the one that was reading rolls reads them again, marked
+-- interrupted.
+ns.On("ADDON_LOADED", function(addon)
+  if addon ~= ns.name then return end
+  local db = ns.Session.saved
+  if type(db.rolls) ~= "table" then db.rolls = {} end
+  saved = db.rolls
+  calls = tonumber(saved.calls) or 0
+  for id, off in pairs(type(saved.offs) == "table" and saved.offs or {}) do offs[id] = off end
+  local reading = saved.current and offs[saved.current]
+  if reading and not reading.over then
+    current, reading.interrupted = reading, true
+  end
+end)
+
+-- Tells the loot master, at login or /reload, about a roll-off that carried on.
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+  if not (isLogin or isReload) or not (current and current.interrupted) or current.over then return end
+  ns.Print("the roll-off for " .. current.link .. " carries on with the rolls counted before you"
+    .. " reloaded or logged out. Rolls made in between may be missing: call it again if anyone's is.")
+end)
 
 -- Whether practice mode is on (#17): the calls then start with "[Practice] ".
 function Rolls.IsPractice() return ns.Practice() end
@@ -223,7 +258,7 @@ function Rolls.Reroll(slot, item)
   post(line)
   calls = calls + 1
   off.round, off.counted, off.eligible, off.tiedOnly = off.round + 1, {}, tied, true
-  off.over, off.call, off.passed = false, calls, {}
+  off.over, off.call, off.passed, off.interrupted = false, calls, {}, nil
   current = off
   changed()
   return Rolls.Result(slot, item)
@@ -235,13 +270,15 @@ end
 -- players who rolled), rolled, total (nil for an open roll), passed (the names that passed this call),
 -- ignored (each: name, roll, reason), winner (the highest roll; nil on a tie or when hidden), tie
 -- (the tied names, or nil), hidden (a roll arrived hidden: pick from entries), forKey (the not
--- confirmed award it was called for, or nil) }, or nil.
+-- confirmed award it was called for, or nil), interrupted (it carried on after a /reload or logout
+-- since its call: rolls made in between may be missing) }, or nil.
 function Rolls.Result(slot, item)
   local off = offs[keyOf(slot, item)]
   if not off then return nil end
   local result = { slot = off.slot, drop = off.drop, item = off.item, link = off.link, kind = off.kind,
     round = off.round, call = off.call, over = off.over == true, entries = {}, rolled = #off.counted,
-    ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey }
+    ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey,
+    interrupted = off.interrupted == true }
   for _, name in ipairs(off.passed) do result.passed[#result.passed + 1] = name end
   for i, e in ipairs(off.ignored) do result.ignored[i] = e end
   local byName = {}
