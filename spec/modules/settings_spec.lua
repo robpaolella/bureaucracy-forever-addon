@@ -551,6 +551,10 @@ describe("Settings' Raid sync", function()
       assert.are.equal("neutral No other officers", pillWords(card))
       assert.are.equal("No other officers in the group.", card.values[4]:GetText())
       assert.are.equal("Not in an instance", card.values[3]:GetText())
+      wow.state.instance = { name = "Onyxia's Lair", type = "raid", id = 249 }
+      wow.fire("ZONE_CHANGED_NEW_AREA")
+      wow.advance(1)
+      assert.are.equal("Onyxia's Lair (instance 249)", card.values[3]:GetText())
       assert.is_truthy(card.values[2]:GetText():find("^You at "))
       -- One officer, seen by their message while the page is open: "has".
       wow.state.group = { ME, CORWIN }
@@ -693,6 +697,12 @@ describe("Settings' Raid sync", function()
       assert.are.equal(3, #tbl.rows)
       assert.are.equal("Band of the Barrow King", tbl.rows[1].cells[1]:GetText())
       assert.are.equal("Item 102", tbl.rows[2].cells[1]:GetText())
+      -- Its name arrives later: the table redraws with it.
+      wow.state.items[102] = { name = "Emberwake Mantle" }
+      wow.fire("GET_ITEM_INFO_RECEIVED", 102, true)
+      wow.advance(1)
+      tbl = card.noRaid
+      assert.are.equal("Emberwake Mantle", tbl.rows[2].cells[1]:GetText())
       assert.is_truthy(tbl.rows[1].cells[2]:GetText():find("Wilhelminaar Thistlewoode", 1, true))
       assert.are.equal("hr", tbl.rows[1].cells[3].pill.tone)
       assert.are.equal("sr", tbl.rows[2].cells[3].pill.tone)

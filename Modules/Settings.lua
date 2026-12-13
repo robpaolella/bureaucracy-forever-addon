@@ -1,4 +1,4 @@
--- Settings: the window's Settings section (#244, #318), as design A draws it (design/212-addon-look:
+-- Settings: the window's Settings section (#244, #318, #322), as design A draws it (design/212-addon-look:
 -- the settings-connection, settings-sync, settings-addon, settings-paste, settings-member,
 -- settings-paste-error, settings-crowded and settings-not-guild states), built from the toolkit alone.
 -- One page that scrolls, its heading included, of cards: Site connection (the helper, or the paste
@@ -150,6 +150,20 @@ end
 ns.On("CHAT_MSG_ADDON", function(prefix)
   if prefix == ns.Sync.PREFIX and ns.Window.Section() == "settings" then ns.Window.Refresh() end
 end)
+
+-- An item's name arriving (the no-raid awards' table) and a new zone (You're in) redraw it too; item
+-- names come in bursts, so they wait 0.2 seconds for the rest.
+local redrawWaiting = false
+local function redrawSoon()
+  if redrawWaiting then return end
+  redrawWaiting = true
+  C_Timer.After(0.2, function()
+    redrawWaiting = false
+    if ns.Window.Section() == "settings" then ns.Window.Refresh() end
+  end)
+end
+ns.On("GET_ITEM_INFO_RECEIVED", redrawSoon)
+ns.On("ZONE_CHANGED_NEW_AREA", redrawSoon)
 
 -- Pieces ---------------------------------------------------------------------------------------
 
