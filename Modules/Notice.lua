@@ -73,6 +73,16 @@ local function draw()
     frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
     y = y + frame.hint:GetStringHeight() + 10
   end
+  frame.linkLabel:Hide()
+  frame.linkHint:Hide()
+  frame.close:SetShown(view.close == true)
+  if view.link and view.linkLabel then
+    frame.linkLabel:Show()
+    frame.linkLabel:SetText(view.linkLabel)
+    frame.linkLabel:ClearAllPoints()
+    frame.linkLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
+    y = y + frame.linkLabel:GetStringHeight() + 4
+  end
   frame.link:Hide()
   if view.link then
     frame.link:Show()
@@ -81,6 +91,13 @@ local function draw()
     frame.link:ClearAllPoints()
     frame.link:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -y)
     y = y + 30
+    if view.linkHint then
+      frame.linkHint:Show()
+      frame.linkHint:SetText(view.linkHint)
+      frame.linkHint:ClearAllPoints()
+      frame.linkHint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -(y - 6))
+      y = y + frame.linkHint:GetStringHeight() + 4
+    end
   end
   local buttons = view.buttons
   local width = 0
@@ -138,6 +155,27 @@ function Notice.CheckUpdate(addon)
     hint = "Copy the link (Ctrl+C), download it, replace the add-on folder, then /reload. "
       .. "The desktop helper updates it for you.",
     link = type(addon.url) == "string" and addon.url or nil,
+  })
+end
+
+-- The member's update notice, design C's `update-notice` (#324): the loot master's version, heard
+-- on the group channel, is newer than this add-on's. Once per version, like CheckUpdate, and the same
+-- newest-raised memory, so the two never raise a version twice.
+function Notice.CheckMasterUpdate(master, version, url)
+  if not ns.Snapshot.IsNewer(version, ns.version) then return end
+  if newest and not ns.Snapshot.IsNewer(version, newest) then return end
+  newest = version
+  local function plain(text) return (tostring(text):gsub("|", "||")) end
+  Notice.Raise("update", {
+    lead = WHITE:format("A newer version is out"),
+    hint = "The loot master, " .. plain(master) .. ", has version " .. plain(version)
+      .. " of the add-on; you have " .. plain(ns.version)
+      .. ". Download it from the page below and install it after the raid.",
+    link = url,
+    linkLabel = "Download page",
+    linkHint = "Press Ctrl+C to copy the address.",
+    close = true,
+    buttons = { { label = "OK" } },
   })
 end
 
@@ -209,6 +247,12 @@ local function build()
     end
   end)
   frame.link:SetScript("OnEscapePressed", frame.link.ClearFocus)
+  -- The link's label and the line under it, and a close mark, for a view that asks (the update notice).
+  frame.linkLabel = p.newText(frame, "GameFontHighlightSmall")
+  frame.linkHint = p.newText(frame, "GameFontHighlightSmall")
+  frame.close = p.newButton(frame, "X", 22)
+  frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
+  frame.close:SetScript("OnClick", hide)
   frame.buttons = {}
   for i = 1, 2 do
     local b = p.newButton(frame, "", 90)

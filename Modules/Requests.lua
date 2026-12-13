@@ -44,11 +44,11 @@ function Requests.List()
   return list
 end
 
--- The ones still waiting for the player's answer.
+-- The ones still waiting for the player's answer (a request with `info` only tells, like "You won").
 function Requests.Waiting()
   local list = {}
   for _, request in ipairs(Requests.List()) do
-    if not request.answer then list[#list + 1] = request end
+    if not request.answer and not request.info then list[#list + 1] = request end
   end
   return list
 end
@@ -242,6 +242,76 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
   end
   Requests.Changed()
 end)
+
+-- You won ----------------------------------------------------------------------------------------------
+-- Design C's `won` state (#324): every award to the player from the game-named loot master, whatever the
+-- method, tells them once. An info request: it asks nothing, and its OK (or a /reload after it) puts it
+-- away for good, kept in db.wonSeen. A member's copy never holds the item, so it can't read the game's
+-- trade-time line (ADDON-SPEC 10.8's R and B carry none): the time left is counted from the session's
+-- `at` (when the loot master took the drops) against the trade window's length. The 2 hours is not
+-- checked in the game for WoW Forever. Once it is over there is nothing to trade, so nothing shows.
+Requests.TRADE_SECONDS = 2 * 60 * 60
+
+local wonSeenNow = {} -- when ns.db isn't there yet
+
+-- The keys put away; read without making the saved table, which only an OK makes.
+local function wonSeen(make)
+  if not ns.db then return wonSeenNow end
+  if make then ns.db.wonSeen = ns.db.wonSeen or {} end
+  return ns.db.wonSeen or wonSeenNow
+end
+
+-- "1 h 58 min", "1 h 05 min" (as design C writes it), "12 min" or "under 1 min".
+function Requests.TimeWords(seconds)
+  local minutes = math.floor(seconds / 60)
+  if minutes < 1 then return "under 1 min" end
+  if minutes < 60 then return minutes .. " min" end
+  return ("%d h %02d min"):format(math.floor(minutes / 60), minutes % 60)
+end
+
+local function collectWon()
+  local list = {}
+  local master = ns.Roles.LootMaster()
+  -- Nothing to trade when the player is the loot master themself.
+  if not master or ns.IsPlayer(master) then return list end
+  local seen = wonSeen()
+  for _, session in ipairs(ns.Session.View()) do
+    if session.owner == master then
+      for _, held in ipairs(session.copies) do
+        local stage = held.stage
+        if stage and stage.kind == "R" and stage.outcome == "A" and stage.winner
+          and ns.IsPlayer(stage.winner) then
+          local key = "won;" .. keyOf(session.owner, session.sid, held.copy, stage.rev)
+          local left = session.at and (session.at + Requests.TRADE_SECONDS - time())
+          if not seen[key] and not (left and left <= 0) then
+            local first = plain(master:match("^%S+"))
+            local request = { key = key, item = held.listing.item, info = true, eyebrow = "You won",
+              pill = { tone = "ok", word = "Won", dot = true },
+              text = "Congratulations! " .. coloured(master) .. " will trade it to you.",
+              buttons = { { id = "ok", words = "OK", primary = true } } }
+            if left then
+              request.time = { label = "Time left to trade", value = Requests.TimeWords(left) }
+              request.hint = "Counted from when " .. first .. " picked it up. Stay near " .. first
+                .. " and accept the trade."
+            else
+              request.hint = "Stay near " .. first .. " and accept the trade."
+            end
+            list[#list + 1] = request
+          end
+        end
+      end
+    end
+  end
+  table.sort(list, function(a, b) return a.key < b.key end)
+  return list
+end
+
+local function pressWon(request)
+  wonSeen(true)[request.key] = true
+  return true
+end
+
+Requests.RegisterKind("won", { collect = collectWon, press = pressWon })
 
 -- What the loot session holds changed: a call, a result, a Pass, a new loot master.
 ns.Session.OnChange(Requests.Changed)

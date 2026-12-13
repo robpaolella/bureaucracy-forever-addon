@@ -29,6 +29,7 @@ local frame
 local dismissed = {} -- request key -> hidden with the close mark
 local shown = {}     -- the requests now drawn, in order
 local hiding = false -- the add-on's own Hide, not Esc
+local looking = false -- a look in a minute is set, for a time left on show
 
 local function isNumber(value)
   return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
@@ -102,6 +103,9 @@ local function newBlock(i)
   b.name:SetPoint("LEFT", b.icon, "RIGHT", GAP, 0)
   b.text = Kit.Text(b.frame, "body")
   b.hint = Kit.Text(b.frame, "help")
+  -- "Time left to trade" and the time, for a request with one (You won).
+  b.timeLabel = Kit.Text(b.frame, "help")
+  b.timeValue = Kit.Text(b.frame, "strong")
   blocks[i] = b
   return b
 end
@@ -131,8 +135,16 @@ local function fill(b, request, stacked)
   Kit.SetType(b.text, stacked and "help" or "body", "fg-2")
   b.text:SetShown(not folded)
   if not folded then b.text:SetText(request.text) end
-  b.hint:SetShown(not stacked and request.hint ~= nil)
-  if request.hint and not stacked then Kit.SetText(b.hint, request.hint) end
+  -- A hint with the time line stays when stacked: it is that request's own.
+  local hinted = request.hint ~= nil and (not stacked or request.time ~= nil)
+  b.hint:SetShown(hinted)
+  if hinted then Kit.SetText(b.hint, request.hint) end
+  b.timeLabel:SetShown(request.time ~= nil)
+  b.timeValue:SetShown(request.time ~= nil)
+  if request.time then
+    Kit.SetText(b.timeLabel, request.time.label)
+    Kit.SetText(b.timeValue, request.time.value)
+  end
   b.live = {}
   if not folded then
     for _, spec in ipairs(request.buttons) do b.live[#b.live + 1] = button(b, request, spec, stacked) end
@@ -165,6 +177,13 @@ local function layout(list, stacked)
       b.text:ClearAllPoints()
       b.text:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + GAP))
       h = h + GAP + b.text:GetStringHeight()
+      if b.timeLabel:IsShown() then
+        b.timeLabel:ClearAllPoints()
+        b.timeLabel:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + GAP))
+        b.timeValue:ClearAllPoints()
+        b.timeValue:SetPoint("TOPRIGHT", b.frame, "TOPLEFT", INNER, -(h + GAP))
+        h = h + GAP + math.max(b.timeLabel:GetStringHeight(), b.timeValue:GetStringHeight())
+      end
       if b.hint:IsShown() then
         b.hint:ClearAllPoints()
         b.hint:SetPoint("TOPLEFT", b.frame, "TOPLEFT", 0, -(h + GAP))
@@ -248,18 +267,29 @@ function RollPopup.Refresh()
     return
   end
   local stacked = #list > 1
-  local waiting, hints = 0, {}
+  local waiting, hints, counting = 0, {}, false
   for i, request in ipairs(list) do
     shown[i] = request.key
-    if not request.answer then waiting = waiting + 1 end
+    if not request.answer and not request.info then waiting = waiting + 1 end
+    if request.time then counting = true end
     if request.stackHint and not request.answer and not hints[request.stackHint] then
       hints[request.stackHint] = true
       hints[#hints + 1] = request.stackHint
     end
   end
+  -- A time left counts down: look again in a minute.
+  if counting and not looking then
+    looking = true
+    C_Timer.After(60, function()
+      looking = false
+      RollPopup.Refresh()
+    end)
+  end
   Kit.SetText(frame.eyebrow, stacked and "For you" or list[1].eyebrow)
   frame.count:SetShown(stacked)
-  if stacked then Kit.SetText(frame.count, waiting > 0 and (waiting .. " waiting") or "All answered") end
+  if stacked then
+    Kit.SetText(frame.count, waiting > 0 and (waiting .. " waiting") or "All answered")
+  end
   frame.hint:SetShown(stacked and #hints > 0)
   if stacked and #hints > 0 then frame.hint:SetText(table.concat(hints, " ")) end
   local used = {}
