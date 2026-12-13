@@ -50,7 +50,7 @@ Window.EMPTY = {
 Window.FIGHT = { "Boss fight.",
   "Messages to other officers and raid chat lines wait until it ends. Nothing is lost." }
 Window.PRACTICE = { "Practice mode.",
-  "Reserves are made up from your group. Nothing is recorded or sent to the site." }
+  "Reserves are made up from your group. Nothing is recorded, announced or sent to the site." }
 Window.NO_MASTER = "No loot master (master loot is off)"
 
 Window.links = {}    -- section key -> its link in the header
