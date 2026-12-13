@@ -125,6 +125,18 @@ describe("the trade reminder", function()
       drawn())
   end)
 
+  it("keeps a long winner's name clear of the time left", function()
+    local slot = owe(16805, "Wilhelminaar Thistlewoode", "45 minutes")
+    setLeft(slot, "59 seconds")
+    check()
+    local line = N.notice.body.rows[1]
+    assert.equal("under 1 min", line.time:GetText())
+    local start = line.winner.points[1].x
+    local ends = start + math.min(line.winner:GetStringWidth(), line.winner.cutWidth or math.huge)
+    local timeAt = N.notice.body:GetWidth() - line.time:GetStringWidth()
+    assert.is_true(ends <= timeAt, ends .. " runs into the time at " .. timeAt)
+  end)
+
   it("says each point once", function()
     local slot = owe(16805, ANA, "45 minutes")
     setLeft(slot, "29 minutes")

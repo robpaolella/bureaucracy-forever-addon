@@ -727,18 +727,25 @@ local function typedRoll(text)
 end
 
 -- How many awards a player has won in the raid so far tonight (disenchant/bank and voided ones don't
--- count), or in a Test drop's no-raid list.
+-- count), or in a Test drop's no-raid list. An award in both the snapshot and the raid's own records
+-- (same key) counts once, as the records have it: a void there cancels it.
 local function wonTonight(raidId, name)
   local snapshot = raidId and ns.Raids.Get(raidId)
-  local n = 0
+  local byKey, loose = {}, {}
   for _, awards in ipairs({ snapshot and snapshot.awards or {},
     raidId and ns.Raids.Awards(raidId) or ns.Raids.NoRaidAwards() }) do
     for _, a in ipairs(awards) do
-      if a.char and not a.voided and a.method ~= "DISENCHANT_BANK" and bareOf(a.char) == bareOf(name) then
-        n = n + 1
-      end
+      if a.key then byKey[a.key] = a else loose[#loose + 1] = a end
     end
   end
+  local n = 0
+  local function count(a)
+    if a.char and not a.voided and a.method ~= "DISENCHANT_BANK" and bareOf(a.char) == bareOf(name) then
+      n = n + 1
+    end
+  end
+  for _, a in pairs(byKey) do count(a) end
+  for _, a in ipairs(loose) do count(a) end
   return n
 end
 Loot.WonTonight = wonTonight

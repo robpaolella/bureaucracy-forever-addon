@@ -321,7 +321,7 @@ Owed.REMINDER_TITLE = "Trades running out"
 Owed.REMINDER_LEAD = "These items must be traded soon, or their winners can't receive them."
 Owed.REMINDER_SMALL = "Open a trade with each winner: the add-on puts their items in. This comes at 30 and 10"
   .. " minutes left, never during a boss fight."
-local ROW, ITEM, WINNER = 28, 190, 130
+local ROW, ITEM, TIME, TO, ICON = 28, 150, 76, 22, 16 -- a row's height, and its columns' widths (the time's is kept clear)
 
 -- The reminder's rows as data: { item (its name in its quality colour), winner, colour (the winner's
 -- class colour), left (the words), tone ("stop" under 10 minutes, else "warn") }.
@@ -330,7 +330,9 @@ function Owed.ReminderRows(list)
   for _, entry in ipairs(list) do
     local name = plain(entry.link and entry.link:match("%[(.-)%]") or ("Item " .. entry.item))
     local quality = entry.link and entry.link:match("^|c(%x%x%x%x%x%x%x%x)")
-    rows[#rows + 1] = { item = quality and ("|c" .. quality .. name .. "|r") or name, plainItem = name,
+    local icon = select(10, ns.GetItemInfo(entry.item))
+    rows[#rows + 1] = { item = (icon and ("|T" .. icon .. ":" .. ICON .. "|t ") or "")
+      .. (quality and ("|c" .. quality .. name .. "|r") or name), plainItem = name,
       winner = plain(entry.char or ""), colour = ns.Window.ClassColour(entry.char or ""),
       left = Owed.TimeWords(entry.left), tone = entry.left < Owed.POINTS[2] and "stop" or "warn" }
   end
@@ -343,7 +345,10 @@ local function reminderBody(rows)
     local Kit = ns.Kit
     local body = CreateFrame("Frame", nil, notice)
     body:SetSize(width, ROW * #rows)
+    body.box = Kit.BorderedBox(body, Kit.radius.control, "line", "ink-900")
     body.rows = {}
+    -- The winner takes what the item and the time leave.
+    local winnerWidth = width - ITEM - TO - TIME - 12
     for i, row in ipairs(rows) do
       local line = CreateFrame("Frame", nil, body)
       line:SetSize(width, ROW)
@@ -351,20 +356,20 @@ local function reminderBody(rows)
       line.rule = Kit.Line(line, "line-faint", width, 1)
       line.rule:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
       line.item = Kit.Text(line, "body")
-      line.item:SetPoint("LEFT", line, "LEFT", 0, 0)
-      Kit.SetCutText(line.item, row.item, ITEM)
+      line.item:SetPoint("LEFT", line, "LEFT", 10, 0)
+      Kit.SetCutText(line.item, row.item, ITEM - 10)
       line.to = Kit.Text(line, "help")
-      line.to:SetPoint("LEFT", line, "LEFT", ITEM + 6, 0)
+      line.to:SetPoint("LEFT", line, "LEFT", ITEM + 14, 0)
       Kit.SetText(line.to, "to")
       line.winner = Kit.Text(line, "strong")
-      line.winner:SetPoint("LEFT", line, "LEFT", ITEM + 26, 0)
-      Kit.SetCutText(line.winner, row.winner, WINNER)
+      line.winner:SetPoint("LEFT", line, "LEFT", ITEM + TO + 8, 0)
+      Kit.SetCutText(line.winner, row.winner, winnerWidth)
       local r, g, b = tonumber(row.colour:sub(5, 6), 16), tonumber(row.colour:sub(7, 8), 16),
         tonumber(row.colour:sub(9, 10), 16)
       line.winner:SetTextColor(r / 255, g / 255, b / 255)
       line.time = Kit.Text(line, "strong", row.tone)
       line.time:SetJustifyH("RIGHT")
-      line.time:SetPoint("RIGHT", line, "RIGHT", 0, 0)
+      line.time:SetPoint("RIGHT", line, "RIGHT", -10, 0)
       Kit.SetText(line.time, row.left)
       body.rows[i] = line
     end

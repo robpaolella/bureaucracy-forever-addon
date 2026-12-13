@@ -140,6 +140,23 @@ describe("the Reserves sub-tab", function()
       assert.same({ ns.Kit.Color("fg-3") }, { unpack(text.textColor, 1, 3) })
     end)
 
+    it("counts an award once when the snapshot and the raid's own records both hold it, and not once voided",
+      function()
+        local award = { key = "a1", item = 2, user = "maelisthornbury", char = MAELIS, method = "HR",
+          at = 1791999000, boss = "b_anetheron", voided = false }
+        load({ awards = { award } })
+        ns.db.awards = { raid00001 = { { key = "a1", item = 2, user = "maelisthornbury", char = MAELIS,
+          method = "HR", at = 1791999000, boss = "b_anetheron", voided = false } } }
+        open()
+        assert.equal(1, ns.Loot.ReservesView().rows[3].won)
+        ns.db.awards.raid00001[1].voided = true
+        assert.equal(0, ns.Loot.ReservesView().rows[3].won)
+        -- A second, different award still counts.
+        ns.db.awards.raid00001[2] = { key = "a2", item = 3, user = "maelisthornbury", char = MAELIS,
+          method = "SR", at = 1791999200, boss = "b_anetheron", voided = false }
+        assert.equal(1, ns.Loot.ReservesView().rows[3].won)
+      end)
+
     it("marks a trial reserve", function()
       load({ reserves = { [1] = { holder(CORWIN, "SR", true) } } })
       open()
