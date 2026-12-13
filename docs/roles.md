@@ -85,12 +85,29 @@ is the held copies of one corpse.
 | `L` call | The loot master's copy, to the group | Each roll call and tie re-roll, as it is called in chat |
 | `R` result | The loot master's copy, to the group | Each award, reassignment and undo of a listed copy; a result of none when a call ends without an award |
 | `X` Pass | Any copy, whispered to the loot master | When its player passes on an open call that names them (anyone in the group for an open roll); the loot master's own Pass is applied on its copy and never sent |
-| `C`, `E` catch-up | | Saving and the catch-up are #316's |
+| `C` catch-up request | Any copy in a group, whispered to the game-named loot master (never by the loot master's own copy, nor with master loot off) | At login or `/reload` in a group; on joining a group; when a chunked message from the loot master stays incomplete for 10 seconds; 10 seconds after it finds a session lacking a copy (a call or result with no listing, or fewer listings than the session's count) or an `E` whose digest differs from its own, once the loot master's messages have stopped for 10 seconds and it still differs. At most one every 30 seconds: a later reason waits for the 30 seconds to pass |
+| Catch-up answer | The loot master's copy, to the group | On an accepted `C`, one answer at a time: each listed copy of its live sessions, its `B` and its newest `L` or `R`, unchanged (the `rev` it was last sent with); open calls first, then the rest newest session first; then an `E`. At most 50 of it wait in the queue at once. A `C` while one waits to start (in a boss fight it starts once the fight ends) is covered by it; one while it is being sent queues one more after it. (The council's `U`, `A` and `T` join it with #225.) |
+| `E` sessions summary | The loot master's copy, to the group | At the end of each catch-up answer, and every 2 minutes while it holds a live session |
 | `P` presence | | #243's |
 
 The loot master's own messages are applied to its own copy of the session as they leave, so a Pass is checked
 against the call as sent, and an accepted Pass marks the player passed in the roll-off (a roll they make after it
-still counts).
+still counts). Like the catch-up, the loot master's copy sends none of this in members' mode, in practice mode or
+outside a guild run.
+
+**Kept through `/reload` and logout** (#316; ADDON-SPEC 10.7, 10.14). Every copy saves the sessions it holds, the
+answers held on the loot master's copy, the newest `E` of each loot master, its player's Passes and each stamp
+sequence's last stamp in `BureaucracyForeverDB.session`; the loot master's copy also saves its own sessions and the
+roll-offs of its held copies, with the rolls counted so far. A message it had queued but not sent goes after the
+`/reload`. At login or `/reload` a copy ends every saved session whose owner isn't the game-named loot master (a
+change it missed while away), its player's own included; one logged in out of a group starts with none. An `E`
+ends the sessions of its loot master opened at or before it that it doesn't list, and a later `B` for one of them
+is ignored.
+
+**An interrupted roll-off.** When the loot master `/reload`s or logs out while a roll-off reads rolls, it carries
+on afterwards with the rolls counted before, still reading rolls, and its call isn't sent again. Rolls made while
+the add-on wasn't running were never read, so they may be missing: chat tells the loot master so, the roll-off's
+result is marked interrupted, and the loot master may call it again, which starts it afresh.
 
 ## Transitions
 
