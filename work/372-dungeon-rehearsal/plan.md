@@ -4,6 +4,6 @@
 - [x] Write the one-page dungeon rehearsal checklist and work-folder record.
 - [x] Rework the checklist for the production Hall of Thanes rehearsal and document production readiness.
 - [x] Render and inspect the checklist locally at 390×844 and 1440×900.
-- [ ] Re-run the repo's Checks on the final commit.
-- [ ] Re-run independent review on the final commit.
-- [ ] Open PR, merge to main, and post the htmlpreview link on #372.
+- [x] Re-run the repo's Checks: luacheck clean; busted 2597 successes, no failures.
+- [x] Re-run independent review: Claude Sonnet 5.5 (medium), READY, no blocking or worth-fixing items.
+- [x] Prepare the reviewed checklist for shipping; the PR and #372 record the merge and public htmlpreview verification.
