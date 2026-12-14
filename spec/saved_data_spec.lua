@@ -5,13 +5,6 @@ local wow = require("spec.support.wow")
 local ME = "Ashla Brightwater"
 local RAID = "raid00001"
 
-local function copy(value)
-  if type(value) ~= "table" then return value end
-  local out = {}
-  for k, v in pairs(value) do out[copy(k)] = copy(v) end
-  return out
-end
-
 local methods, show, hide
 local function withHooks(original, script)
   return function(self)
@@ -31,34 +24,44 @@ local function start(options)
   return ns
 end
 
--- A database as v1.0.6 left it: one loaded raid with an award, the chosen raid, and what its old
--- window, pop-up and minimap button kept (db.ui, db.popups), none of which the add-on reads now.
+-- A database as v1.0.6 left it, written out by hand from its writers (Raids, Records, Selection and
+-- UI's saved().window, .minimap and .shown at the v1.0.6 tag), not made by today's code: one pasted raid
+-- with an award and its operation, the chosen raid, and what the old window and its minimap button kept
+-- in db.ui (the angle is the radians `math.atan2` gave). Nothing reads db.ui.window or db.ui.shown now.
 local function v106()
-  local ns = wow.start()
-  wow.state.player = ME
-  local tree = {
+  local snapshot = {
     formatVersion = 1, raid = RAID, code = "ON0001", env = "staging", name = "Onyxia's Lair",
     startsAt = 1792000000, durationMin = 240, generated = 1791990000,
     addon = { version = "0.1.0", url = "https://example.invalid/addon" },
     bosses = { { id = "b1", name = "Onyxia", trash = false, items = { 100 } } },
     reserves = { [100] = {} }, awards = {},
   }
-  ns.Raids.Load(assert(ns.Snapshot.Validate(tree, "0.1.0")), "pasted")
-  assert(ns.Selection.ChooseRaid(RAID))
-  assert(ns.Records.Award({
-    boss = "b1", item = 100, char = "Ana Vale", user = "u_ana", method = "HR", roll = 91,
-  }))
-  local db = copy(BureaucracyForeverDB)
-  db.ui = {
-    shown = true, tab = "awards",
-    window = { point = "CENTER", x = 10, y = -20 },
-    minimap = { angle = 120, hidden = false },
-    popup = { point = "TOPLEFT", x = 5, y = -5 },
+  local award = {
+    key = "aw-4o226hm1", raid = RAID, env = "staging", boss = "b1", item = 100, char = "Ana Vale",
+    user = "u_ana", method = "HR", roll = 91, sender = ME, at = 1792000000, state = "announced",
+    stateAt = 1792000000,
   }
-  db.popups = { rolls = { x = 1, y = 2 } }
-  db.tooltip = true
-  db.enabled = true
-  return db
+  local op = {
+    type = "award", formatVersion = 1, id = "aw-4o226hm1", raid = RAID, env = "staging", boss = "b1",
+    item = 100, char = "Ana Vale", user = "u_ana", method = "HR", roll = 91, sender = ME, at = 1792000000,
+  }
+  return {
+    raids = { [RAID] = { pasted = { snapshot = snapshot, loadedAt = 1792000000 } } },
+    raidInfo = {
+      [RAID] = { code = "ON0001", env = "staging", name = "Onyxia's Lair", startsAt = 1792000000 },
+    },
+    awards = { [RAID] = { award } },
+    ops = { [RAID] = { op } },
+    activeRaid = RAID, activeBy = "chosen", chosenBy = ME, selectionAt = 1792000000,
+    selectionBy = ME, selectionCode = "ON0001", selectionName = "Onyxia's Lair",
+    selectionStartsAt = 1792000000,
+    ui = {
+      shown = true,
+      window = { x = 10, y = -20 },
+      minimap = { angle = 2.0943951023932, hidden = false },
+    },
+    popups = { rolls = { x = 1, y = 2 } },
+  }
 end
 
 describe("saved data from v1.0.6", function()
@@ -69,7 +72,6 @@ describe("saved data from v1.0.6", function()
 
   it("loads through login, the window's sections and /bf minimap with nothing said", function()
     local db = v106()
-    local before = #(db.awards[RAID])
     local ns = start({ saved = { BureaucracyForeverDB = db } })
     assert.are.equal(db, ns.db)
     ns.Window.Toggle()
@@ -81,7 +83,11 @@ describe("saved data from v1.0.6", function()
     assert.are.equal(not hidden, ns.Minimap.IsShown())
     assert.are.same({}, wow.printed)
     assert.are.same({}, ns.log)
-    assert.are.equal(before, #ns.db.awards[RAID])
+    assert.are.equal(1, #ns.db.awards[RAID])
+    assert.are.equal("Ana Vale", ns.db.awards[RAID][1].char)
+    assert.are.equal(91, ns.db.awards[RAID][1].roll)
+    assert.are.equal("aw-4o226hm1", ns.db.ops[RAID][1].id)
+    assert.are.equal("Onyxia's Lair", ns.Raids.Get(RAID).name)
     assert.is_not_nil(ns.Raids.Get(RAID))
     assert.are.equal(RAID, ns.Selection.Status().activeRaid)
   end)
@@ -89,7 +95,7 @@ describe("saved data from v1.0.6", function()
   it("keeps the minimap button's place from db.ui.minimap", function()
     local db = v106()
     local ns = start({ saved = { BureaucracyForeverDB = db } })
-    assert.are.equal(120, ns.db.ui.minimap.angle)
+    assert.are.equal(2.0943951023932, ns.db.ui.minimap.angle)
     assert.is_true(ns.Minimap.IsShown())
   end)
 
