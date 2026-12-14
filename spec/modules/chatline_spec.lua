@@ -39,79 +39,74 @@ describe("OpText.BuildLine", function()
     return data
   end
 
-  describe("human wording and the spec's machine parts (9.7)", function()
+  describe("the human wording alone (ADDON-SPEC 9.0, route (d))", function()
     it("award, hard reserve", function()
-      assert.are.equal(LINK .. " -> Zoé Brûlé (hard reserve) "
-        .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;HR;91;Zoé Brûlé>",
+      assert.are.equal(LINK .. " -> Zoé Brûlé (hard reserve)",
         build("award", award()))
     end)
 
     it("award, soft reserve", function()
-      assert.are.equal(LINK .. " -> Bo Marsh (soft reserve) "
-        .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;SR;;Bo Marsh>",
+      assert.are.equal(LINK .. " -> Bo Marsh (soft reserve)",
         build("award", award({ method = "SR", roll = NONE, winner = "Bo Marsh" })))
     end)
 
     it("award, open roll with its number", function()
-      assert.are.equal(LINK .. " -> Bo Marsh (open roll, 87) "
-        .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;OPEN_ROLL;87;Bo Marsh>",
+      assert.are.equal(LINK .. " -> Bo Marsh (open roll, 87)",
         build("award", award({ method = "OPEN_ROLL", roll = 87, winner = "Bo Marsh" })))
     end)
 
     it("award, disenchant/bank with no winner", function()
-      assert.are.equal(LINK .. " -> disenchant/bank <BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;DISENCHANT_BANK;;>",
+      assert.are.equal(LINK .. " -> disenchant/bank",
         build("award", award({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
     it("award, loot council with a winner and no roll", function()
-      assert.are.equal(LINK .. " -> Bo Marsh (loot council) "
-        .. "<BF1;A;SA0001;aw-9d2f6h1j;16805;ifron;LOOT_COUNCIL;;Bo Marsh>",
+      assert.are.equal(LINK .. " -> Bo Marsh (loot council)",
         build("award", award({ method = "LOOT_COUNCIL", roll = NONE, winner = "Bo Marsh" })))
     end)
 
-    it("a practice line starts [Practice] and uses BF1P", function()
-      assert.are.equal("[Practice] " .. LINK .. " -> Zoé Brûlé (hard reserve) "
-        .. "<BF1P;A;SA0001;aw-9d2f6h1j;16805;ifron;HR;91;Zoé Brûlé>",
+    it("a practice line starts [Practice] and has no code", function()
+      assert.are.equal("[Practice] " .. LINK .. " -> Zoé Brûlé (hard reserve)",
         build("award", award({ practice = true })))
     end)
 
     it("undo", function()
-      assert.are.equal("Undo: " .. LINK .. " is no longer awarded to Zoé Brûlé "
-        .. "<BF1;V;SA0001;vd-2s9t4w7y;aw-9d2f6h1j>",
+      assert.are.equal("Undo: " .. LINK .. " is no longer awarded to Zoé Brûlé",
         build("undo", undo()))
     end)
 
     it("undo of a disenchant/bank", function()
-      assert.are.equal("Undo: " .. LINK .. " is no longer going to disenchant/bank "
-        .. "<BF1;V;SA0001;vd-2s9t4w7y;aw-9d2f6h1j>", build("undo", undo({ winner = NONE })))
+      assert.are.equal("Undo: " .. LINK .. " is no longer going to disenchant/bank",
+        build("undo", undo({ winner = NONE })))
     end)
 
     it("correction carries the whole new award", function()
-      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Zoé Brûlé "
-        .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;SR;77;Bo Marsh>",
+      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (soft reserve), not Zoé Brûlé",
         build("correction", correction()))
     end)
 
     it("correction to disenchant/bank", function()
-      assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Zoé Brûlé "
-        .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;DISENCHANT_BANK;;>",
+      assert.are.equal("Correction: " .. LINK .. " -> disenchant/bank, not Zoé Brûlé",
         build("correction", correction({ method = "DISENCHANT_BANK", roll = NONE, winner = NONE })))
     end)
 
     it("correction away from disenchant/bank", function()
-      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (open roll, 50), not disenchant/bank "
-        .. "<BF1;R;SA0001;rp-3n7b5x0c;aw-9d2f6h1j;aw-6k1m4v8z;16805;ifron;OPEN_ROLL;50;Bo Marsh>",
+      assert.are.equal("Correction: " .. LINK .. " -> Bo Marsh (open roll, 50), not disenchant/bank",
         build("correction", correction({ method = "OPEN_ROLL", roll = 50, oldWinner = NONE })))
     end)
 
-    it("keeps the last five characters of the boss id, lower-case", function()
-      assert.is_truthy(build("award", award({ boss = "LB_LUCIFRON" })):find(";ifron;", 1, true))
+    it("never carries a code, on any operation", function()
+      local lines = { build("award", award()), build("undo", undo()), build("correction", correction()),
+        build("award", award({ practice = true })) }
+      for _, line in ipairs(lines) do
+        assert.is_nil(line:find("<BF", 1, true))
+        assert.is_nil(line:find("BF1", 1, true))
+        assert.is_nil(line:find("\n", 1, true))
+      end
     end)
 
-    it("escapes ; and % in a winner's machine field but not in the human part", function()
-      local line = build("award", award({ winner = "A;b%c" }))
-      assert.is_truthy(line:find("-> A;b%c (hard reserve)", 1, true))
-      assert.is_truthy(line:find(";HR;91;A%3Bb%25c>", 1, true))
+    it("writes a winner's name as it is", function()
+      assert.is_truthy(build("award", award({ winner = "A;b%c" })):find("-> A;b%c (hard reserve)", 1, true))
     end)
   end)
 
@@ -141,28 +136,20 @@ describe("OpText.BuildLine", function()
       refused("award", award({ method = NONE }), "not built")
     end)
 
-    it("a key or id over 24 characters", function()
-      local long = string.rep("a", 25)
-      refused("award", award({ key = long }), "over 24")
-      refused("undo", undo({ id = long }), "over 24")
-      refused("correction", correction({ newKey = long }), "over 24")
-      assert.is_string(build("award", award({ key = string.rep("a", 24) })))
+    it("builds a line whatever the keys, ids, raid, item and boss are: it never carries them", function()
+      local long = string.rep("a", 100)
+      assert.is_string(build("award", award({ key = long, raid = NONE, item = NONE, boss = NONE })))
+      assert.is_string(build("undo", undo({ id = long, key = long, raid = NONE })))
+      assert.is_string(build("correction", correction({ newKey = long, id = NONE, boss = NONE })))
     end)
 
     it("bad fields", function()
-      refused("award", award({ raid = "X00001" }), "raid code")
-      refused("award", award({ key = NONE }), "key")
-      refused("award", award({ item = 0 }), "item id")
-      refused("award", award({ item = 12345678 }), "item id")
-      refused("award", award({ item = 99 }), "does not match")
       refused("award", award({ roll = 101 }), "roll")
       refused("award", award({ winner = NONE }), "winner is missing")
       refused("award", award({ method = "LOOT_COUNCIL", roll = 50 }), "no roll")
       refused("award", award({ method = "LOOT_COUNCIL", roll = NONE, winner = NONE }), "winner is missing")
       refused("award", award({ method = "DISENCHANT_BANK", roll = NONE }), "no winner")
-      refused("award", award({ boss = "abc" }), "boss")
       refused("award", award({ link = NONE }), "link")
-      refused("correction", correction({ newKey = "aw-9d2f6h1j" }), "equals")
       refused("undo", undo({ link = "[no link]" }), "item link")
       refused("recall", award(), "unknown operation")
     end)
@@ -176,21 +163,19 @@ describe("OpText.BuildLine", function()
 
     -- The largest padding for which the line still has a given wording, found by trying sizes.
     local function firstSizeWhere(operation, data, wanted)
-      for size = 1, 200 do
+      for size = 1, 250 do
         data.link = padded(nil, size)
         local line = build(operation, data)
         if line and line:find(wanted, 1, true) then return size, line end
       end
     end
 
-    local function machineOf(line) return line:match("<BF1.->$") end
-
     local function steps(operation, data)
       local seen, last = {}, nil
-      for size = 1, 200 do
+      for size = 1, 250 do
         data.link = padded(nil, size)
         local line = build(operation, data)
-        local human = line and line:gsub(" <BF1.->$", "")
+        local human = line
         if human then
           local shape = human:gsub("%[x+%]", "[]")
           if shape ~= last then seen[#seen + 1] = { shape = shape, line = line, size = size } end
@@ -266,18 +251,15 @@ describe("OpText.BuildLine", function()
       }, shapes("correction", correction({ oldWinner = NONE })))
     end)
 
-    it("never shortens the machine part, and every line is at most 255 bytes", function()
+    it("every line is at most 255 bytes", function()
       local data = correction({ oldWinner = string.rep("Q", 30) })
-      local full = build("correction", correction({ oldWinner = string.rep("Q", 30) }))
-      local machine = machineOf(full)
       for _, step in ipairs(steps("correction", data)) do
-        assert.are.equal(machine, machineOf(step.line))
         assert.is_true(#step.line <= 255)
       end
     end)
 
     it("keeps [Practice] and returns nil when even that can't fit", function()
-      local data = correction({ practice = true, link = padded(nil, 120) })
+      local data = correction({ practice = true, link = padded(nil, 230) })
       local line, reason = build("correction", data)
       assert.is_nil(line)
       assert.is_truthy(reason:find("255"))
