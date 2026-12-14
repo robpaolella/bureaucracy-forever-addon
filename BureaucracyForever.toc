@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Bureaucracy Forever
-## Notes: Loot reserves and awards for Bureaucracy officers.
+## Notes: Loot reserves, awards and the loot session for guild members and officers.
 ## Author: Bureaucracy
 ## Version: 0.0.0-dev
 ## SavedVariables: BureaucracyForeverDB
