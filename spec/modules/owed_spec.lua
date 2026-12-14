@@ -90,8 +90,7 @@ describe("Owed", function()
         op.item, op.raid })
       assert.equal("posted", line)
       assert.same({ "owed", op.id, ANA }, { D.Get(id).state, D.Get(id).key, D.Get(id).char })
-      assert.same({ link(16805) .. " -> " .. ANA .. " (hard reserve) <BF1;A;SMC001;" .. op.id
-        .. ";16805;ifron;HR;;" .. ANA .. ">" }, lines())
+      assert.same({ link(16805) .. " -> " .. ANA .. " (hard reserve)" }, lines())
       assert.equal("RAID", wow.sent[1].channel)
       assert.equal(1, #wow.addonMessages) -- sent to the other officers
       assert.equal(ns.OpText.Encode(op), ns.Sync.ParseChunk(wow.addonMessages[1].text).piece)
@@ -124,9 +123,7 @@ describe("Owed", function()
       assert.same({ "void", op.id, "posted" }, { void.type, void.key, line })
       assert.is_true(R.Get(op.id).voided)
       assert.same({ "held" }, { D.Get(id).state, D.Get(id).key })
-      assert.equal("Undo: " .. link(16805) .. " is no longer awarded to " .. ANA .. " <BF1;V;SMC001;"
-        .. void.id
-        .. ";" .. op.id .. ">", lines()[2])
+      assert.equal("Undo: " .. link(16805) .. " is no longer awarded to " .. ANA, lines()[2])
       assert.same({ nil, "not owed" }, { click(O.Undo, id) })
       -- Held again, it can be awarded again.
       assert.equal("award", (award(id, { char = BO, method = "SR" })).type)
@@ -140,9 +137,8 @@ describe("Owed", function()
       assert.is_true(R.Get(op.id).voided)
       assert.same({ "owed", rp.award.id, BO }, { D.Get(id).state, D.Get(id).key, D.Get(id).char })
       assert.equal(2, #lines())
-      assert.equal("Correction: " .. link(16805) .. " -> " .. BO .. " (open roll, 77), not " .. ANA
-        .. " <BF1;R;SMC001;" .. rp.id .. ";" .. op.id .. ";" .. rp.award.id .. ";16805;ifron;OPEN_ROLL;77;"
-        .. BO .. ">", lines()[2])
+      assert.equal("Correction: " .. link(16805) .. " -> " .. BO .. " (open roll, 77), not "
+        .. ANA, lines()[2])
     end)
 
     for _, case in ipairs({ { "expired", "1 min" }, { "untradeable", nil } }) do
@@ -177,8 +173,7 @@ describe("Owed", function()
       local op = award(a, { method = "DISENCHANT_BANK" })
       assert.same({ "owed", BO }, { D.Get(a).state, D.Get(a).char })
       assert.is_nil(op.char)
-      assert.equal(link(16805) .. " -> disenchant/bank <BF1;A;SMC001;" .. op.id
-        .. ";16805;ifron;DISENCHANT_BANK;;>",
+      assert.equal(link(16805) .. " -> disenchant/bank",
         lines()[1])
       ns.db.dbPick[RAID] = ME
       award(b, { method = "DISENCHANT_BANK" })
@@ -218,7 +213,7 @@ describe("Owed", function()
     it("records and queues an award at once; its line waits for a click after the fight", function()
       local id = held("1 hour")
       wow.bossFight(true)
-      local op, line = award(id)
+      local _, line = award(id)
       assert.equal("waiting", line)
       assert.same({ "award" }, types())
       assert.equal("owed", D.Get(id).state)
@@ -232,11 +227,12 @@ describe("Owed", function()
       -- The fight's end posts nothing (no click behind it): the line still waits.
       assert.same({}, lines())
       assert.equal(1, #O.Waiting())
-      assert.truthy(O.Waiting()[1].line:find(op.id, 1, true))
+      assert.truthy(O.Waiting()[1].line:find(link(16805), 1, true))
       assert.equal(1, (click(O.PostWaiting)))
       assert.same({ O.Waiting()[1] }, { nil })
       assert.equal(1, #lines())
-      assert.truthy(lines()[1]:find("<BF1;A;SMC001;" .. op.id, 1, true))
+      assert.equal(link(16805) .. " -> " .. ANA .. " (hard reserve)", lines()[1])
+      assert.is_nil(lines()[1]:find("<BF", 1, true))
     end)
 
     it("holds Undo's and Give to someone else's lines too, and posts them in order first", function()
@@ -253,7 +249,7 @@ describe("Owed", function()
       click(O.HandedOver, b)
       local sent = lines()
       assert.equal(4, #sent)
-      assert.truthy(sent[2]:find("<BF1;A;", 1, true))
+      assert.truthy(sent[2]:find("^" .. link(16806):gsub("%p", "%%%0") .. " %-> "))
       assert.truthy(sent[3]:find("^Undo: "))
       assert.truthy(sent[4]:find("^Correction: "))
       assert.same({}, O.Waiting())

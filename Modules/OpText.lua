@@ -231,7 +231,7 @@ end
 -- correction's own id), newKey (a correction's new award), item, link, boss (a LootBoss id),
 -- method, roll, winner (nil for DISENCHANT_BANK; for undo, the winner being undone, nil for
 -- disenchant/bank), oldWinner (a correction's previous winner, nil for disenchant/bank) and
--- practice. The machine part is never shortened.
+-- practice. The line is the human part only, with no machine code (ADDON-SPEC 9.0, route (d)).
 function OpText.BuildLine(operation, data)
   if operation ~= "award" and operation ~= "undo" and operation ~= "correction" then
     return nil, "unknown operation " .. tostring(operation)
@@ -242,24 +242,9 @@ function OpText.BuildLine(operation, data)
   end
   if problem then return nil, problem end
 
-  local boss = operation ~= "undo" and data.boss:sub(-5):lower() or nil
-  local fields, count
-  if operation == "award" then
-    fields = { "A", data.raid, data.key, data.item, boss, data.method, data.roll, data.winner }
-    count = 8
-  elseif operation == "undo" then
-    fields = { "V", data.raid, data.id, data.key }
-    count = 4
-  else
-    fields = { "R", data.raid, data.id, data.key, data.newKey, data.item, boss, data.method, data.roll,
-      data.winner }
-    count = 10
-  end
-  for i = 1, count do fields[i] = OpText.Escape(fields[i]) end
-  local machine = "<" .. (data.practice and "BF1P;" or "BF1;") .. table.concat(fields, ";", 1, count) .. ">"
   local prefix = data.practice and "[Practice] " or ""
   for _, human in ipairs(humanParts(operation, data)) do
-    local line = prefix .. human .. " " .. machine
+    local line = prefix .. human
     if #line <= MAX_LINE then return line end
   end
   return nil, "the line is over " .. MAX_LINE .. " bytes even with the shortest wording"

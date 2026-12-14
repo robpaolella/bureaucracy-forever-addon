@@ -1718,7 +1718,7 @@ describe("the loot list", function()
       assert.equal("held", ns.Drops.Get(id).state)
       assert.equal(0, #tradeRows())
       assert.equal("Undo: " .. link(2) .. " is no longer awarded to " .. CORWIN,
-        lines()[#lines()]:match("^(.-) <BF1"))
+        lines()[#lines()])
       ns.Loot.SelectTab("drops")
       wow.advance(1)
       assert.equal(1, #drawn())
