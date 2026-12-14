@@ -96,6 +96,23 @@ describe("Owed", function()
       assert.equal(ns.OpText.Encode(op), ns.Sync.ParseChunk(wow.addonMessages[1].text).piece)
     end)
 
+    it("saves and sends an award whose line can't fit 255 bytes, posts nothing, and tells the officer",
+      function()
+        local long = link(16805):gsub("%[Item 16805%]", "[" .. string.rep("x", 260) .. "]")
+        local id = assert(D.Record({ item = 16805, link = long, corpse = "cL", boss = "lb_lucifron" }))
+        assert(D.Take(id))
+        wow.setBag(0, 9, { id = 16805, link = long, guid = "gL", trade = TRADE:format("1 hour") })
+        wow.advance(1)
+        local printed = #wow.printed
+        local op, line = award(id)
+        assert.equal("not posted", line)
+        assert.same({}, wow.sent)
+        assert.same({ "owed", op.id }, { D.Get(id).state, D.Get(id).key })
+        assert.equal(1, #wow.addonMessages)
+        assert.is_truthy(wow.printed[printed + 1]:find("/bf log", 1, true))
+        assert.is_truthy(ns.log[#ns.log].text:find("over 255 bytes", 1, true))
+      end)
+
     it("Handed over confirms the award and delivers the copy, with no chat line", function()
       local id = held("1 hour")
       local op = award(id)

@@ -142,31 +142,13 @@ end
 
 -- The raid-chat line (ADDON-SPEC.md 9; wording from the approved design, `design/9-loot-ui`).
 local MAX_LINE = 255
-local MAX_KEY = 24
 local HOW = { HR = "hard reserve", SR = "soft reserve", LOOT_COUNCIL = "loot council" }
 local DE = "disenchant/bank"
 
 local function isText(value) return type(value) == "string" and value ~= "" end
 
 -- The first problem with the fields every line needs, or nil.
-local function checkCommon(kind, data)
-  if not (isText(data.raid) and data.raid:find("^[PS][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]$")) then
-    return "the raid code is not P or S and five letters or digits"
-  end
-  local names = { "key" }
-  if kind ~= "award" then names[#names + 1] = "id" end
-  if kind == "correction" then names[#names + 1] = "newKey" end
-  for _, name in ipairs(names) do
-    local value = data[name]
-    if not (isText(value) and value:find("^[%w_-]+$")) then
-      return "the " .. name .. " is missing or has odd characters"
-    end
-    if #value > MAX_KEY then
-      return "the " .. name .. " is over " .. MAX_KEY
-        .. " characters: void it on the site or by the helper's upload"
-    end
-  end
-  if kind == "correction" and data.newKey == data.key then return "the new key equals the voided key" end
+local function checkCommon(data)
   if not isText(data.link) then return "the item link is missing" end
   for _, name in ipairs({ "winner", "oldWinner" }) do
     local value = data[name]
@@ -176,16 +158,8 @@ local function checkCommon(kind, data)
   end
 end
 
--- The first problem with an award's or correction's item, boss and method, or nil.
+-- The first problem with an award's or correction's method, roll and winner, or nil.
 local function checkAward(data)
-  local item = data.item
-  if not (type(item) == "number" and item >= 1 and item <= 9999999 and item % 1 == 0) then
-    return "the item id is not a whole number of at most 7 digits"
-  end
-  if not data.link:find("|Hitem:" .. string.format("%d", item) .. ":", 1, true) then
-    return "the item link does not match the item id"
-  end
-  if not (isText(data.boss) and #data.boss >= 5) then return "the boss id is missing" end
   local method, roll = data.method, data.roll
   if not (method == "HR" or method == "SR" or method == "OPEN_ROLL" or method == "DISENCHANT_BANK"
     or method == "LOOT_COUNCIL") then
@@ -226,9 +200,7 @@ local function humanParts(kind, data)
 end
 
 -- The chat line for an operation ("award", "undo" or "correction"; the spec's replacement line is
--- the correction), or nil and the reason it can't be built or won't fit. `data` holds: raid, key
--- (an award's own key; for undo and correction the key being voided), id (the undo's or
--- correction's own id), newKey (a correction's new award), item, link, boss (a LootBoss id),
+-- the correction), or nil and the reason it can't be built or won't fit. `data` holds: link,
 -- method, roll, winner (nil for DISENCHANT_BANK; for undo, the winner being undone, nil for
 -- disenchant/bank), oldWinner (a correction's previous winner, nil for disenchant/bank) and
 -- practice. The line is the human part only, with no machine code (ADDON-SPEC 9.0, route (d)).
@@ -236,8 +208,8 @@ function OpText.BuildLine(operation, data)
   if operation ~= "award" and operation ~= "undo" and operation ~= "correction" then
     return nil, "unknown operation " .. tostring(operation)
   end
-  local problem = checkCommon(operation, data) or (operation ~= "undo" and checkAward(data)) or nil
-  if not problem and operation == "undo" and not data.link:find("|Hitem:%d+:") then
+  local problem = checkCommon(data) or (operation ~= "undo" and checkAward(data)) or nil
+  if not problem and not data.link:find("|Hitem:%d+:") then
     problem = "the item link is not an item link"
   end
   if problem then return nil, problem end

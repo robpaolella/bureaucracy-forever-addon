@@ -33,6 +33,7 @@ end
 
 describe("Popup", function()
   local ns
+  local longLink -- when set, the loot window's items carry it: a line too long for chat even when shortest
 
   -- Starts as the loot master in a raid of the given names, with a raid loaded and selected.
   local function setup(fields, group)
@@ -41,6 +42,7 @@ describe("Popup", function()
       "Mirel Stone", "Tovin Hale" }
     wow.state.groupIsRaid = true
     wow.state.lootMethod = { "master", 0, 0 }
+    longLink = nil
     if fields then
       ns.Raids.Load(assert(ns.Snapshot.Validate(tree(fields), "0.1.0")), "pasted")
       assert(ns.Selection.ChooseRaid("raid00001"))
@@ -49,7 +51,7 @@ describe("Popup", function()
 
   local function drop(items)
     for _, it in ipairs(items) do
-      it.link = it.link or link(it.id)
+      it.link = it.link or longLink or link(it.id)
       it.quality = it.quality or 4
       it.sourceGuid = it.sourceGuid or "corpse1"
       it.candidates = it.candidates or wow.state.group
@@ -378,8 +380,11 @@ describe("Popup", function()
     local function raid(fields)
       local t = { code = "SA0001", bosses = BOSSES, reserves = { [1] = { holder("Ashla Brightwater", "HR") },
         [2] = { holder("Doran Vale", "SR") } } }
+      local tooLong = fields and fields.tooLong
       for k, v in pairs(fields or {}) do t[k] = v end
+      t.tooLong = nil
       setup(t)
+      if tooLong then longLink = link(1):gsub("%[Item 1%]", "[" .. string.rep("x", 260) .. "]") end
     end
 
     -- Clicks the slot's Give button as it was drawn just now.
@@ -482,7 +487,7 @@ describe("Popup", function()
     end)
 
     it("hands out and saves even when the line can't be built, and says so", function()
-      raid({ code = "MC0001" }) -- not a valid raid code for a chat line
+      raid({ tooLong = true }) -- a line too long for chat
       drop({ { id = 1 } })
       local attempt = assert(give(1))
       assert.are.equal(1, #wow.gives)
@@ -490,7 +495,7 @@ describe("Popup", function()
       assert.is_nil(attempt.announced)
       assert.are.equal("announced", ns.Records.Get(attempt.awardKey).state)
       assert.is_truthy(wow.printed[#wow.printed]:find("its raid chat line couldn't be posted", 1, true))
-      assert.is_truthy(ns.log[#ns.log].text:find("raid code", 1, true))
+      assert.is_truthy(ns.log[#ns.log].text:find("over 255 bytes", 1, true))
       assert.are.equal("Not announced in raid chat: the line couldn't be posted. Waiting for the game to"
         .. " confirm (a few seconds).", ns.Popup.Build().rows[1].handout.note)
       confirm(1, "Ashla Brightwater")
@@ -499,7 +504,7 @@ describe("Popup", function()
 
     it("hands out and saves even when the line can't be built, and says so (in a party)", function()
       wow.inParty(function()
-        raid({ code = "MC0001" }) -- not a valid raid code for a chat line
+        raid({ tooLong = true }) -- a line too long for chat
         drop({ { id = 1 } })
         local attempt = assert(give(1))
         assert.are.equal(1, #wow.gives)
@@ -507,7 +512,7 @@ describe("Popup", function()
         assert.is_nil(attempt.announced)
         assert.are.equal("announced", ns.Records.Get(attempt.awardKey).state)
         assert.is_truthy(wow.printed[#wow.printed]:find("its party chat line couldn't be posted", 1, true))
-        assert.is_truthy(ns.log[#ns.log].text:find("raid code", 1, true))
+        assert.is_truthy(ns.log[#ns.log].text:find("over 255 bytes", 1, true))
         assert.are.equal("Not announced in party chat: the line couldn't be posted. Waiting for the game to"
           .. " confirm (a few seconds).", ns.Popup.Build().rows[1].handout.note)
         confirm(1, "Ashla Brightwater")
@@ -840,7 +845,7 @@ describe("Popup", function()
       end)
 
       it("hands out and saves even when the line can't be built, and says so", function()
-        raid({ code = "MC0001" }) -- not a valid raid code for a chat line
+        raid({ tooLong = true }) -- a line too long for chat
         drop({ { id = 1 } })
         ns.Popup.SetDBPick("Doran Vale")
         local attempt = assert(giveDB(1))
@@ -854,7 +859,7 @@ describe("Popup", function()
 
       it("hands out and saves even when the line can't be built, and says so (in a party)", function()
         wow.inParty(function()
-          raid({ code = "MC0001" }) -- not a valid raid code for a chat line
+          raid({ tooLong = true }) -- a line too long for chat
           drop({ { id = 1 } })
           ns.Popup.SetDBPick("Doran Vale")
           local attempt = assert(giveDB(1))
@@ -1157,11 +1162,11 @@ describe("Popup", function()
         end)
 
         it("tells the officer when the undo or correction line can't be built", function()
-          local key = unconfirmedDB({ code = "MC0001" })
+          local key = unconfirmedDB({ tooLong = true })
           assert(click(ns.Popup.GiveElse, key, "Ashla Brightwater"))
           assert.is_truthy(wow.printed[#wow.printed]:find("instead of disenchant/bank, but its raid chat", 1,
             true))
-          key = unconfirmedDB({ code = "MC0001" })
+          key = unconfirmedDB({ tooLong = true })
           assert(click(ns.Popup.NotHandedOut, key))
           assert.is_truthy(wow.printed[#wow.printed]:find("is no longer going to disenchant/bank, but", 1,
             true))
@@ -1169,12 +1174,12 @@ describe("Popup", function()
 
         it("tells the officer when the undo or correction line can't be built (in a party)", function()
           wow.inParty(function()
-            local key = unconfirmedDB({ code = "MC0001" })
+            local key = unconfirmedDB({ tooLong = true })
             assert(click(ns.Popup.GiveElse, key, "Ashla Brightwater"))
             assert.is_truthy(wow.printed[#wow.printed]:find("instead of disenchant/bank, but its party"
               .. " chat", 1,
               true))
-            key = unconfirmedDB({ code = "MC0001" })
+            key = unconfirmedDB({ tooLong = true })
             assert(click(ns.Popup.NotHandedOut, key))
             assert.is_truthy(wow.printed[#wow.printed]:find("is no longer going to disenchant/bank, but", 1,
               true))
@@ -1338,7 +1343,7 @@ describe("Popup", function()
         end)
 
         it("records the replacement even when the line can't be built, and says so", function()
-          local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+          local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
           local attempt = assert(click(ns.Popup.GiveElse, key, "Doran Vale"))
           assert.are.equal(2, #wow.gives)
           assert.are.equal(0, #wow.sent)
@@ -1347,12 +1352,12 @@ describe("Popup", function()
             ns.Records.Get(attempt.awardKey).char })
           assert.is_truthy(wow.printed[#wow.printed]:find("is being handed to Doran Vale instead of Ashla"
             .. " Brightwater, but its raid chat line couldn't be posted", 1, true))
-          assert.is_truthy(ns.log[#ns.log].text:find("Correction line for .* not posted: the raid code"))
+          assert.is_truthy(ns.log[#ns.log].text:find("Correction line for .* not posted: the line is over"))
         end)
 
         it("records the replacement even when the line can't be built, and says so (in a party)", function()
           wow.inParty(function()
-            local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+            local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
             local attempt = assert(click(ns.Popup.GiveElse, key, "Doran Vale"))
             assert.are.equal(2, #wow.gives)
             assert.are.equal(0, #wow.sent)
@@ -1361,7 +1366,7 @@ describe("Popup", function()
               ns.Records.Get(attempt.awardKey).char })
             assert.is_truthy(wow.printed[#wow.printed]:find("is being handed to Doran Vale instead of Ashla"
               .. " Brightwater, but its party chat line couldn't be posted", 1, true))
-            assert.is_truthy(ns.log[#ns.log].text:find("Correction line for .* not posted: the raid code"))
+            assert.is_truthy(ns.log[#ns.log].text:find("Correction line for .* not posted: the line is over"))
           end)
         end)
 
@@ -1517,7 +1522,7 @@ describe("Popup", function()
         end)
 
         it("records the replacement even when the line can't be built, and says so", function()
-          local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+          local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
           assert.is_true(ns.Popup.SetDBPick("Bram Ironvein"))
           local attempt = assert(click(ns.Popup.GiveElseDB, key, "Bram Ironvein"))
           assert.are.equal(2, #wow.gives)
@@ -1531,7 +1536,7 @@ describe("Popup", function()
 
         it("records the replacement even when the line can't be built, and says so (in a party)", function()
           wow.inParty(function()
-            local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+            local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
             assert.is_true(ns.Popup.SetDBPick("Bram Ironvein"))
             local attempt = assert(click(ns.Popup.GiveElseDB, key, "Bram Ironvein"))
             assert.are.equal(2, #wow.gives)
@@ -1789,9 +1794,12 @@ describe("Popup", function()
         end)
 
         it("records the replacement even when the line can't be built, and says so", function()
-          local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+          local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
+          local long = wow.state.loot[1].link
+          wow.state.loot[1].link = link(1) -- only the award's link is too long, not the roll call's
           callRoll(key)
           roll("Doran Vale", 87)
+          wow.state.loot[1].link = long
           local attempt = assert(giveRolled())
           assert.are.equal(2, #wow.gives)
           assert.is_nil(attempt.announced)
@@ -1802,9 +1810,12 @@ describe("Popup", function()
 
         it("records the replacement even when the line can't be built, and says so (in a party)", function()
           wow.inParty(function()
-            local key = unconfirmed({ code = "MC0001", reserves = RESERVES }, GROUP)
+            local key = unconfirmed({ tooLong = true, reserves = RESERVES }, GROUP)
+            local long = wow.state.loot[1].link
+            wow.state.loot[1].link = link(1)
             callRoll(key)
             roll("Doran Vale", 87)
+            wow.state.loot[1].link = long
             local attempt = assert(giveRolled())
             assert.are.equal(2, #wow.gives)
             assert.is_nil(attempt.announced)
@@ -1843,25 +1854,25 @@ describe("Popup", function()
         end)
 
         it("voids even when the line can't be built, and says so", function()
-          local key = unconfirmed({ code = "MC0001" })
+          local key = unconfirmed({ tooLong = true })
           assert.is_truthy(click(ns.Popup.NotHandedOut, key))
           assert.is_true(ns.Records.Get(key).voided)
           assert.are.equal(0, #wow.sent)
           assert.is_truthy(wow.printed[#wow.printed]:find("is no longer awarded to Ashla Brightwater, but its"
             .. " raid chat line couldn't be posted", 1, true))
-          assert.is_truthy(ns.log[#ns.log].text:find("Undo line for .* not posted: the raid code"))
+          assert.is_truthy(ns.log[#ns.log].text:find("Undo line for .* not posted: the line is over 255"))
         end)
 
         it("voids even when the line can't be built, and says so (in a party)", function()
           wow.inParty(function()
-            local key = unconfirmed({ code = "MC0001" })
+            local key = unconfirmed({ tooLong = true })
             assert.is_truthy(click(ns.Popup.NotHandedOut, key))
             assert.is_true(ns.Records.Get(key).voided)
             assert.are.equal(0, #wow.sent)
             assert.is_truthy(wow.printed[#wow.printed]:find("is no longer awarded to Ashla Brightwater,"
               .. " but its"
               .. " party chat line couldn't be posted", 1, true))
-            assert.is_truthy(ns.log[#ns.log].text:find("Undo line for .* not posted: the raid code"))
+            assert.is_truthy(ns.log[#ns.log].text:find("Undo line for .* not posted: the line is over 255"))
           end)
         end)
 
@@ -3041,7 +3052,7 @@ describe("Pick winner (#126)", function()
         wow.state.items[1] = nil -- no item link
         local p = pick({ kind = "holder", char = "Doran Vale" })
         local model = ns.Popup.Picker(key, p)
-        assert.are.equal("The raid chat line can't be posted: the item link does not match the item id.",
+        assert.are.equal("The raid chat line can't be posted: the item link is not an item link.",
           model.text)
         assert.is_true(model.post.enabled)
         local printed = #wow.printed
@@ -3064,8 +3075,8 @@ describe("Pick winner (#126)", function()
           wow.state.items[1] = nil -- no item link
           local p = pick({ kind = "holder", char = "Doran Vale" })
           local model = ns.Popup.Picker(key, p)
-          assert.are.equal("The party chat line can't be posted: the item link does not match the item"
-            .. " id.", model.text)
+          assert.are.equal("The party chat line can't be posted: the item link is not an item"
+            .. " link.", model.text)
           assert.is_true(model.post.enabled)
           local printed = #wow.printed
           local result = correct(key, p)
