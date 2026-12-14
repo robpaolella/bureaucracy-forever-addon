@@ -20,11 +20,12 @@
 -- Close once the loot master awards it (after a /reload or a late join past the award, only the
 -- result shows), and the council as last held, so a newer U that leaves the player out while a
 -- request is open says they were taken off until it closes or they are put back.
--- What a member's copy can't know, and the section says less for: a disenchant/bank result names no
--- one (ADDON-SPEC 10.8's R has no winner for it), and the raid's reserves aren't held, so the card's
--- reserves line lists only the drops seen so far. The loot master has no add-on, or the add-on has no
--- reserves, is told from presence (#243): a name never heard from is "without the add-on", one heard
--- from that sent nothing in the catch-up's first moments is "without tonight's reserves".
+-- What a member's copy can't know, and the section says less for: a disenchant/bank result names who
+-- it is owed to only when the R carries one (ADDON-SPEC 10.8; else it just says disenchant/bank), and
+-- the raid's reserves aren't held, so the card's reserves line lists only the drops seen so far.
+-- The loot master has no add-on, or the add-on has no reserves, is told from presence (#243):
+-- a name never heard from is "without the add-on", one heard from that sent nothing in the catch-up's
+-- first moments is "without tonight's reserves".
 -- Assumed, not seen in the game: the 15 seconds a catch-up is given to answer.
 local _, ns = ...
 
@@ -229,7 +230,9 @@ end
 
 -- What a copy's result says.
 local function resultText(owner, stage)
-  if stage.method == "DISENCHANT_BANK" then return "Disenchant/bank." end
+  if stage.method == "DISENCHANT_BANK" then
+    return stage.winner and ("Disenchant/bank: to " .. coloured(stage.winner) .. ".") or "Disenchant/bank."
+  end
   local how = MembersLoot.METHODS[stage.method] .. (stage.roll and (", roll " .. stage.roll) or "")
   if ns.IsPlayer(stage.winner) then
     return strong("You won it") .. " (" .. how .. "). " .. coloured(owner) .. " will trade it to you."
@@ -374,7 +377,7 @@ local function reservesLine(rows)
     end
   end
   if #words == 0 then return nil end
-  return "Your reserves tonight: " .. table.concat(words, ", ") .. "."
+  return "Your reserves that dropped tonight: " .. table.concat(words, ", ") .. "."
 end
 
 -- The section as data.

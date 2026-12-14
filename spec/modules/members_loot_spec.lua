@@ -221,6 +221,17 @@ describe("MembersLoot", function()
       assert.equal("Copy 1 of 2", v.rows[2].tag)
     end)
 
+    it("a disenchant/bank row names who it went to, and just says so with no one named", function()
+      receive(B("s6ffff", 1, 1, 16803, "OPEN", "", AT + 500))
+      receive(R("s6ffff", 1, AT + 520, "DISENCHANT_BANK", nil, "Rae Dunn"))
+      local function plain(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+      local found
+      for _, text in ipairs(texts(view().rows)) do
+        if plain(text):find("^Disenchant/bank: to Rae Dunn%.$") then found = true end
+      end
+      assert.is_true(found)
+    end)
+
     it("an undone award is waiting again", function()
       receive("R;s1aaaa;1;" .. (AT + 9) .. ";N;;;;")
       local v = view()
@@ -261,7 +272,7 @@ describe("MembersLoot", function()
       local v = view()
       assert.equal("Nothing waiting for your answer", v.card.heading)
       assert.same({}, v.card.entries)
-      assert.equal("Your reserves tonight: Item 16800 (SR).", v.card.reserves)
+      assert.equal("Your reserves that dropped tonight: Item 16800 (SR).", v.card.reserves)
       local d = ns.MembersLoot.drawn
       assert.is_true(d.card:IsShown())
       assert.equal("Nothing waiting for your answer", d.card.heading:GetText())
@@ -617,7 +628,7 @@ describe("MembersLoot", function()
     it("list a reserve once for repeated copies", function()
       receive(B("s1aaaa", 1, 2, 16800, "SR", "Zoé Brûlé"))
       receive(B("s1aaaa", 2, 2, 16800, "SR", "Zoé Brûlé"))
-      assert.equal("Your reserves tonight: Item 16800 (SR).", view().card.reserves)
+      assert.equal("Your reserves that dropped tonight: Item 16800 (SR).", view().card.reserves)
     end)
   end)
 
