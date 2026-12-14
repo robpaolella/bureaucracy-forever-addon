@@ -24,8 +24,8 @@ function wow.readToc()
 end
 
 -- Frame templates the game has shown it has (the officer's error log, #55). Add one only once
--- the game confirms it.
-wow.knownTemplates = { BasicFrameTemplateWithInset = true }
+-- the game confirms it. The add-on's own frames use none.
+wow.knownTemplates = {}
 
 local frames, timers, now, hardwareEvent
 local newFrame
@@ -108,9 +108,6 @@ function frameMethods.SetMaxLines(self, n) self.maxLines = n end
 function frameMethods.SetScrollChild(self, child) self.scrollChild = child end
 function frameMethods.SetVerticalScroll(self, offset) self.verticalScroll = offset end
 function frameMethods.GetVerticalScroll(self) return self.verticalScroll or 0 end
-function frameMethods.GetVerticalScrollRange(self)
-  return math.max(0, ((self.scrollChild or {}).height or 0) - (self.height or 0))
-end
 function frameMethods.GetScript(self, name) return self.scripts[name] end
 function frameMethods.SetTexture(self, texture) self.texture = texture end
 function frameMethods.SetAtlas(self, atlas) self.atlas = atlas end

@@ -41,6 +41,28 @@ describe("Attribution", function()
     A = ns.Attribution
   end)
 
+  -- A saved kill redraws the window (#249: Window.Refresh, where the old window's RefreshReserves
+  -- was), open or never built. Only Attribution's own calls are counted.
+  it("redraws the window when a kill is saved, open or never built", function()
+    local calls, refresh = 0, ns.Window.Refresh
+    finally(function() ns.Window.Refresh = refresh end)
+    ns.Window.Refresh = function(...)
+      if debug.getinfo(2, "S").source:find("Modules/Attribution.lua", 1, true) then calls = calls + 1 end
+      return refresh(...)
+    end
+    choose()
+    assert.is_nil(ns.Window.frame)
+    kill("Lucifron")
+    assert.are.equal(1, calls)
+    assert.is_true(A.Killed("luc"))
+    ns.Window.Toggle()
+    kill("Magmadar")
+    assert.are.equal(2, calls)
+    kill("Lucifron", 0) -- a wipe saves nothing
+    kill("Nobody we know")
+    assert.are.equal(2, calls)
+  end)
+
   it("gives an item on one table that boss, killed or not", function()
     choose()
     assert.are.equal("gar", A.Suggest(4, "c1"))

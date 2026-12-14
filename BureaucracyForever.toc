@@ -7,7 +7,6 @@
 
 Core.lua
 Modules\Kit.lua
-Modules\KitSample.lua
 Modules\KitControls.lua
 Modules\KitData.lua
 Modules\KitOverlays.lua
@@ -34,7 +33,6 @@ Modules\Inbox.lua
 Modules\Practice.lua
 Modules\Popup.lua
 Modules\Rolls.lua
-Modules\UI.lua
 Modules\StartQuestion.lua
 Modules\Notice.lua
 Modules\OutsideHandout.lua
@@ -44,6 +42,7 @@ Modules\Trade.lua
 Modules\Invites.lua
 Modules\CouncilTable.lua
 Modules\Loot.lua
+Modules\ItemTooltip.lua
 Modules\Settings.lua
 Modules\Group.lua
 Modules\Window.lua

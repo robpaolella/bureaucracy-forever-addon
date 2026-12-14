@@ -113,14 +113,18 @@ end
 function ns.SetPractice(on)
   ns.db.practice = on and true or nil
   ns.Print(on and PRACTICE_ON or "Practice mode off.")
-  if not on then ns.OutsideHandout.DropPractice() end
-  ns.UI.RefreshPractice()
+  if not on then
+    ns.OutsideHandout.DropPractice()
+    ns.TestDrop.Close() -- a Test drop's awards are practice ones: it ends with practice mode
+  end
+  ns.Window.Refresh()
 end
 
 ns.On("PLAYER_ENTERING_WORLD", function(isInitialLogin)
   if not isInitialLogin then return end
   ns.db.practice = nil
-  ns.UI.RefreshPractice()
+  ns.TestDrop.Close()
+  ns.Window.Refresh()
 end)
 
 SLASH_BUREAUCRACYFOREVER1 = "/bf"
@@ -137,12 +141,14 @@ SlashCmdList.BUREAUCRACYFOREVER = function(input)
     printLog()
   elseif command == "practice" then
     ns.SetPractice(not ns.Practice())
-  elseif command == "toolkit" then
-    ns.KitSample.Toggle()
+  elseif command == "testdrop" then
+    -- The made-up drop to practise on. TestDrop.Open says itself when the game's loot window is open.
+    local _, why = ns.TestDrop.Open()
+    if why == "not practice" then ns.Print("Test drop needs practice mode: type /bf practice first.") end
   else
     ns.Print("type /bf to open or close the window, /bf version for the version,"
       .. " /bf minimap to show or hide the minimap button, /bf log for the add-on's log,"
       .. " /bf practice to turn practice mode on or off,"
-      .. " /bf toolkit to open or close the toolkit sample page.")
+      .. " /bf testdrop for a made-up drop to practise on in practice mode.")
   end
 end

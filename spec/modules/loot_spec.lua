@@ -3475,7 +3475,7 @@ describe("the loot list", function()
       ns.TakeAll.SetAuto(false)
       assert.is_true(panel():IsShown())
       assert(ns.Selection.ChooseOff())
-      ns.UI.RefreshSync()
+      ns.Window.Refresh()
       assert.is_false(panel():IsShown())
     end)
 

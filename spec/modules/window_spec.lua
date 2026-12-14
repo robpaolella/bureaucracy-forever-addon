@@ -44,7 +44,7 @@ local function loadRaid(ns, fields)
   for k, v in pairs(fields or {}) do tree[k] = v end
   ns.Raids.Load(assert(ns.Snapshot.Validate(tree, "0.1.0")), "pasted")
   assert(ns.Selection.ChooseRaid(tree.raid))
-  ns.UI.RefreshSync()
+  ns.Window.Refresh()
   return tree
 end
 
@@ -251,7 +251,7 @@ describe("the window", function()
     it("heads them the same way on a run marked not a guild run", function()
       loadRaid(ns)
       ns.Selection.ChooseOff()
-      ns.UI.RefreshSync()
+      ns.Window.Refresh()
       open(ns)
       local s = section(ns, "loot")
       assert.is_false(s.eyebrow:IsShown())

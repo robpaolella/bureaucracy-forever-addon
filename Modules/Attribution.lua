@@ -61,7 +61,7 @@ ns.On("ENCOUNTER_END", function(id, name, _, _, success)
   local bossId = match(snapshot, id, name)
   if not bossId then return end
   saved(raidId).kills[bossId] = time()
-  ns.UI.RefreshReserves() -- the heading gains its "· killed" mark if the tab is open
+  ns.Window.Refresh() -- the boss menus mark it "killed" from now
 end)
 
 -- The selected loaded raid's id, or nil with none or on a run that is not a guild run.

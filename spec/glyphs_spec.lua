@@ -47,12 +47,12 @@ describe("glyphs in the add-on's text", function()
 
   it("allows the site fonts' characters only in the toolkit's files", function()
     local line = 'x:SetText("\195\151")'
-    assert.are.same({}, bad("Modules/KitSample.lua", line))
-    assert.are.same({ "\195\151" }, bad("Modules/UI.lua", line))
+    assert.are.same({}, bad("Modules/KitData.lua", line))
+    assert.are.same({ "\195\151" }, bad("Modules/Popup.lua", line))
     assert.are.same({ "\226\134\145" }, bad("Modules/Kit.lua", 'x:SetText("\226\134\145")'))
   end)
 
   it("catches a character the fonts lack", function()
-    assert.are.same({ "\226\150\190" }, bad("Modules/UI.lua", 'x:SetText("Pick \226\150\190")'))
+    assert.are.same({ "\226\150\190" }, bad("Modules/Popup.lua", 'x:SetText("Pick \226\150\190")'))
   end)
 end)

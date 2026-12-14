@@ -1,6 +1,5 @@
 -- luacheck: max line length 130
--- The toolkit's controls (#272) against design A's Components (design/212-addon-look/DESIGN.md),
--- and the kit-controls page of /bf toolkit.
+-- The toolkit's controls (#272) against design A's Components (design/212-addon-look/DESIGN.md).
 local wow = require("spec.support.wow")
 
 describe("the toolkit's controls (#272)", function()
@@ -259,12 +258,22 @@ describe("the toolkit's controls (#272)", function()
   end)
 
   describe("sizing to the words (#293)", function()
-    -- The first /bf toolkit of a session: Controls is built before the fonts have loaded, and the fonts'
-    -- first use leaves a text with no font (measuring 0) until it is given its font again.
+    -- The first screen of a session: its controls are built before the fonts have loaded, and the
+    -- fonts' first use leaves a text with no font (measuring 0) until it is given its font again.
+    -- Each kind of button (and small), a toggle, a checkbox, a segmented control and a header link.
     local function firstPage()
       ns = wow.start()
       Kit, C = ns.Kit, ns.KitControls
-      wow.slash("/bf toolkit")
+      local page = CreateFrame("Frame", nil, UIParent)
+      for _, kind in ipairs({ "primary", "secondary", "quiet", "danger" }) do
+        C.Button(page, kind, "Change raid")
+        C.Button(page, kind, "Change raid", { small = true })
+      end
+      C.Toggle(page, true)
+      C.Checkbox(page, "Skip people who declined", true)
+      C.Segmented(page, { "Hard reserve", "Open roll" }, "Open roll")
+      C.HeaderLink(page, "Settings")
+      return page
     end
 
     -- Every text inside a button, toggle, segment, link or pill is narrower than the piece around it.
@@ -321,70 +330,18 @@ describe("the toolkit's controls (#272)", function()
       assert.equal(5 * 6 + 28, button:GetWidth())
     end)
 
-    -- #301: the row drew nothing in the game: a reason line anchored to a button with no place of its
-    -- own doesn't measure there, and the buttons were placed only after it measured.
-    local function disabledRow()
-      local award, copy
-      for _, f in ipairs(wow.allFrames()) do
-        if f.reasonText and f.reasonText.text == "Only the loot master can award." then award = f end
-        if f.reasonText and f.reasonText.text == "No awards to copy yet." then copy = f end
-      end
-      return award, copy
-    end
-
-    it("places the disabled buttons row, with its reasons", function()
-      firstPage()
-      ready()
-      local award, copy = disabledRow()
-      assert.is_truthy(award)
-      assert.equal(1, #award.points)
-      assert.equal(-188, award.points[1].y)
-      assert.is_true(award.reasonText:IsShown())
-      assert.equal(1, #copy.points)
-      -- side by side: Copy awards hangs off the right end of Award's reason line, 10 across, a
-      -- button and its gap up, so it is on Award's row
-      local at = copy.points[1]
-      assert.equal(award.reasonText, at.relativeTo)
-      assert.same({ "TOPLEFT", "TOPRIGHT", 10, 32 }, { at.point, at.relativePoint, at.x, at.y })
-      assert.is_true(copy:GetWidth() > 0)
-      assert.is_true(copy.reasonText:IsShown())
-    end)
-
-    it("keeps Copy awards on Award's row, right of its reason, at 60%, 100% and 140%, measured or not", function()
-      for _, stuck in ipairs({ false, true }) do
-        ns = wow.start()
-        Kit, C = ns.Kit, ns.KitControls
-        wow.state.fontsStuck = stuck
-        wow.slash("/bf toolkit")
-        if not stuck then ready() end
-        local award, copy = disabledRow()
-        if not stuck then assert.is_true(copy:GetWidth() > 0) end
-        for _, scale in ipairs({ 0.6, 1.0, 1.4 }) do
-          ns.KitSample.SetScale(scale)
-          -- a place hung off the reason line moves with the card, so it is the same at each scale
-          assert.equal(1, #copy.points)
-          assert.equal(award.reasonText, copy.points[1].relativeTo)
-          assert.same({ "TOPLEFT", "TOPRIGHT", 10, 32 },
-            { copy.points[1].point, copy.points[1].relativePoint, copy.points[1].x, copy.points[1].y })
-          assert.equal(copy:GetParent(), award:GetParent())
-          assert.is_true(copy:IsShown() and copy.reasonText:IsShown())
-        end
-      end
-    end)
-
-    it("places the disabled buttons and their reasons even when no text can be measured", function()
-      firstPage()
+    -- #301: a disabled button's reason drew nothing in the game; its line hangs under its button,
+    -- whatever it measures.
+    it("places a disabled button's reason under it even when no text can be measured", function()
+      local page = firstPage()
       wow.state.fontsStuck = true
-      local award, copy = disabledRow()
-      for _, button in ipairs({ award, copy }) do
-        assert.equal(1, #button.points)
-        assert.is_true(button.reasonText:IsShown())
-        assert.same({ "TOPLEFT", button, "BOTTOMLEFT", -4 }, { button.reasonText.points[1].point,
-          button.reasonText.points[1].relativeTo, button.reasonText.points[1].relativePoint,
-          button.reasonText.points[1].y })
-      end
-      -- and side by side: Copy awards hangs off Award's reason line, whatever it measures
-      assert.equal(award.reasonText, copy.points[1].relativeTo)
+      local award = C.Button(page, "primary", "Award")
+      award:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -16)
+      C.DisableButton(award, "Only the loot master can award.")
+      assert.is_true(award.reasonText:IsShown())
+      assert.same({ "TOPLEFT", award, "BOTTOMLEFT", -4 }, { award.reasonText.points[1].point,
+        award.reasonText.points[1].relativeTo, award.reasonText.points[1].relativePoint,
+        award.reasonText.points[1].y })
     end)
 
     it("makes the paste box 56 high, and keeps it so if the game resizes it", function()
@@ -407,37 +364,6 @@ describe("the toolkit's controls (#272)", function()
       assert.is_near(12 * 0.3, help:GetSpacing(), 0.001)
       local paste = C.Field(UIParent, 300, { paste = true })
       assert.is_near(13 * (1.4 - 1.2), paste:GetSpacing(), 0.001)
-    end)
-  end)
-
-  describe("the kit-controls page", function()
-    -- Every piece and state design A's kit-controls state shows (approved-kit-controls-default-1440.png),
-    -- with the segmented control's hover from DESIGN.md.
-    local PIECES = {
-      "button-primary:normal", "button-primary:hover", "button-primary:pressed", "button-primary:small",
-      "button-secondary:normal", "button-secondary:hover", "button-secondary:pressed", "button-secondary:small",
-      "button-quiet:normal", "button-quiet:hover", "button-quiet:pressed", "button-quiet:small",
-      "button-danger:normal", "button-danger:hover", "button-danger:pressed", "button-danger:small",
-      "button-primary:disabled", "button-secondary:disabled",
-      "toggle:off", "toggle:on", "toggle:disabled", "checkbox:off", "checkbox:ticked", "checkbox:disabled",
-      "field:empty", "field:typing", "field:invalid", "field:copy", "paste-box:empty",
-      "segmented:unselected", "segmented:hover", "segmented:selected",
-      "header-link:selected", "header-link:hover", "header-link:normal", "close:hover",
-    }
-
-    it("draws exactly the design's pieces and states on /bf toolkit, under its Controls link", function()
-      wow.slash("/bf toolkit")
-      assert.equal("Controls", ns.KitSample.links["kit-controls"].text.text)
-      assert.same(PIECES, Kit.Pieces("kit-controls"))
-    end)
-
-    it("draws at each window size the sample page offers", function()
-      wow.slash("/bf toolkit")
-      for _, scale in ipairs({ 0.6, 1.4 }) do
-        ns.KitSample.SetScale(scale)
-        assert.equal(scale, ns.KitSample.Frame():GetScale())
-        assert.is_true(ns.KitSample.pages["kit-controls"]:IsShown())
-      end
     end)
   end)
 end)
