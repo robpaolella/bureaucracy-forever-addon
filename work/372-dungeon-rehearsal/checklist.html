@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.0.0 dungeon rehearsal checklist</title>
+<style>
+:root{--ink-950:#06080b;--ink-900:#0a0d12;--ink-850:#0e1219;--ink-800:#141922;--ink-700:#1b222e;--line:#232b38;--line-strong:#323c4c;--fg:#e8edf7;--fg-2:#a3afc2;--fg-3:#6f7c90;--sand:#e4c08a;--teal:#6fc8dc;--ok:#6fcf97;--ok-wash:#10261a;--warn:#e8b04a;--stop:#eb6b6b;--stop-wash:#2c1414}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--ink-950);color:var(--fg-2);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}main{max-width:760px;margin:0 auto;padding:16px 14px 60px}a{color:var(--teal)}h1{font:500 26px/1.2 Georgia,"Times New Roman",serif;color:var(--fg);margin:6px 0 4px}h2{font:600 12px/1.2 Georgia,serif;letter-spacing:.14em;text-transform:uppercase;color:var(--sand);margin:28px 0 10px}.top{font-size:14px;margin:0 0 6px}.hint{color:var(--fg-3);font-size:13px;margin:0 0 10px}.bar{position:sticky;top:0;z-index:2;background:var(--ink-950);padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center}.count{color:var(--fg-3);font-size:14px;margin-right:auto}button{font:inherit;min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--ink-700);color:var(--fg);cursor:pointer}button.primary{background:var(--sand);color:#1a1409;border-color:var(--sand);font-weight:600}button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}.item{background:var(--ink-850);border:1px solid var(--line);border-radius:10px;padding:12px;margin:0 0 10px}.item p{margin:0 0 10px;color:var(--fg);overflow-wrap:anywhere}.item small{display:block;color:var(--fg-3);font-size:13px;margin-top:4px}.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.opts button{padding:8px 4px;font-size:15px}.opts button[aria-pressed=true].w{background:var(--ok-wash);border-color:var(--ok);color:var(--ok)}.opts button[aria-pressed=true].p{background:var(--stop-wash);border-color:var(--stop);color:var(--stop)}.opts button[aria-pressed=true].n{background:var(--ink-800);border-color:var(--fg-2);color:var(--fg)}.note{display:none;margin-top:8px;width:100%;min-height:44px;padding:10px;border-radius:8px;border:1px solid var(--line-strong);background:var(--ink-700);color:var(--fg);font:inherit}.note.show{display:block}details{margin-top:28px;border:1px dashed var(--line-strong);border-radius:10px;padding:0 12px 4px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--sand);font-weight:600}#out{display:none;width:100%;min-height:220px;margin-top:12px;padding:10px;background:var(--ink-800);color:var(--fg);border:1px solid var(--line-strong);border-radius:8px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}#out.show{display:block}#msg{color:var(--teal);font-size:14px;min-height:20px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>2.0.0 dungeon rehearsal</h1>
+<p class="top"><a href="https://github.com/robpaolella/bureaucracy-forever-addon/releases">Draft release (zip)</a> · <a href="https://github.com/robpaolella/bureaucracy-forever-addon/issues/372">Dungeon rehearsal #372</a> · draft commit <code>7213dfd</code></p>
+<p class="hint">For Robert, Run, Feral, Goj and Mat Fraser on production. Tap one answer per line; it is saved in this browser. A problem opens a place for one short note.</p>
+<div class="bar"><span class="count" id="count"></span><button class="primary" id="copy">Copy results</button><button id="reset">Reset</button></div>
+<div id="msg" role="status"></div><textarea id="out" readonly aria-label="Results to copy"></textarea><div id="root"></div>
+</main>
+<script>
+var COMMIT="7213dfdb76b488ead10983722e40344612f710d7",KEY="bfa-dungeon-rehearsal-372";
+var SECTIONS=[
+ {t:"Before you leave",items:[
+  ["install","Install the 2.0.0 draft: quit the game, delete the old BureaucracyForever folder, unzip the draft into Interface/AddOns, then start the game.","You see a new BureaucracyForever folder. /bf version says 2.0.0 and /bf opens the window."],
+  ["helper","Keep the helper on production and start it. It must show version 1.6.1 and your production connection.","It shows Connected and can see tonight's event under Reserves. Do not change any production setting."],
+  ["discord-warning","Warning: creating a production event for tonight automatically posts it in the guild's raid-signups channel on the next tick (about a minute). There is no event-form switch to suppress it.","Normally it pings the Raider role. Only a template whose active core fills every slot changes this to individual core-member pings, not no ping."],
+  ["event","As an officer, make a Hall of Thanes event from an existing production template, scheduled more than two hours ahead so everyone can reserve before the normal lock. You can enter the dungeon earlier. Before saving, check its loot table is present.","The event and loot table show on the live site. If there is no suitable template or loot table, stop and record that gap; do not change production data to make one."],
+  ["reserves","Robert, Run, Feral, Goj and Mat Fraser sign up and make reserves before the normal lock. Robert picks one of the four to run without the add-on.","The helper shows the event; after /reload, /bf shows the reserves. Robert is loot master."],
+  ["old","If an officer used the add-on before 2.0.0, open their Awards list before the run.","Their earlier awards are still there."]
+ ]},
+ {t:"In Hall of Thanes",items:[
+  ["question","Enter as a group and choose the live event when the raid question appears. Pick a small council only if enough players have the add-on.","The event is selected and the council members are shown."],
+  ["takeall","At a boss, let Take all collect the drops to the loot master's bags.","Loot lists the copies, including their HR or SR reserves."],
+  ["roll","Call a roll-off: an add-on user uses Roll / Pass, and the chosen no-add-on player types /roll.","Both rolls reach and are counted by the loot master."],
+  ["council","If the council is set, put a drop to it: a player chooses Want it or Pass, a council member votes, then Robert awards it.","The council table shows the answer and vote; the result reaches everyone."],
+  ["award","Award a drop from the Loot list.","This is a real production award: it lands in the live loot history for these five players. The chat line has plain words, with no <BF code."],
+  ["undo","To take back a test-only award in this session, use Undo.","It is voided in the add-on and later in the live loot history. Do not delete records from the site."],
+  ["trade","For a tradeable drop, open a trade with its winner and watch the trade window fill itself. Complete the trade. For a separate copy delivered by hand, use Handed over.","To trade names each copy; a completed trade or Handed over removes only the delivered copy."],
+  ["reload","While a roll, drop or request is still open, have Robert type /reload, then have a member do the same.","The loot master's session carries on; the member's request and answer are restored."],
+  ["reload-button","When no loot, trade or roll is open, try the Reload button in Settings or the raid question if it appears.","It reloads safely, or explains why it cannot reload yet."],
+  ["chatlog","Before /reload or logout, look in Logs/WoWChatLog.txt for this dungeon's award line.","Record whether it is already there. This checks whether a future version could upload awards before a reload."],
+  ["live-history","After an officer's /reload or logout, wait for the helper upload and open the live loot history.","The award and Undo appear once. In 2.0.0, they are not expected before a reload or logout."],
+  ["helper-quiet","After an award or Undo, check the helper's activity.","It does not ask for /reload just because the game made that award or Undo."]
+ ]},
+ {t:"If there is a quiet moment",items:[
+  ["optional-view","With another officer who is not looting, compare their read-only Loot list; on a member, check their Loot section after a result.","Both views show the same drop or their own result."],
+  ["optional-scale","Try window sizes 60% and 140%, and look at a long First Last name.","The display stays readable and names fit."],
+  ["optional-bags","Try full bags at Take all; move a held copy between bag slots and /reload.","Any item left behind stays on the corpse; the held copy keeps its identity."],
+  ["optional-council","If using council, include a non-officer on it and add a candidate by hand.","The non-officer can see the table and vote; the manually added candidate appears."],
+  ["optional-trade","If practical, try a trade to someone who missed the kill, or while in combat.","Record whether the game permits it and whether the add-on reports delivery correctly; do not assume it will work."],
+  ["optional-invite","If practical, try inviting someone offline or already in another group.","Record the game's reply and the Group list's status."],
+  ["optional-combat","Handle a drop in or immediately after combat, and look at a trade time.","The add-on holds it safely through combat or offers it after; the time remaining looks sensible."]
+ ]},
+ {t:"Finish",items:[
+  ["record","Copy these results and paste them into issue #372. For a problem, include what happened and a screenshot or /bf log if you have one.","Each line says Worked, Problem, or Didn't come up."],
+  ["production","Leave the helper on production for Tuesday's raid.","Its Reserves list still says production."]
+ ]}
+];
+var LABELS={w:"Worked",p:"Problem",n:"Didn't come up"},state={};try{state=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}function mk(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function item(it){var id=it[0],box=mk("div","item"),p=mk("p",null,it[1]);if(it[2])p.appendChild(mk("small",null,it[2]));box.appendChild(p);var opts=mk("div","opts"),note=mk("textarea","note"),btns={};note.id="note-"+id;note.name="note-"+id;note.rows=1;note.placeholder="What happened? One line is fine.";note.setAttribute("aria-label","Note for: "+it[1]);["w","p","n"].forEach(function(k){var b=mk("button",k,LABELS[k]);b.type="button";btns[k]=b;b.addEventListener("click",function(){var s=state[id]||{};if(s.a===k)delete state[id];else state[id]={a:k,note:s.note||""};paint();save();count()});opts.appendChild(b)});note.addEventListener("input",function(){var s=state[id];if(s){s.note=note.value;save()}});function paint(){var s=state[id]||{};Object.keys(btns).forEach(function(k){btns[k].setAttribute("aria-pressed",s.a===k?"true":"false")});note.classList.toggle("show",s.a==="p");if(note.value!==(s.note||""))note.value=s.note||""}box.appendChild(opts);box.appendChild(note);paint();box.repaint=paint;return box}
+var root=document.getElementById("root"),boxes=[];SECTIONS.forEach(function(s){root.appendChild(mk("h2",null,s.t));s.items.forEach(function(it){var b=item(it);boxes.push(b);root.appendChild(b)})});
+function all(){var a=[];SECTIONS.forEach(function(s){s.items.forEach(function(i){a.push(i)})});return a}function count(){var main=all(),done=main.filter(function(i){return state[i[0]]}).length,probs=Object.keys(state).filter(function(k){return state[k].a==="p"}).length;document.getElementById("count").textContent=done+" of "+main.length+" answered · "+probs+" problem"+(probs===1?"":"s")}count();
+function results(){var lines=["2.0.0 dungeon rehearsal results","Draft commit: "+COMMIT,""];SECTIONS.forEach(function(s){lines.push(s.t);s.items.forEach(function(it){var x=state[it[0]],r=x?LABELS[x.a]:"not answered";lines.push("- "+it[1]+": "+r+((x&&x.a==="p"&&x.note)?" — "+x.note:""))});lines.push("")});lines.push("Draft commit tested: "+COMMIT);return lines.join("\n")}
+var out=document.getElementById("out"),msg=document.getElementById("msg");function show(text){out.value=text;out.classList.add("show");out.focus();out.select()}document.getElementById("copy").addEventListener("click",function(){var text=results(),fallback=function(){msg.textContent="Couldn't copy. Select the text below and copy it.";show(text)};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(function(){out.classList.remove("show");msg.textContent="Copied. Paste it into #372."},fallback);else fallback()});document.getElementById("reset").addEventListener("click",function(){if(!confirm("Clear every answer and note? This can't be undone."))return;state={};save();boxes.forEach(function(b){b.repaint()});count();out.classList.remove("show");msg.textContent="Cleared."});
+</script>
+</body>
+</html>
