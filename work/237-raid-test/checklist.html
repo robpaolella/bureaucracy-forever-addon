@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.0.0 raid test checklist</title>
+<style>
+:root{--ink-950:#06080B;--ink-900:#0A0D12;--ink-850:#0E1219;--ink-800:#141922;--ink-700:#1B222E;--line:#232B38;--line-strong:#323C4C;--fg:#E8EDF7;--fg-2:#A3AFC2;--fg-3:#6F7C90;--sand:#E4C08A;--teal:#6FC8DC;--teal-wash:#0E2830;--teal-line:#1B4450;--ok:#6FCF97;--ok-wash:#10261A;--warn:#E8B04A;--warn-wash:#2A2010;--stop:#EB6B6B;--stop-wash:#2C1414}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ink-950);color:var(--fg-2);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
+a{color:var(--teal)}
+h1{font:500 26px/1.2 Georgia,"Times New Roman",serif;color:var(--fg);margin:6px 0 4px}
+h2{font:600 12px/1.2 Georgia,serif;letter-spacing:.14em;text-transform:uppercase;color:var(--sand);margin:28px 0 10px}
+.top{font-size:14px;margin:0 0 6px}
+.bar{position:sticky;top:0;z-index:2;background:var(--ink-950);padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.count{color:var(--fg-3);font-size:14px;margin-right:auto}
+button{font:inherit;min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--ink-700);color:var(--fg);cursor:pointer}
+button.primary{background:var(--sand);color:#1a1409;border-color:var(--sand);font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.item{background:var(--ink-850);border:1px solid var(--line);border-radius:10px;padding:12px;margin:0 0 10px}
+.item p{margin:0 0 10px;color:var(--fg);overflow-wrap:anywhere}
+.item small{display:block;color:var(--fg-3);font-size:13px;margin-top:2px}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.opts button{padding:8px 4px;font-size:15px}
+.opts button[aria-pressed=true].w{background:var(--ok-wash);border-color:var(--ok);color:var(--ok)}
+.opts button[aria-pressed=true].p{background:var(--stop-wash);border-color:var(--stop);color:var(--stop)}
+.opts button[aria-pressed=true].n{background:var(--ink-800);border-color:var(--fg-2);color:var(--fg)}
+.note{display:none;margin-top:8px;width:100%;min-height:44px;padding:10px;border-radius:8px;border:1px solid var(--line-strong);background:var(--ink-700);color:var(--fg);font:inherit}
+.note.show{display:block}
+details{margin-top:28px;border:1px dashed var(--line-strong);border-radius:10px;padding:0 12px 4px}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--sand);font-weight:600}
+.hint{color:var(--fg-3);font-size:13px;margin:0 0 10px}
+#out{display:none;width:100%;min-height:220px;margin-top:12px;padding:10px;background:var(--ink-800);color:var(--fg);border:1px solid var(--teal-line);border-radius:8px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+#out.show{display:block}
+#msg{color:var(--teal);font-size:14px;min-height:20px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>2.0.0 raid test</h1>
+<p class="top"><a href="https://github.com/robpaolella/bureaucracy-forever-addon/releases">Draft release (zip)</a> · <a href="https://github.com/robpaolella/bureaucracy-forever-addon/issues/237">Raid test #237</a> · draft commit <code>7213dfd</code></p>
+<p class="hint">Tap one answer per line as it happens; skip what doesn't come up. Saved in this browser as you go.</p>
+<div class="bar">
+  <span class="count" id="count"></span>
+  <button class="primary" id="copy">Copy results</button>
+  <button id="reset">Reset</button>
+</div>
+<div id="msg" role="status"></div>
+<textarea id="out" readonly aria-label="Results to copy"></textarea>
+<div id="root"></div>
+</main>
+<script>
+var COMMIT = "7213dfdb76b488ead10983722e40344612f710d7";
+var KEY = "bfa-raid-test-237";
+var SECTIONS = [
+ {t:"Before the raid", items:[
+  ["install","Everyone installed 2.0.0; /bf version says 2.0.0"],
+  ["reserves","Officers loaded the raid's reserves; /bf opens the window"],
+  ["question","Raid question asked on entering; raid chosen and council picked"],
+  ["reload","Reload prompt or button shows in the raid question or Settings, and works","Only if it comes up"]
+ ]},
+ {t:"At each boss", items:[
+  ["takeall","Take all put the drops in the loot master's bags"],
+  ["list","Loot list shows each drop with its HR / SR reserves"],
+  ["award","Roll-off or Award from the row worked; result reached everyone"],
+  ["popup","Members got the Roll / Pass pop-up"],
+  ["officers","Officers who aren't looting saw the same drops and awards"],
+  ["members","Members' Loot section showed their copies and results"],
+  ["council","Council: Want it, votes and the award worked","Only if the council is used"],
+  ["chat","Raid chat lines show the sentence only, no <BF code"],
+  ["chatlog","After a few kills: this raid's award lines are already in Logs/WoWChatLog.txt, before any /reload or logout","Open the file now; this decides route (d)"],
+  ["combat","Loot handled in and right after combat worked"]
+ ]},
+ {t:"Trades", items:[
+  ["trade","To trade lists the copies; the trade window filled itself"],
+  ["handed","Handed over and Undo worked"],
+  ["time","Trade times looked right"]
+ ]},
+ {t:"After the raid", items:[
+  ["site","After an officer's /reload or logout and the helper's upload, awards are on the site (not live)"],
+  ["helper","Helper didn't ask for /reload after each award"],
+  ["old","An officer who used the add-on before 2.0.0 still has their old awards"]
+ ]}
+];
+var OPTIONAL = [
+ ["o-scale","Window scales 0.6 and 1.4 look right"],
+ ["o-names","Long First Last names fit"],
+ ["o-bags","Full bags at Take all: the left-over items stay on the corpse"],
+ ["o-reload-lm","/reload by the loot master mid-session: session carries on"],
+ ["o-reload-m","/reload by a member mid-session: their requests carry on"],
+ ["o-noaddon","Someone with no add-on rolled by typing /roll and was counted"],
+ ["o-hand","Someone added to a council vote by hand"],
+ ["o-council","A non-officer on the council could see and vote"],
+ ["o-ids","Each copy kept its own id through bag moves"],
+ ["o-trade","Trade to someone not at the kill, or in combat"],
+ ["o-invite","Invite someone offline or in another group"]
+];
+var LABELS = {w:"Worked",p:"Problem",n:"Didn't come up"};
+var state = {};
+try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { state = {}; }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function mk(tag, cls, text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+
+function item(it){
+  var id=it[0], box=mk("div","item"), p=mk("p",null,it[1]);
+  if(it[2]) p.appendChild(mk("small",null,it[2]));
+  box.appendChild(p);
+  var opts=mk("div","opts"), note=mk("textarea","note");
+  note.rows=1; note.placeholder="What went wrong? One line is fine."; note.setAttribute("aria-label","Note for: "+it[1]);
+  var btns={};
+  ["w","p","n"].forEach(function(k){
+    var b=mk("button",k,LABELS[k]); b.type="button"; btns[k]=b;
+    b.addEventListener("click",function(){
+      var s=state[id]||{};
+      if(s.a===k){ delete state[id]; } else { state[id]={a:k,note:s.note||""}; }
+      paint(); save(); count();
+    });
+    opts.appendChild(b);
+  });
+  note.addEventListener("input",function(){ var s=state[id]; if(s){ s.note=note.value; save(); } });
+  function paint(){
+    var s=state[id]||{};
+    Object.keys(btns).forEach(function(k){ btns[k].setAttribute("aria-pressed", s.a===k?"true":"false"); });
+    note.classList.toggle("show", s.a==="p");
+    if(note.value!==(s.note||"")) note.value=s.note||"";
+  }
+  box.appendChild(opts); box.appendChild(note); paint();
+  box.repaint=paint;
+  return box;
+}
+
+var root=document.getElementById("root"), boxes=[];
+SECTIONS.forEach(function(s){
+  root.appendChild(mk("h2",null,s.t));
+  s.items.forEach(function(it){ var b=item(it); boxes.push(b); root.appendChild(b); });
+});
+var det=mk("details"); det.appendChild(mk("summary",null,"If there's a quiet moment (optional)"));
+det.appendChild(mk("p","hint","Skip all of these if the raid is busy."));
+OPTIONAL.forEach(function(it){ var b=item(it); boxes.push(b); det.appendChild(b); });
+root.appendChild(det);
+
+function all(){ var a=[]; SECTIONS.forEach(function(s){ s.items.forEach(function(i){ a.push(i); }); }); return a; }
+function count(){
+  var main=all(), done=main.filter(function(i){ return state[i[0]]; }).length;
+  var probs=Object.keys(state).filter(function(k){ return state[k].a==="p"; }).length;
+  document.getElementById("count").textContent=done+" of "+main.length+" answered · "+probs+" problem"+(probs===1?"":"s");
+}
+count();
+
+function results(){
+  var L=["2.0.0 raid test results","Draft commit: "+COMMIT,""];
+  function line(it){
+    var s=state[it[0]], r=s?LABELS[s.a]:"not answered";
+    return "- "+it[1]+": "+r+((s&&s.a==="p"&&s.note)?" — "+s.note:"");
+  }
+  SECTIONS.forEach(function(s){ L.push(s.t); s.items.forEach(function(i){ L.push(line(i)); }); L.push(""); });
+  L.push("If there's a quiet moment"); OPTIONAL.forEach(function(i){ L.push(line(i)); });
+  L.push("","Draft commit tested: "+COMMIT);
+  return L.join("\n");
+}
+var out=document.getElementById("out"), msg=document.getElementById("msg");
+function showBox(text){ out.value=text; out.classList.add("show"); out.focus(); out.select(); }
+document.getElementById("copy").addEventListener("click",function(){
+  var text=results();
+  function fallback(){ msg.textContent="Couldn't copy. Select the text below and copy it."; showBox(text); }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){ out.classList.remove("show"); msg.textContent="Copied. Paste it into #237."; },fallback);
+  } else { fallback(); }
+});
+document.getElementById("reset").addEventListener("click",function(){
+  if(!confirm("Clear every answer and note? This can't be undone.")) return;
+  state={}; save(); boxes.forEach(function(b){ b.repaint(); }); count(); out.classList.remove("show"); msg.textContent="Cleared.";
+});
+</script>
+</body>
+</html>
