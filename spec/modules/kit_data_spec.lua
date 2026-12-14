@@ -1,7 +1,7 @@
 -- luacheck: max line length 130
 -- The toolkit's data pieces (#273, #279) against design A's Components
 -- (design/212-addon-look/DESIGN.md and its kit-data state): pills and tags, the empty state, the
--- note bars, the table, the list that scrolls and the kit-data page.
+-- note bars, the table and the list that scrolls, and the class and quality colours.
 local wow = require("spec.support.wow")
 
 -- The stand-in measures text at 6 units a character, 12 a line.
@@ -447,128 +447,19 @@ describe("the toolkit's list that scrolls (#279)", function()
   end)
 end)
 
-describe("the kit-data page (#273, #279)", function()
-  local ns, Kit, KitSample
-
-  -- What design A's kit-data state shows, in order, with the note bar carrying a button (#273's
-  -- brief) and the table's cut row (#279's).
-  local PIECES = {
-    "type:eyebrow", "type:sectionTitle", "type:cardTitle", "type:strong", "type:body", "type:help",
-    "type:label", "type:numbers",
-    "pill:hr", "pill:sr", "tag:plain", "pill:ok", "pill:warn", "pill:stop", "pill:neutral",
-    "pill:officer", "pill:council", "pill:member", "pill:practice",
-    "empty:default",
-    "table:header", "table:plain", "table:hover", "table:selected", "table:cut",
-    "list:scrolls",
-    "note:info", "note:warn", "note:stop", "note:button",
-  }
-
-  before_each(function()
-    ns = wow.start()
-    Kit, KitSample = ns.Kit, ns.KitSample
-    wow.advance(0)
-  end)
-
-  local function open()
-    wow.slash("/bf toolkit")
-    wow.click(function() KitSample.links["kit-data"].scripts.OnClick(KitSample.links["kit-data"]) end)
-  end
-
-  it("is the Data page, and lists exactly the pieces and states design A shows", function()
-    assert.equal("Data", Kit.PageTitle("kit-data"))
-    assert.same({}, Kit.Pieces("kit-data"))
-    open()
-    assert.same(PIECES, Kit.Pieces("kit-data"))
-    assert.is_nil(KitSample.pages["kit-data"].empty)
-  end)
-
-  it("draws the pills, tag, empty state and note bars in design A's words", function()
-    open()
-    local drawn = ns.KitData.shown
-    local words = {}
-    for _, key in ipairs({ "hr", "sr", "tag", "ok", "warn", "stop", "neutral", "officer", "council", "member",
-      "practice" }) do
-      words[#words + 1] = drawn.pills[key].text.text
-    end
-    assert.same({ "HR", "SR", "Disenchant/bank", "In sync", "Waiting", "Not sent", "Not connected", "Officer",
-      "Council", "Member", "Practice" }, words)
-    assert.equal("warn", drawn.pills.practice.tone)
-    assert.truthy(drawn.pills.practice.dot)
-    assert.equal("No loot yet tonight", drawn.empty.title.text)
-    assert.equal("Loot a boss and its drops show here.", drawn.empty.sentence.text)
-    assert.equal("|cffE9B872Boss fight.|r Messages to other officers wait until it ends. Nothing is lost.",
-      drawn.notes.warn.text.text)
-    assert.equal("Turn off", drawn.notes.button.button.text.text)
-    for _, key in ipairs({ "info", "warn", "stop", "button" }) do
-      assert.is_true(drawn.notes[key]:GetHeight() > 0)
-    end
-  end)
-
-  it("draws design A's sample table, with the long name cut, and a list of 30 that scrolls", function()
-    open()
-    local drawn = ns.KitData.shown
-    local tbl = drawn.table
-    local labels = {}
-    for i, label in ipairs(tbl.labels) do labels[i] = label.text end
-    assert.same({ "ITEM", "PLAYER", "RESERVE", "ROLL", "WON TONIGHT" }, labels)
-    assert.is_true(tbl.labels[4].justifyH == "RIGHT" and tbl.labels[5].justifyH == "RIGHT")
-    local rows = {}
-    for r, row in ipairs(tbl.rows) do
-      local reserve = row.cells[3]
-      rows[r] = { row.cells[1].whole, row.cells[2].text, reserve.tone or reserve.text, row.cells[4].text,
-        row.cells[5].text, row.state }
-    end
-    assert.same({
-      { "Band of the Barrow King", "Wilhelminaar Thistlewoode", "hr", "–", "0", "plain" },
-      { "Emberwake Mantle", "Sefa Oakhollow", "sr", "87", "1", "hover" },
-      { "Scale of the Brood", "Doran Fairweather", "sr", "64", "2", "selected" },
-      { "Ashen Wristguards", "Ivo Marchbank", "Open roll", "12", "0", "plain" },
-      { "Greatcloak of the Unbroken Bureaucratic Oath", "Corwin Ashdown", "sr", "41", "0", "plain" },
-    }, rows)
+describe("the toolkit's class and quality colours (#273)", function()
+  it("are the site's on-ink values, as the screens tint names and items with", function()
+    local ns = wow.start()
     local Q, C = ns.KitData.QUALITY, ns.KitData.CLASS
-    assert.same(Q.epic, tbl.rows[1].cells[1].textColor)
-    assert.same(Q.rare, tbl.rows[3].cells[1].textColor)
-    assert.same(Q.uncommon, tbl.rows[4].cells[1].textColor)
     assert.same({ 0x3A / 255, 0x9B / 255, 0xE8 / 255 }, C.shaman)
+    assert.same({ 0xC7 / 255, 0x9C / 255, 0x6E / 255 }, C.warrior)
     assert.same({ 0xB8 / 255, 0x66 / 255, 0xF5 / 255 }, Q.epic)
-    assert.same(C.warlock, tbl.rows[1].cells[2].textColor)
-    assert.same(C.shaman, tint(tbl.rows[2].cells[2].icon.box.line.pieces[1]))
-    assert.equal(14, tbl.rows[2].cells[2].icon:GetWidth())
-    assert.equal(18, tbl.rows[2].cells[1].icon:GetWidth())
-    assert.equal("hover", tbl.rows[2].drawn)
-    assert.equal("selected", tbl.rows[3].drawn)
-    assert.is_true(tbl.rows[5].cells[1].cut)
-    assert.equal("…", tbl.rows[5].cells[1].text:sub(-3))
-    for r = 1, 4 do assert.is_false(tbl.rows[r].cells[1].cut) end
-
-    local list = drawn.list
-    assert.equal(30 * 28, list.content:GetHeight())
-    assert.is_true(list.track:IsShown())
-    assert.equal(160, list:GetHeight())
-  end)
-
-  it("fits its cards on the page, the table's and list's between the first row and the note bars", function()
-    open()
-    local drawn = ns.KitData.shown
-    local page = KitSample.pages["kit-data"]
-    local tableCard, listCard = drawn.table.parent, drawn.list.parent
-    local notesCard = drawn.notes.info.parent
-    assert.equal(-(216 + 12), tableCard.points[1].y)
-    assert.equal(2 * 408 + 12, tableCard:GetWidth())
-    assert.equal(tableCard.points[1].y, listCard.points[1].y)
-    assert.equal(2 * (408 + 12), listCard.points[1].x)
-    assert.equal(-(216 + 12 + 256 + 12), notesCard.points[1].y)
-    assert.is_true(-notesCard.points[1].y + notesCard:GetHeight() <= page:GetHeight())
-    assert.is_true(36 + drawn.table:GetHeight() + 8 + 12 <= tableCard:GetHeight())
-  end)
-
-  it("keeps its pieces at each window size the sample page offers", function()
-    open()
-    for _, scale in ipairs({ 0.6, 1.4, 1.0 }) do
-      wow.click(function() KitSample.scaleLinks[scale].scripts.OnClick(KitSample.scaleLinks[scale]) end)
-      assert.equal(scale, KitSample.Frame():GetScale())
-      assert.is_true(KitSample.pages["kit-data"]:IsShown())
-      assert.same(PIECES, Kit.Pieces("kit-data"))
-    end
+    assert.same({ 0x3A / 255, 0x9B / 255, 0xE8 / 255 }, Q.rare)
+    assert.same({ 0x1E / 255, 1, 0 }, Q.uncommon)
+    local classes = {}
+    for class in pairs(C) do classes[#classes + 1] = class end
+    table.sort(classes)
+    assert.same({ "druid", "hunter", "mage", "paladin", "priest", "rogue", "shaman", "warlock", "warrior" },
+      classes)
   end)
 end)

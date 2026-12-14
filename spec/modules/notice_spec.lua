@@ -354,16 +354,12 @@ describe("the loot master handover notice", function()
     assert.equals("loot", ns.Window.Section())
   end)
 
-  it("works with the old window gone", function()
-    local ui = ns.UI
-    finally(function() ns.UI = ui end)
+  it("names the awards and opens Loot through the window", function()
     addAwards(2)
     -- The game makes the player loot master (other modules hear it too), then the notice is read.
     wow.state.lootMethod = { "master", 0, 0 }
-    ns.UI = nil
     N.Handover("Corwin Ashdown")
     assert.matches("^Corwin Ashdown's 2 awards", drawn(N).text)
-    -- Open Loot calls only the new window (whose sections still read the old one until #249).
     local opened = {}
     local open = ns.Window.Open
     finally(function() ns.Window.Open = open end)
@@ -468,19 +464,6 @@ describe("the notice that the selected raid has left the list", function()
     press(ns.Notice, "Later")
     assert.equals(1, asked)
     assert.is_nil(drawn(ns.Notice))
-  end)
-
-  it("works with the old window gone", function()
-    local ns = leaves(3)
-    local ui = ns.UI
-    finally(function() ns.UI = ui end)
-    ns.UI = nil
-    local asked = 0
-    ns.StartQuestion.AskGone = function() asked = asked + 1 end
-    ns.Notice.frame:Hide()
-    ns.Notice.Gone(ns.Selection.Gone())
-    press(ns.Notice, "Choose a raid")
-    assert.equals(1, asked)
   end)
 
   it("shows nothing at a login after the one it left in", function()

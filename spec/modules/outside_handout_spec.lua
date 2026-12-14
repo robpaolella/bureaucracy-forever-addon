@@ -469,14 +469,11 @@ describe("the outside hand-out question", function()
     assert.is_true(button:IsEnabled())
   end)
 
-  it("redraws the new window after each ask, Later and record, never calling the old one", function()
-    local ui = ns.UI
-    finally(function() ns.UI = ui end)
+  it("redraws the window after each ask, Later and record", function()
     local refreshed = 0
     local refresh = ns.Window.Refresh
     finally(function() ns.Window.Refresh = refresh end)
     ns.Window.Refresh = function() refreshed = refreshed + 1 end
-    ns.UI = nil
     O.Ask({ winner = "Ashla Brightwater", link = link(1), item = 1, quantity = 1, at = time(),
       raid = "raid00001", boss = "boss-lucif" })
     assert.are.equal(1, refreshed)

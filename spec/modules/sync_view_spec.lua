@@ -507,6 +507,32 @@ describe("the Sync tab's data", function()
         assert.are.equal(1, #ns.Raids.Awards("raid00001"))
       end)
 
+      -- Moved from the old window's Sync tab tests by #249: Attach's sending is Sync.Attach's own.
+      it("sends the attached operations to the other officers once, under who made them (#98)", function()
+        local maker = wow.state.player
+        local award = made({ noRaid = true })
+        local confirm = assert(ns.Records.Confirm(award.id))
+        wow.state.group, wow.state.groupIsRaid = { "Doran Vale", "Ashla Brightwater" }, true
+        wow.state.player = "Doran Vale"
+        load(MC)
+        local function sent()
+          for _ = 1, 10 do wow.advance(1) end
+          local list = {}
+          for _, message in ipairs(wow.addonMessages) do
+            local chunk = message.text:find("^O;") and assert(Sync.ParseChunk(message.text))
+            if chunk then
+              list[#list + 1] = { chunk.raid, assert(ns.OpText.Decode(chunk.piece)).id, chunk.author }
+            end
+          end
+          return list
+        end
+        assert.are.same({}, sent())
+        assert.is_true(Sync.Attach("raid00001"))
+        local code = ns.Raids.Get("raid00001").code
+        assert.are.same({ { code, award.id, maker }, { code, confirm.id, maker } }, sent())
+        assert.are.same({ { code, award.id, maker }, { code, confirm.id, maker } }, sent()) -- once
+      end)
+
       it("asks before discarding, and asks again when one was added meanwhile", function()
         made({ noRaid = true })
         local question = Sync.DiscardQuestion()

@@ -43,7 +43,7 @@ describe("the release zip", function()
     assert.same({}, expected)
   end)
 
-  it("holds the toolkit's fonts, their licences, its images and its three page files (#226)", function()
+  it("holds the toolkit's fonts, their licences, its images and its files (#226)", function()
     local listing = "\n" .. shell("unzip -Z1 " .. zip) .. "\n"
     local files = {
       "Fonts/Archivo-Regular.ttf", "Fonts/Archivo-Medium.ttf", "Fonts/Archivo-SemiBold.ttf",
@@ -55,7 +55,7 @@ describe("the release zip", function()
     for _, file in ipairs(files) do
       assert.truthy(listing:find("\nBureaucracyForever/Media/" .. file .. "\n", 1, true), file)
     end
-    for _, file in ipairs({ "Kit", "KitSample", "KitControls", "KitData", "KitOverlays" }) do
+    for _, file in ipairs({ "Kit", "KitControls", "KitData", "KitOverlays" }) do
       assert.truthy(listing:find("\nBureaucracyForever/Modules/" .. file .. ".lua\n", 1, true), file)
     end
     assert.is_nil(listing:find("Variable", 1, true))

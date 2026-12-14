@@ -1,7 +1,7 @@
 -- luacheck: max line length 130
 -- The toolkit's overlays (#274) against design A's DESIGN.md (Components) and its kit-overlays
 -- state (design/212-addon-look): the picker and menu, the tooltip, the minimap button's look, the
--- notice and the small pop-up, and the kit-overlays page of /bf toolkit.
+-- notice and the small pop-up.
 local wow = require("spec.support.wow")
 
 describe("the toolkit's overlays (#274)", function()
@@ -30,58 +30,6 @@ describe("the toolkit's overlays (#274)", function()
   end
   local function tint(box) return nameOf(box.pieces[1].vertexColor), box.pieces[1].vertexColor[4] end
   local function font(text) return text.font.file:match("([^\\]+)%.ttf$"), text.font.size end
-
-  local function showPage()
-    wow.slash("/bf toolkit")
-    local KitSample = ns.KitSample
-    wow.click(function() KitSample.links["kit-overlays"].scripts.OnClick(KitSample.links["kit-overlays"]) end)
-    return KitSample.pages["kit-overlays"]
-  end
-
-  describe("the kit-overlays page", function()
-    it("lists exactly the pieces and states design A shows on it", function()
-      assert.equal("Overlays", Kit.PageTitle("kit-overlays"))
-      local page = showPage()
-      assert.is_nil(page.empty)
-      assert.same({
-        "picker:open", "menu:selected", "menu:hover", "menu:not-available", "menu:separator", "menu:normal",
-        "tooltip:default", "minimap:normal", "minimap:hover", "minimap:tooltip", "notice:default",
-        "popup:default",
-      }, Kit.Pieces("kit-overlays"))
-    end)
-
-    it("draws each piece in the state it lists, with the design's sample words", function()
-      local page = showPage()
-      assert.equal("open", page.picker.state)
-      assert.is_true(page.menu:IsShown())
-      local states, words = {}, {}
-      for i, row in ipairs(page.menu.rows) do states[i], words[i] = row.state, row.text.text end
-      assert.same({ "selected", "hover", "disabled", "normal" }, states)
-      assert.same({ "Onyxia's Lair", "Hyjal Summit", "Barrow Deeps", "Not a guild run" }, words)
-      assert.equal(1, #page.menu.separators)
-      assert.equal("normal", page.minimap.state)
-      assert.equal("hover", page.minimapHover.state)
-      local lines = {}
-      for i, text in ipairs(page.minimapTip.lines) do lines[i] = text.text end
-      assert.same(Kit.MINIMAP_TIP, lines)
-      assert.equal("Switch to Hyjal Summit?", page.notice.title.text)
-      assert.equal("ROLL-OFF", page.popup.eyebrow.text)
-      assert.equal("Emberwake Mantle", page.popup.item.text)
-    end)
-
-    it("has no text drawn over other text or past its frame", function()
-      assert.same({}, wow.overlaps(showPage()))
-    end)
-
-    it("scales with the sample page at 60%, 100% and 140%", function()
-      local page = showPage()
-      for _, scale in ipairs({ 0.6, 1.4, 1.0 }) do
-        ns.KitSample.SetScale(scale)
-        assert.equal(scale, ns.KitSample.Frame():GetScale())
-      end
-      assert.is_true(page:IsShown())
-    end)
-  end)
 
   describe("the picker and menu", function()
     local picker, menu, picked
@@ -160,15 +108,15 @@ describe("the toolkit's overlays (#274)", function()
     end)
 
     it("closes on Esc, before the window behind it", function()
-      wow.slash("/bf toolkit")
+      wow.slash("/bf")
       Kit.OpenMenu(menu, picker)
       wow.escape()
       assert.is_false(menu:IsShown())
       assert.equal("closed", picker.state)
       assert.is_false(Kit.catcher:IsShown())
-      assert.is_true(ns.KitSample.Frame():IsShown())
+      assert.is_true(ns.Window.frame:IsShown())
       wow.escape()
-      assert.is_false(ns.KitSample.Frame():IsShown())
+      assert.is_false(ns.Window.frame:IsShown())
     end)
 
     it("closes on a click outside it, without picking", function()

@@ -255,3 +255,30 @@ describe("Raids", function()
     assert.are.same(expected, locks())
   end)
 end)
+
+-- A raid's label (Raids.Label): the event's name with its date once (#182; moved from the old
+-- window's layout tests by #249).
+describe("a raid's label", function()
+  local T0 = 1792000000
+  local DAY = os.date("%a %d %b", T0)
+  -- The longest kind of event name the site makes, with the date the site already put in it.
+  local LONG = "Upper Blackrock Spire: Loot Addon Test with the whole guild and friends — "
+    .. os.date("%a %b ", T0) .. tonumber(os.date("%d", T0))
+  local ns
+
+  before_each(function() ns = wow.start() end)
+
+  it("shows its date once: the site's own name keeps it, another gets it after a dot", function()
+    assert.are.equal(LONG, ns.Raids.Label(LONG, T0))
+    assert.are.equal("Molten Core · " .. DAY, ns.Raids.Label("Molten Core", T0))
+    -- Nov 3 is not Nov 30.
+    local nov3 = T0 + 86400 * 20
+    assert.are.equal("Raid Nov 30 · " .. os.date("%a %d %b", nov3), ns.Raids.Label("Raid Nov 30", nov3))
+  end)
+
+  it("knows the date by its other forms", function()
+    for _, name in ipairs({ "Raid on " .. os.date("%A %B %d", T0), "Raid " .. os.date("%Y-%m-%d", T0) }) do
+      assert.are.equal(name, ns.Raids.Label(name, T0))
+    end
+  end)
+end)

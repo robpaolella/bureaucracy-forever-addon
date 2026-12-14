@@ -2,8 +2,7 @@
 -- values are design A's style rules (design/212-addon-look/DESIGN.md: Colours, Type, Shapes, lines
 -- and images, Spacing and sizes), held here once; spec/modules/kit_spec.lua fails when they differ.
 -- The helpers draw text in the site's fonts, rounded and bordered boxes, 1-unit lines and the
--- add-on's images. The toolkit's pieces (#272, #273, #274) are built from these alone, each part
--- adding its page to the /bf toolkit sample page (KitSample) with Kit.AddPage.
+-- add-on's images. The toolkit's pieces (#272, #273, #274) are built from these alone.
 -- Assumptions, from BF Probe v7 part one and not yet seen in this form in the game (#227 checks):
 -- a font file used once by a hidden text at load is loaded for the session; a corner cut from
 -- RoundedSquare.tga's 12-unit curve draws a round corner at any size from 2 to 12.
@@ -339,47 +338,4 @@ end
 function Kit.BorderedBox(frame, radius, line, fill, layer)
   local inner = radius == "full" and "full" or math.max(radius - 1, 0)
   return { line = newBox(frame, radius, line, 0, layer, 0), fill = newBox(frame, inner, fill, 1, layer, 1) }
-end
-
--- The sample page's parts ------------------------------------------------------------------
-
--- Each of the toolkit's three parts adds its page to /bf toolkit: KitControls, KitData and
--- KitOverlays, in that order.
-Kit.pageKeys = { "kit-controls", "kit-data", "kit-overlays" }
-local pages = {}
-
--- Adds a page to the sample page. build(page) is called the first time it's shown, with its frame;
--- it draws every piece in every state and returns what it drew, as "<piece>:<state>" strings.
--- An unknown key, or one added already, is an error.
-function Kit.AddPage(key, title, build)
-  local known = false
-  for _, k in ipairs(Kit.pageKeys) do known = known or k == key end
-  if not known then error("Kit.AddPage: no page " .. tostring(key), 2) end
-  if pages[key] then error("Kit.AddPage: page " .. key .. " was added already", 2) end
-  if type(title) ~= "string" or type(build) ~= "function" then
-    error("Kit.AddPage: page " .. key .. " needs a title and a build function", 2)
-  end
-  pages[key] = { title = title, build = build }
-end
-
--- The title a part gave its page, or nil until it adds one.
-function Kit.PageTitle(key) return pages[key] and pages[key].title end
-
--- Draws a page into its frame the first time it's shown. Returns false for a page not added yet.
-function Kit.DrawPage(key, frame)
-  local page = pages[key]
-  if not page then return false end
-  if not page.pieces then
-    local pieces = page.build(frame)
-    if type(pieces) ~= "table" then error("Kit: page " .. key .. " returned no list of pieces", 2) end
-    page.pieces = pieces
-  end
-  return true
-end
-
--- What a page drew, as "<piece>:<state>" strings: empty until it has been shown.
-function Kit.Pieces(key)
-  local list = {}
-  for i, piece in ipairs(pages[key] and pages[key].pieces or {}) do list[i] = piece end
-  return list
 end
