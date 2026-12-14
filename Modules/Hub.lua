@@ -713,7 +713,7 @@ Hub.Register("S", function(body, sender)
   local applied, notice = ns.Selection.Apply(choice, tonumber(at), by)
   if not applied then return end
   if notice then ns.Print(notice) end
-  ns.UI.RefreshSync()
+  ns.Window.Refresh()
 end)
 
 -- Whether the bare name is a group member the game shows offline (the roster's online flag; in a
@@ -820,7 +820,7 @@ ns.On("GROUP_ROSTER_UPDATE", function()
     roster = {}
     announced = false
     ns.Selection.Clear()
-    ns.UI.RefreshSync()
+    ns.Window.Refresh()
   end
   grouped = now
 end)

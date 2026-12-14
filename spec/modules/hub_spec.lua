@@ -1102,6 +1102,52 @@ describe("Hub officers and the selection", function()
       assert.are.same({ { "P;1", "RAID" }, { HELD, "RAID" } }, sent())
     end)
   end)
+
+  -- A selection message and leaving the group redraw the window (#249: Window.Refresh, where the
+  -- old window's RefreshSync was), open or never built. Other modules redraw it on the same events,
+  -- so only Hub's own calls are counted.
+  describe("the window", function()
+    local function countHubRefresh()
+      local calls, refresh = { n = 0 }, ns.Window.Refresh
+      finally(function() ns.Window.Refresh = refresh end)
+      ns.Window.Refresh = function(...)
+        if debug.getinfo(2, "S").source:find("Modules/Hub.lua", 1, true) then calls.n = calls.n + 1 end
+        return refresh(...)
+      end
+      return calls
+    end
+
+    local function leave()
+      wow.state.group, wow.state.groupIsRaid = nil, false
+      wow.fire("GROUP_ROSTER_UPDATE")
+    end
+
+    it("is redrawn when a selection message is applied, open or never built", function()
+      local calls = countHubRefresh()
+      assert.is_nil(ns.Window.frame)
+      receive("S;SA0001;1792000100;Bo Marsh", BO)
+      assert.are.equal(1, calls.n)
+      ns.Window.Toggle()
+      receive("S;-;1792000200;Bo Marsh", BO)
+      assert.are.equal(2, calls.n)
+      assert.are.same({ "off", nil, nil, 1792000200, BO }, status())
+    end)
+
+    it("is redrawn when the group is left, open or never built", function()
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      local calls = countHubRefresh()
+      assert.is_nil(ns.Window.frame)
+      leave()
+      assert.are.equal(1, calls.n)
+      start("Rae Quill", { "Rae Quill", ZOE })
+      wow.fire("PLAYER_ENTERING_WORLD", false, true)
+      ns.Window.Toggle()
+      calls = countHubRefresh()
+      leave()
+      assert.are.equal(1, calls.n)
+      assert.is_true(ns.Window.frame:IsShown())
+    end)
+  end)
 end)
 
 -- Three officers' add-ons in one 40-player raid. The stand-in runs one add-on at a time, so each

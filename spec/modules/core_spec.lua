@@ -72,18 +72,6 @@ describe("practice mode (#17)", function()
     assert.are.same({ ON, OFF }, wow.printed)
   end)
 
-  it("shares one switch with the window's checkbox", function()
-    wow.click(function() ns.UI.practiceBox:GetScript("OnClick")(ns.UI.practiceBox) end)
-    assert.is_true(ns.Practice())
-    assert.are.same({ ON }, wow.printed)
-    wow.slash("/bf practice")
-    assert.is_false(ns.Practice())
-    wow.slash("/bf practice")
-    wow.click(function() ns.UI.practiceBox:GetScript("OnClick")(ns.UI.practiceBox) end)
-    assert.is_false(ns.Practice())
-    assert.are.same({ ON, OFF, ON, OFF }, wow.printed)
-  end)
-
   it("survives a /reload and is off after a login", function()
     wow.slash("/bf practice")
     restart(false)
@@ -93,11 +81,43 @@ describe("practice mode (#17)", function()
     assert.is_nil(BureaucracyForeverDB.practice)
   end)
 
-  it("draws the window's marker off after a login that found it on", function()
+  -- Counts Window.Refresh's calls from here on.
+  local function countRefresh()
+    local calls, refresh = { n = 0 }, ns.Window.Refresh
+    finally(function() ns.Window.Refresh = refresh end)
+    ns.Window.Refresh = function(...)
+      calls.n = calls.n + 1
+      return refresh(...)
+    end
+    return calls
+  end
+
+  it("ends an open Test drop and redraws the window when it goes off", function()
     wow.slash("/bf practice")
-    restart(true)
-    assert.are.equal("Bureaucracy Forever", ns.UI.title:GetText())
-    assert.is_false(ns.UI.practiceBox.check:IsShown())
+    wow.slash("/bf testdrop")
+    assert.is_true(ns.TestDrop.IsOpen())
+    local calls = countRefresh()
+    wow.slash("/bf practice")
+    assert.is_false(ns.TestDrop.IsOpen())
+    assert.is_true(calls.n > 0)
+  end)
+
+  it("redraws the window when it goes on, leaving no Test drop open", function()
+    local calls = countRefresh()
+    wow.slash("/bf practice")
+    assert.is_true(calls.n > 0)
+    assert.is_false(ns.TestDrop.IsOpen())
+  end)
+
+  it("ends a Test drop and redraws the window after a login that found it on", function()
+    wow.slash("/bf practice")
+    wow.slash("/bf testdrop")
+    assert.is_true(ns.TestDrop.IsOpen())
+    local calls = countRefresh()
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+    assert.is_false(ns.Practice())
+    assert.is_false(ns.TestDrop.IsOpen())
+    assert.is_true(calls.n > 0)
   end)
 
   it("drops a practice hand-out question when it goes off", function()
@@ -114,6 +134,73 @@ describe("practice mode (#17)", function()
   it("is listed in the help line", function()
     wow.slash("/bf nonsense")
     assert.is_truthy(wow.printed[1]:find("/bf practice", 1, true))
+  end)
+end)
+
+-- The /bf command (#249 kept each as it was with the old window gone, and added /bf testdrop).
+describe("/bf", function()
+  local ns
+
+  before_each(function()
+    ns = wow.start()
+    wow.fire("PLAYER_ENTERING_WORLD", true, false)
+  end)
+
+  it("opens and closes the window, saying nothing", function()
+    wow.slash("/bf")
+    assert.is_true(ns.Window.frame:IsShown())
+    wow.slash("/bf")
+    assert.is_false(ns.Window.frame:IsShown())
+    assert.are.same({}, wow.printed)
+  end)
+
+  it("prints the .toc's version for /bf version", function()
+    wow.slash("/bf version")
+    assert.are.same({ PREFIX .. "version " .. wow.readToc().Version .. "." }, wow.printed)
+  end)
+
+  it("shows and hides the minimap button for /bf minimap", function()
+    local shown = ns.Minimap.IsShown()
+    wow.slash("/bf minimap")
+    assert.are.equal(not shown, ns.Minimap.IsShown())
+    wow.slash("/bf minimap")
+    assert.are.equal(shown, ns.Minimap.IsShown())
+  end)
+
+  it("lists the commands, /bf testdrop among them, for one it doesn't know, /bf toolkit included", function()
+    wow.slash("/bf nonsense")
+    assert.are.equal(1, #wow.printed)
+    for _, command in ipairs({ "/bf version", "/bf minimap", "/bf log", "/bf practice", "/bf testdrop" }) do
+      assert.is_truthy(wow.printed[1]:find(command, 1, true), command)
+    end
+    assert.is_nil(wow.printed[1]:find("toolkit", 1, true))
+    wow.slash("/bf toolkit")
+    assert.are.same({ wow.printed[1], wow.printed[1] }, wow.printed)
+  end)
+
+  describe("testdrop", function()
+    it("opens a Test drop in practice mode", function()
+      wow.slash("/bf practice")
+      wow.printed = {}
+      wow.slash("/bf testdrop")
+      assert.is_true(ns.TestDrop.IsOpen())
+      assert.are.same({}, wow.printed)
+    end)
+
+    it("opens none with practice mode off, and says to turn it on", function()
+      wow.slash("/bf testdrop")
+      assert.is_false(ns.TestDrop.IsOpen())
+      assert.are.same({ PREFIX .. "Test drop needs practice mode: type /bf practice first." }, wow.printed)
+    end)
+
+    it("leaves the game's own open loot window to TestDrop's own line, with no second", function()
+      wow.slash("/bf practice")
+      wow.printed = {}
+      wow.state.loot = { { link = "|cffa335ee|Hitem:100::::::::60|h[Choker]|h|r", quality = 4 } }
+      wow.slash("/bf testdrop")
+      assert.is_false(ns.TestDrop.IsOpen())
+      assert.are.same({ PREFIX .. "Close the game's loot window first." }, wow.printed)
+    end)
   end)
 end)
 
