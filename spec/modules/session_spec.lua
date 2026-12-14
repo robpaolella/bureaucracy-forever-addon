@@ -1503,6 +1503,24 @@ describe("The loot session (#242)", function()
       tick(5)
       assert.equal(("R;%s;1;%s;A;DISENCHANT_BANK;;;%s"):format(sid,
         bodies()[1]:match("^R;%w+;1;(%d+);"), again.id), bodies()[1])
+      -- One word, three words, a digit, a letter short or long: none is a "First Last"; an accented name is.
+      local count = 0
+      local function sentFor(pick)
+        count = count + 1
+        local id = hold({ 16900 + count })
+        tick(5)
+        wow.addonMessages = {}
+        ns.db.dbPick = { [ns.Drops.Get(id).raid] = pick }
+        assert(click(ns.Owed.Award, id, { user = "raedunn", method = "DISENCHANT_BANK" }))
+        tick(5)
+        for _, body in ipairs(bodies()) do
+          if body:find("^R;") then return body end
+        end
+      end
+      for _, pick in ipairs({ "Rae", "Rae Mae Dunn", "Rae D", "Rae Dun3", "Raeraeraeraer Dunn" }) do
+        assert.is_truthy(sentFor(pick):find(";DISENCHANT_BANK;;;", 1, true), pick)
+      end
+      assert.is_truthy(sentFor("Zoé Brûlé"):find(";DISENCHANT_BANK;;Zoé Brûlé;", 1, true))
     end)
 
     it("marks a Pass in its roll-off, ignores one from someone not in it, and still counts a later roll",

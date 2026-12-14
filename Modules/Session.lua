@@ -349,6 +349,18 @@ local function name(text)
   return text ~= "" and #text <= MAX_NAME and not text:find("[,=]") and text or nil
 end
 
+-- A character's "First Last": two words of 2 to 12 letters each (the site's rule), accents allowed.
+local function characterName(text)
+  if not name(text) then return false end
+  local first, second = text:match("^([^%s%d%p]+) ([^%s%d%p]+)$")
+  if not first then return false end
+  for _, word in ipairs({ first, second }) do
+    local letters = #word:gsub("[\128-\191]", "")
+    if letters < 2 or letters > 12 then return false end
+  end
+  return true
+end
+
 -- A list of names separated by ",": a table, or nil when any is malformed. Empty: no names.
 local function names(text)
   local list = {}
@@ -1041,7 +1053,7 @@ local function stage(drop, entry)
     if award.method == "DISENCHANT_BANK" then
       -- Owed to the raid's pick as it was when awarded; a name the codec would refuse goes as no one.
       winner = drop.char
-      if winner and not name(winner) then
+      if winner and not characterName(winner) then
         log("a disenchant/bank recipient that can't be sent is left out: " .. tostring(winner))
         winner = nil
       end
