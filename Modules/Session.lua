@@ -349,6 +349,18 @@ local function name(text)
   return text ~= "" and #text <= MAX_NAME and not text:find("[,=]") and text or nil
 end
 
+-- A character's "First Last": two words of 2 to 12 letters each (the site's rule), accents allowed.
+local function characterName(text)
+  if not name(text) then return false end
+  local first, second = text:match("^([^%s%d%p]+) ([^%s%d%p]+)$")
+  if not first then return false end
+  for _, word in ipairs({ first, second }) do
+    local letters = #word:gsub("[\128-\191]", "")
+    if letters < 2 or letters > 12 then return false end
+  end
+  return true
+end
+
 -- A list of names separated by ",": a table, or nil when any is malformed. Empty: no names.
 local function names(text)
   local list = {}
@@ -433,6 +445,7 @@ codecs.L = {
 }
 
 -- R;sid;copy;rev;outcome;method;roll;winner;key: A awarded, or N no result (an undo or a call ended).
+-- For disenchant/bank the winner is who the copy is owed to, empty when no one is named.
 codecs.R = {
   encode = function(f, stamps)
     return join({ "R", f.sid, f.copy, stamped(f, stamps, "rev"), f.outcome, f.method, f.roll, f.winner,
@@ -457,8 +470,8 @@ codecs.R = {
     elseif f.method == "OPEN_ROLL" then
       return nil
     end
-    -- Disenchant/bank has no winner; every other method has one.
-    if (v[8] == "") ~= (f.method == "DISENCHANT_BANK") then return nil end
+    -- Every method but disenchant/bank has a winner; disenchant/bank names who it is owed to, or no one.
+    if v[8] == "" and f.method ~= "DISENCHANT_BANK" then return nil end
     if v[8] ~= "" then
       f.winner = name(v[8])
       if not f.winner then return nil end
@@ -1036,7 +1049,16 @@ local function stage(drop, entry)
   local what, kind, fields
   if award and not award.voided then
     what, kind = "A;" .. drop.key, "R"
-    fields = { outcome = "A", method = award.method, roll = award.roll, winner = award.char, key = drop.key }
+    local winner = award.char
+    if award.method == "DISENCHANT_BANK" then
+      -- Owed to the raid's pick as it was when awarded; a name the codec would refuse goes as no one.
+      winner = drop.char
+      if winner and not characterName(winner) then
+        log("a disenchant/bank recipient that can't be sent is left out: " .. tostring(winner))
+        winner = nil
+      end
+    end
+    fields = { outcome = "A", method = award.method, roll = award.roll, winner = winner, key = drop.key }
     entry.council = nil
   elseif off and not off.over then
     local called = {}

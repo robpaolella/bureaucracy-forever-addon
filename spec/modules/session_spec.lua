@@ -855,6 +855,20 @@ describe("Session kinds", function()
       end
     end)
 
+    it("R for disenchant/bank round-trips with the recipient and is accepted without one", function()
+      local codec = Session.Kind("R")
+      local base = { sid = "s7k2m4", copy = 2, rev = 1792001190, outcome = "A", method = "DISENCHANT_BANK",
+        key = "aw-6k1m4v8z" }
+      for _, winner in ipairs({ "Rae Dunn", false }) do
+        local f = codec.decode(codec.encode({ sid = base.sid, copy = 2, rev = base.rev, outcome = "A",
+          method = base.method, key = base.key, winner = winner or nil }))
+        assert.is_table(f)
+        assert.equal(winner or nil, f.winner)
+      end
+      assert.is_table(codec.decode("R;s7k2m4;2;1792001190;A;DISENCHANT_BANK;;Rae Dunn;aw-4h8k2m6p"))
+      assert.is_nil(codec.decode("R;s7k2m4;2;1792001190;A;SR;77;;aw-6k1m4v8z"))
+    end)
+
     it("cut a boss name past 64 bytes, escaped, never inside a letter or a %XX", function()
       local codec = Session.Kind("B")
       local bosses = { "a" .. ("é"):rep(40), string.rep("a", 62) .. "%%%%", string.rep("a", 63) .. ";;" }
@@ -884,7 +898,6 @@ describe("Session kinds", function()
       { "a key over 24", "R;s7k2m4;2;1792001190;A;SR;77;Bo Marsh;" .. string.rep("k", 25) },
       { "an open roll with no roll", "R;s7k2m4;2;1792001190;A;OPEN_ROLL;;Bo Marsh;aw-6k1m4v8z" },
       { "a loot council roll", "R;s7k2m4;2;1792001190;A;LOOT_COUNCIL;7;Bo Marsh;aw-6k1m4v8z" },
-      { "a winner for disenchant/bank", "R;s7k2m4;2;1792001190;A;DISENCHANT_BANK;;Bo Marsh;aw-6k1m4v8z" },
       { "an undo with a winner", "R;s7k2m4;2;1792001260;N;;;Bo Marsh;" },
       { "a bad escape", "L;s7k2m4;2;1792001130;SR;1;Bo%G1Marsh" },
       { "a field too many", "R;s7k2m4;2;1792001260;N;;;;;" },
@@ -1470,6 +1483,44 @@ describe("The loot session (#242)", function()
       assert.is_true(tonumber(rev(1)) < tonumber(rev(2)) and tonumber(rev(2)) < tonumber(rev(3)))
       -- The copy waits for an award again, in the same session.
       assert.equal(1, #Store.Get(RAE, sid).items)
+    end)
+
+    it("sends a disenchant/bank award naming the raid's pick, and no one for a pick it can't send", function()
+      local hr = hold({ HR_ITEM })
+      tick(5)
+      local sid = sidOf()
+      ns.db.dbPick = { [ns.Drops.Get(hr).raid] = "Rae Dunn" }
+      wow.addonMessages = {}
+      local op = assert(click(ns.Owed.Award, hr, { user = "raedunn", method = "DISENCHANT_BANK" }))
+      tick(5)
+      assert.equal(("R;%s;1;%s;A;DISENCHANT_BANK;;Rae Dunn;%s"):format(sid,
+        bodies()[1]:match("^R;%w+;1;(%d+);"), op.id), bodies()[1])
+      assert(click(ns.Owed.Undo, hr))
+      tick(5)
+      wow.addonMessages = {}
+      ns.db.dbPick = { [ns.Drops.Get(hr).raid] = "Rae,Dunn" }
+      local again = assert(click(ns.Owed.Award, hr, { user = "raedunn", method = "DISENCHANT_BANK" }))
+      tick(5)
+      assert.equal(("R;%s;1;%s;A;DISENCHANT_BANK;;;%s"):format(sid,
+        bodies()[1]:match("^R;%w+;1;(%d+);"), again.id), bodies()[1])
+      -- One word, three words, a digit, a letter short or long: none is a "First Last"; an accented name is.
+      local count = 0
+      local function sentFor(pick)
+        count = count + 1
+        local id = hold({ 16900 + count })
+        tick(5)
+        wow.addonMessages = {}
+        ns.db.dbPick = { [ns.Drops.Get(id).raid] = pick }
+        assert(click(ns.Owed.Award, id, { user = "raedunn", method = "DISENCHANT_BANK" }))
+        tick(5)
+        for _, body in ipairs(bodies()) do
+          if body:find("^R;") then return body end
+        end
+      end
+      for _, pick in ipairs({ "Rae", "Rae Mae Dunn", "Rae D", "Rae Dun3", "Raeraeraeraer Dunn" }) do
+        assert.is_truthy(sentFor(pick):find(";DISENCHANT_BANK;;;", 1, true), pick)
+      end
+      assert.is_truthy(sentFor("Zoé Brûlé"):find(";DISENCHANT_BANK;;Zoé Brûlé;", 1, true))
     end)
 
     it("marks a Pass in its roll-off, ignores one from someone not in it, and still counts a later roll",
