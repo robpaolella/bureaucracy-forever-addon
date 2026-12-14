@@ -13,7 +13,7 @@
 <main>
 <h1>2.0.0 dungeon rehearsal</h1>
 <p class="top"><a href="https://github.com/robpaolella/bureaucracy-forever-addon/releases">Draft release (zip)</a> · <a href="https://github.com/robpaolella/bureaucracy-forever-addon/issues/372">Dungeon rehearsal #372</a> · draft commit <code>7213dfd</code></p>
-<p class="hint">For five players on staging. Tap one answer per line; it is saved in this browser. A problem opens a place for one short note.</p>
+<p class="hint">For Robert, Run, Feral, Goj and Mat Fraser on production. Tap one answer per line; it is saved in this browser. A problem opens a place for one short note.</p>
 <div class="bar"><span class="count" id="count"></span><button class="primary" id="copy">Copy results</button><button id="reset">Reset</button></div>
 <div id="msg" role="status"></div><textarea id="out" readonly aria-label="Results to copy"></textarea><div id="root"></div>
 </main>
@@ -22,40 +22,33 @@ var COMMIT="7213dfdb76b488ead10983722e40344612f710d7",KEY="bfa-dungeon-rehearsal
 var SECTIONS=[
  {t:"Before you leave",items:[
   ["install","Install the 2.0.0 draft: quit the game, delete the old BureaucracyForever folder, unzip the draft into Interface/AddOns, then start the game.","You see a new BureaucracyForever folder. /bf version says 2.0.0 and /bf opens the window."],
-  ["old","If an officer used the add-on before 2.0.0, open their Awards list before the run.","Their earlier awards are still there."],
-  ["helper-staging","In the helper, choose the staging site and sign in with the staging key. Do this yourself; it changes an outside account.","The Reserves list shows staging, not production. Leave it on staging for this rehearsal."],
-  ["staging","Open staging and make a dungeon event from the existing level-60 dungeon template with a loot table, about 20 minutes ahead.","The event has its loot table. If no suitable template is there, stop and record the gap rather than changing staging."],
-  ["open-until","With a tester, sign up and reserve after the normal reserve lock but before this event starts.","Both stay open until the event starts. This confirms staging's OPEN_UNTIL_START setting."],
-  ["reserves","Have the five players sign up; make at least one hard or soft reserve. Start the helper and reload outside the dungeon.","The helper shows the event and /bf shows its reserves. Robert is loot master; include one member with the add-on, one without it, and another officer if available."],
-  ["reload-prompt","If the reserves-lock reload prompt or button appears in the raid question or Settings, use it.","It reloads from the click. Mark Didn't come up if the prompt is not due yet."]
+  ["helper","Keep the helper on production and start it. It must show version 1.6.1 and your production connection.","It shows Connected and can see tonight's event under Reserves. Do not change any production setting."],
+  ["discord-warning","Warning: creating a production event for tonight automatically posts it in the guild's raid-signups channel on the next tick (about a minute). There is no event-form switch to suppress it.","Normally it pings the Raider role. Only a template whose active core fills every slot changes this to individual core-member pings, not no ping."],
+  ["event","As an officer, make a Hall of Thanes event from an existing production template, starting soon. Before saving, check its loot table is present.","The event and loot table show on the live site. If there is no suitable template or loot table, stop and record that gap; do not change production data to make one."],
+  ["reserves","Robert, Run, Feral, Goj and Mat Fraser sign up and make reserves before the normal lock. Robert picks one of the four to run without the add-on.","The helper shows the event; after /reload, /bf shows the reserves. Robert is loot master."],
+  ["old","If an officer used the add-on before 2.0.0, open their Awards list before the run.","Their earlier awards are still there."]
  ]},
- {t:"At the dungeon",items:[
-  ["question","Enter the dungeon as a group and choose the staging event when the raid question appears. Pick a small council if you have enough add-on users.","The event is selected and the council members are shown."],
+ {t:"In Hall of Thanes",items:[
+  ["question","Enter as a group and choose the live event when the raid question appears. Pick a small council only if enough players have the add-on.","The event is selected and the council members are shown."],
   ["takeall","At a boss, let Take all collect the drops to the loot master's bags.","Loot lists the copies, including their HR or SR reserves."],
-  ["officers","With another officer in the group who is not looting, compare their Loot list after a drop and award.","They see the same drops and awards, read-only."],
-  ["members","On the member with the add-on, open Loot after a drop and after its result.","Their Loot section shows their copies and result."],
-  ["roll-addon","Call a roll-off for the member with the add-on.","They see Roll / Pass; their answer and roll reach the loot master."],
-  ["roll-noaddon","Call a roll-off for the member without the add-on and have them type /roll.","Their roll is counted in the loot master's list."],
-  ["council","Put a drop to the loot council. Have a player choose Want it or Pass and a council member vote, then award it.","The council table shows the answer and vote; the final award reaches everyone."],
-  ["award","Award a drop from the Loot list.","Everyone sees the result; the award line is plain words with no <BF code. This is a staging test record."],
-  ["undo","Use Undo on that award.","The award is removed or marked voided in the add-on."],
-  ["combat","Handle one drop in or immediately after combat.","The add-on either holds it safely through combat or offers it as soon as combat ends."],
-  ["trade","Award a tradeable drop, open trade with its winner, then use the To trade list and Handed over.","The list names the copy; the trade view helps place it; Handed over removes it from To trade."],
-  ["trade-time","Look at the trade time before handing a copy over.","It shows a sensible time remaining."],
-  ["reload","While a roll, drop, or request is still open, have the loot master or a member type /reload.","After loading back in, the session and any answer still make sense; record which person reloaded."],
-  ["chatlog","Before any /reload or logout, look in Logs/WoWChatLog.txt for this dungeon's award line.","Record whether it is already there. This decides whether route (d) needs revisiting."],
-  ["helper","After an award or Undo, check the helper's activity while the game is still running.","It does not ask for /reload just because the game made that award or Undo."],
-  ["site","After an officer's /reload or logout, wait for the helper upload and open the staging loot log.","The award and Undo appear once in the staging log. For 2.0.0 route (d), they are not expected to arrive while the dungeon is running."]
+  ["roll","Call a roll-off: an add-on user uses Roll / Pass, and the chosen no-add-on player types /roll.","Both rolls reach and are counted by the loot master."],
+  ["council","If the council is set, put a drop to it: a player chooses Want it or Pass, a council member votes, then Robert awards it.","The council table shows the answer and vote; the result reaches everyone."],
+  ["award","Award a drop from the Loot list.","This is a real production award: it lands in the live loot history for these five players. The chat line has plain words, with no <BF code."],
+  ["undo","To take back a test-only award in this session, use Undo.","It is voided in the add-on and later in the live loot history. Do not delete records from the site."],
+  ["trade","For a tradeable drop, use To trade and Handed over.","The list names the copy, the trade view helps place it, and Handed over removes it from To trade."],
+  ["reload","While a roll, drop or request is still open, have Robert or a member type /reload.","After loading back in, the session and answer still make sense."],
+  ["chatlog","Before /reload or logout, look in Logs/WoWChatLog.txt for this dungeon's award line.","Record whether it is already there. This decides whether route (d) needs revisiting."],
+  ["live-history","After an officer's /reload or logout, wait for the helper upload and open the live loot history.","The award and Undo appear once. For 2.0.0 route (d), they are not expected while the dungeon is running."],
+  ["helper-quiet","After an award or Undo, check the helper's activity.","It does not ask for /reload just because the game made that award or Undo."]
  ]},
  {t:"If there is a quiet moment",items:[
-  ["optional-scale","Try the window at 0.6 or 1.4 and look at a long First Last name.","The window and name remain readable."],
-  ["optional-bags","With full bags, try Take all; then move a held copy and reload.","Any item left behind stays on the corpse, and each held copy keeps its id."],
-  ["optional-trade","If practical, start a trade in combat or with someone who was not at the kill.","The trade view gives a safe, clear result. Mark Didn't come up if this would slow the rehearsal."],
-  ["optional-invite","Try inviting someone offline or already in another group.","The Group view gives a clear status. Mark Didn't come up if no suitable tester is available."]
+  ["optional-view","With another officer who is not looting, compare their read-only Loot list; on a member, check their Loot section after a result.","Both views show the same drop or their own result."],
+  ["optional-edge","Try a window scale, long First Last name, full bags at Take all, or a held copy through a bag move and /reload.","The display stays readable; any item left behind stays on the corpse; each copy keeps its id."],
+  ["optional-combat","Handle a drop in or immediately after combat, and look at a trade time.","The add-on holds it safely through combat or offers it after; the time remaining looks sensible."]
  ]},
  {t:"Finish",items:[
   ["record","Copy these results and paste them into issue #372. For a problem, include what happened and a screenshot or /bf log if you have one.","Each line says Worked, Problem, or Didn't come up."],
-  ["helper-production","In the helper, switch the Guild site setting back to production for Tuesday's raid. Do this yourself; it changes an outside account.","The Reserves list is back on production. Do not leave the helper pointed at staging."]
+  ["production","Leave the helper on production for Tuesday's raid.","Its Reserves list still says production."]
  ]}
 ];
 var LABELS={w:"Worked",p:"Problem",n:"Didn't come up"},state={};try{state=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
