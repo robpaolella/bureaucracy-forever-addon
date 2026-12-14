@@ -24,7 +24,7 @@ var SECTIONS=[
   ["install","Install the 2.0.0 draft: quit the game, delete the old BureaucracyForever folder, unzip the draft into Interface/AddOns, then start the game.","You see a new BureaucracyForever folder. /bf version says 2.0.0 and /bf opens the window."],
   ["helper","Keep the helper on production and start it. It must show version 1.6.1 and your production connection.","It shows Connected and can see tonight's event under Reserves. Do not change any production setting."],
   ["discord-warning","Warning: creating a production event for tonight automatically posts it in the guild's raid-signups channel on the next tick (about a minute). There is no event-form switch to suppress it.","Normally it pings the Raider role. Only a template whose active core fills every slot changes this to individual core-member pings, not no ping."],
-  ["event","As an officer, make a Hall of Thanes event from an existing production template, starting soon. Before saving, check its loot table is present.","The event and loot table show on the live site. If there is no suitable template or loot table, stop and record that gap; do not change production data to make one."],
+  ["event","As an officer, make a Hall of Thanes event from an existing production template, scheduled more than two hours ahead so everyone can reserve before the normal lock. You can enter the dungeon earlier. Before saving, check its loot table is present.","The event and loot table show on the live site. If there is no suitable template or loot table, stop and record that gap; do not change production data to make one."],
   ["reserves","Robert, Run, Feral, Goj and Mat Fraser sign up and make reserves before the normal lock. Robert picks one of the four to run without the add-on.","The helper shows the event; after /reload, /bf shows the reserves. Robert is loot master."],
   ["old","If an officer used the add-on before 2.0.0, open their Awards list before the run.","Their earlier awards are still there."]
  ]},
@@ -35,15 +35,20 @@ var SECTIONS=[
   ["council","If the council is set, put a drop to it: a player chooses Want it or Pass, a council member votes, then Robert awards it.","The council table shows the answer and vote; the result reaches everyone."],
   ["award","Award a drop from the Loot list.","This is a real production award: it lands in the live loot history for these five players. The chat line has plain words, with no <BF code."],
   ["undo","To take back a test-only award in this session, use Undo.","It is voided in the add-on and later in the live loot history. Do not delete records from the site."],
-  ["trade","For a tradeable drop, use To trade and Handed over.","The list names the copy, the trade view helps place it, and Handed over removes it from To trade."],
-  ["reload","While a roll, drop or request is still open, have Robert or a member type /reload.","After loading back in, the session and answer still make sense."],
-  ["chatlog","Before /reload or logout, look in Logs/WoWChatLog.txt for this dungeon's award line.","Record whether it is already there. This decides whether route (d) needs revisiting."],
-  ["live-history","After an officer's /reload or logout, wait for the helper upload and open the live loot history.","The award and Undo appear once. For 2.0.0 route (d), they are not expected while the dungeon is running."],
+  ["trade","For a tradeable drop, open a trade with its winner and watch the trade window fill itself. Complete the trade. For a separate copy delivered by hand, use Handed over.","To trade names each copy; a completed trade or Handed over removes only the delivered copy."],
+  ["reload","While a roll, drop or request is still open, have Robert type /reload, then have a member do the same.","The loot master's session carries on; the member's request and answer are restored."],
+  ["reload-button","When no loot, trade or roll is open, try the Reload button in Settings or the raid question if it appears.","It reloads safely, or explains why it cannot reload yet."],
+  ["chatlog","Before /reload or logout, look in Logs/WoWChatLog.txt for this dungeon's award line.","Record whether it is already there. This checks whether a future version could upload awards before a reload."],
+  ["live-history","After an officer's /reload or logout, wait for the helper upload and open the live loot history.","The award and Undo appear once. In 2.0.0, they are not expected before a reload or logout."],
   ["helper-quiet","After an award or Undo, check the helper's activity.","It does not ask for /reload just because the game made that award or Undo."]
  ]},
  {t:"If there is a quiet moment",items:[
   ["optional-view","With another officer who is not looting, compare their read-only Loot list; on a member, check their Loot section after a result.","Both views show the same drop or their own result."],
-  ["optional-edge","Try a window scale, long First Last name, full bags at Take all, or a held copy through a bag move and /reload.","The display stays readable; any item left behind stays on the corpse; each copy keeps its id."],
+  ["optional-scale","Try window sizes 60% and 140%, and look at a long First Last name.","The display stays readable and names fit."],
+  ["optional-bags","Try full bags at Take all; move a held copy between bag slots and /reload.","Any item left behind stays on the corpse; the held copy keeps its identity."],
+  ["optional-council","If using council, include a non-officer on it and add a candidate by hand.","The non-officer can see the table and vote; the manually added candidate appears."],
+  ["optional-trade","If practical, try a trade to someone who missed the kill, or while in combat.","Record whether the game permits it and whether the add-on reports delivery correctly; do not assume it will work."],
+  ["optional-invite","If practical, try inviting someone offline or already in another group.","Record the game's reply and the Group list's status."],
   ["optional-combat","Handle a drop in or immediately after combat, and look at a trade time.","The add-on holds it safely through combat or offers it after; the time remaining looks sensible."]
  ]},
  {t:"Finish",items:[
