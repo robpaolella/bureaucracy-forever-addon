@@ -229,7 +229,9 @@ end
 
 -- What a copy's result says.
 local function resultText(owner, stage)
-  if stage.method == "DISENCHANT_BANK" then return "Disenchant/bank." end
+  if stage.method == "DISENCHANT_BANK" then
+    return stage.winner and ("Disenchant/bank: to " .. coloured(stage.winner) .. ".") or "Disenchant/bank."
+  end
   local how = MembersLoot.METHODS[stage.method] .. (stage.roll and (", roll " .. stage.roll) or "")
   if ns.IsPlayer(stage.winner) then
     return strong("You won it") .. " (" .. how .. "). " .. coloured(owner) .. " will trade it to you."
@@ -374,7 +376,7 @@ local function reservesLine(rows)
     end
   end
   if #words == 0 then return nil end
-  return "Your reserves tonight: " .. table.concat(words, ", ") .. "."
+  return "Your reserves that dropped tonight: " .. table.concat(words, ", ") .. "."
 end
 
 -- The section as data.
