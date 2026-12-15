@@ -73,7 +73,23 @@ Kit.type = {
   close = { file = "Archivo-Regular", size = 20, color = "fg-2" },
 }
 
-function Kit.FontFile(file) return Kit.MEDIA .. "Fonts\\" .. file .. ".ttf" end
+local function fontPath(file) return Kit.MEDIA .. "Fonts\\" .. file .. ".ttf" end
+
+-- A font that never loads is drawn with another (#375): WoW Forever drew nothing in Archivo Medium
+-- and SemiBold and Newsreader SemiBold (their files carry their family's one name, so the game
+-- keeps only the first of each), and text with no font is invisible. Kit.FontFile gives the
+-- stand-in once checkFonts has found a file stuck: the sibling weight that did load, else the game's own.
+local SIBLING = {
+  ["Archivo-Medium"] = "Archivo-Regular", ["Archivo-SemiBold"] = "Archivo-Regular",
+  ["Newsreader-SemiBold"] = "Newsreader-Regular",
+}
+local standIn = {}
+
+function Kit.FontFile(file)
+  local use = standIn[file]
+  if use == false then return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" end
+  return fontPath(use or file)
+end
 
 local function step(name)
   local s = Kit.type[name]
@@ -178,14 +194,22 @@ end
 local function checkFonts(tries)
   local missing = {}
   for _, file in ipairs(Kit.fonts) do
-    if not warmTexts[file]:SetFont(Kit.FontFile(file), 12, "") then missing[#missing + 1] = file end
+    if not warmTexts[file]:SetFont(fontPath(file), 12, "") then missing[#missing + 1] = file end
+  end
+  if #missing > 0 and tries < 20 then
+    C_Timer.After(0.1, function() checkFonts(tries + 1) end)
+    return
   end
   if #missing > 0 then
-    if tries == 20 then
-      ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ") .. ".")
+    -- Past 2 seconds: draw each stuck font in its sibling, or the game's own if that is stuck too.
+    ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ")
+      .. ". The window uses another font for them.")
+    local stuck = {}
+    for _, file in ipairs(missing) do stuck[file] = true end
+    for _, file in ipairs(missing) do
+      local sibling = SIBLING[file]
+      standIn[file] = sibling and not stuck[sibling] and sibling or false
     end
-    C_Timer.After(tries < 20 and 0.1 or 1, function() checkFonts(tries + 1) end)
-    return
   end
   fontsReady = true
   for text in pairs(Kit.unloaded) do

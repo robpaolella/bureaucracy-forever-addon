@@ -231,26 +231,50 @@ describe("the toolkit's text (#226)", function()
     assert.equal(2, measured)
   end)
 
-  it("waits for a font that hasn't loaded, logging it once after 2 seconds, and measures once it has", function()
+  it("waits for a font that hasn't loaded, then past 2 seconds draws it in another and measures (#375)", function()
     local ns = wow.start()
     Kit = ns.Kit
     wow.state.fontsStuck = true
     local measured = false
     Kit.AfterFonts(function() measured = true end)
     wow.advance(0)
-    for _ = 1, 20 do wow.advance(0.1) end
+    for _ = 1, 19 do wow.advance(0.1) end
     assert.is_false(measured)
     assert.is_false(Kit.FontsReady())
+    local text = Kit.Text(UIParent, "button")
+    assert.equal(Kit.MEDIA .. "Fonts\\Archivo-SemiBold.ttf", text:GetFont())
+    wow.advance(0.1)
     assert.matches("These fonts hadn't loaded after 2 seconds: Archivo%-Regular, ", ns.log[#ns.log].text)
     local logged = #ns.log
-    wow.advance(1)
-    wow.advance(1)
-    assert.is_false(measured)
-    assert.equal(logged, #ns.log)
-    wow.state.fontsStuck = false
-    wow.advance(1)
     assert.is_true(measured)
     assert.is_true(Kit.FontsReady())
+    -- Every file is stuck, so each is drawn in the game's own font, the texts already made too.
+    assert.equal("Fonts\\FRIZQT__.TTF", Kit.FontFile("Archivo-SemiBold"))
+    assert.equal("Fonts\\FRIZQT__.TTF", text:GetFont())
+    wow.advance(1)
+    assert.equal(logged, #ns.log)
+    wow.state.fontsStuck = false
+  end)
+
+  it("draws a font that never loads in its sibling weight when that one loaded (#375)", function()
+    local ns = wow.start()
+    Kit = ns.Kit
+    local stuck = Kit.FontFile("Archivo-Medium")
+    local setFont = getmetatable(UIParent).__index.SetFont
+    getmetatable(UIParent).__index.SetFont = function(self, file, size, ...)
+      if file == stuck then
+        self.font, self.fontMissing = { file = file, size = size }, true
+        return false
+      end
+      return setFont(self, file, size, ...)
+    end
+    local text = Kit.Text(UIParent, "headerLink")
+    for _ = 1, 22 do wow.advance(0.1) end
+    getmetatable(UIParent).__index.SetFont = setFont
+    assert.is_true(Kit.FontsReady())
+    assert.equal(Kit.FontFile("Archivo-Regular"), Kit.FontFile("Archivo-Medium"))
+    assert.equal(Kit.FontFile("Archivo-Regular"), text:GetFont())
+    assert.equal(Kit.FontFile("Archivo-SemiBold"), Kit.MEDIA .. "Fonts\\Archivo-SemiBold.ttf")
   end)
 end)
 

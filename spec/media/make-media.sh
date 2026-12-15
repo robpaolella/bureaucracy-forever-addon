@@ -15,6 +15,8 @@ mkdir -p "$out/Fonts" "$out/Icons"
 for f in Archivo-Regular Archivo-Medium Archivo-SemiBold Newsreader-Regular Newsreader-SemiBold Cinzel-SemiBold; do
   cp "$probe/$f.ttf" "$out/Fonts/$f.ttf"
 done
+# Each file gets its own family and PostScript name: the game loads only one font per name (#375).
+python3 -I spec/media/name-fonts.py
 for f in archivo cinzel newsreader; do cp "$probe/$f-OFL.txt" "$out/Fonts/$f-OFL.txt"; done
 
 tga() { magick "$@" -alpha on -compress none "TGA:$last"; }
