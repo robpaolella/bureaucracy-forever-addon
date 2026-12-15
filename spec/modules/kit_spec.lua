@@ -256,6 +256,41 @@ describe("the toolkit's text (#226)", function()
     wow.state.fontsStuck = false
   end)
 
+  it("draws every text again once the fonts settle, and once more when the window next shows (#375)", function()
+    local ns = wow.start()
+    Kit = ns.Kit
+    local calls = {}
+    local function spy(text, name)
+      local original = text[name]
+      text[name] = function(self, ...)
+        calls[name] = (calls[name] or 0) + 1
+        return original(self, ...)
+      end
+    end
+    local shown, hidden = Kit.Text(UIParent, "body"), Kit.Text(UIParent, "body")
+    Kit.SetText(shown, "Drops")
+    Kit.SetText(hidden, "Hidden")
+    hidden:Hide()
+    shown:SetFont(Kit.FontFile("Archivo-SemiBold"), 20, "")
+    for _, text in ipairs({ shown, hidden }) do
+      for _, name in ipairs({ "SetText", "Hide", "Show" }) do spy(text, name) end
+    end
+    wow.advance(0)
+    -- The shown text got its words and was hidden and shown; the hidden one stayed hidden; a size
+    -- set by hand stays.
+    assert.equal(2, calls.SetText)
+    assert.equal(1, calls.Hide)
+    assert.equal(1, calls.Show)
+    assert.is_false(hidden:IsShown())
+    assert.is_true(shown:IsShown())
+    local file, size = shown:GetFont()
+    assert.same({ Kit.FontFile("Archivo-SemiBold"), 20 }, { file, size })
+    Kit.Remeasure()
+    assert.equal(4, calls.SetText)
+    Kit.Remeasure()
+    assert.equal(4, calls.SetText)
+  end)
+
   it("draws a font that never loads in its sibling weight when that one loaded (#375)", function()
     local ns = wow.start()
     Kit = ns.Kit

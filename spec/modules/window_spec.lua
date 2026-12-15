@@ -167,6 +167,20 @@ describe("the window", function()
     assertDrawn(stuck, { "loot", "group", "settings" }, "officer", section(ns, "loot").empty)
   end)
 
+  it("sets its scale again each time it shows, which redraws text left blank (#375)", function()
+    local frame = open(ns)
+    local scales = {}
+    local original = frame.SetScale
+    frame.SetScale = function(self, scale)
+      scales[#scales + 1] = scale
+      return original(self, scale)
+    end
+    ns.Window.SetWindowSize(120)
+    frame:Hide()
+    frame:Show()
+    assert.are.same({ 1.2, 1.2 }, scales)
+  end)
+
   it("opens and closes with /bf and the close mark", function()
     wow.slash("/bf")
     assert.is_true(ns.Window.frame:IsShown())

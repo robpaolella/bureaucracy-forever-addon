@@ -448,6 +448,8 @@ local function build()
   -- Set after the first Hide, which isn't the player closing it.
   window:SetScript("OnShow", function()
     saved().shown = true
+    -- Setting the scale again is what made a blank text draw (#375); it costs nothing.
+    window:SetScale(Window.WindowSize() / 100)
     Kit.Remeasure()
     Window.Refresh()
   end)

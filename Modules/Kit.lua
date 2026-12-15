@@ -101,6 +101,7 @@ end
 -- with none or to override it).
 function Kit.SetType(text, name, colour)
   local s = step(name)
+  Kit.texts[text] = true
   if text:SetFont(Kit.FontFile(s.file), s.size, "") == false then Kit.unloaded[text] = true end
   text:SetTextColor(Kit.Color(colour or s.color or "fg"))
   text.kitStep = name
@@ -120,6 +121,32 @@ end
 -- Texts whose SetFont returned false (the font's first use in a session): the game may leave such
 -- a text with no font, measuring 0 wide, so each is given its font again once the fonts have loaded.
 Kit.unloaded = {}
+
+-- Every text given a type step, for Kit.Redraw. Weak: a text goes with its frame.
+Kit.texts = setmetatable({}, { __mode = "k" })
+
+-- Gives every text its font and words again, and hides and shows a shown one. WoW Forever kept a
+-- text drawn blank (the selected Drops sub-tab's label) until the window's scale changed, after
+-- fonts had switched underneath it (#375): this is the same nudge, made once the fonts are settled.
+function Kit.Redraw()
+  local current = {}
+  for _, file in ipairs(Kit.fonts) do current[fontPath(file)] = Kit.FontFile(file) end
+  for text in pairs(Kit.texts) do
+    local file, size, flags
+    if text.GetFont then file, size, flags = text:GetFont() end
+    local typed = Kit.type[text.kitStep]
+    if not file and typed then file, size = Kit.FontFile(typed.file), typed.size end
+    if file then
+      text:SetFont(current[file] or file, size, flags or "")
+      text:SetText(text:GetText() or "")
+      if text:IsShown() then
+        text:Hide()
+        text:Show()
+      end
+    end
+  end
+  Kit.redrawDue = false
+end
 
 -- A new text in a type step.
 function Kit.Text(parent, name, colour, layer)
@@ -180,6 +207,7 @@ end
 
 -- Measures again what could not be measured yet: called when a page is shown.
 function Kit.Remeasure()
+  if Kit.redrawDue and fontsReady then Kit.Redraw() end
   local from = fontsReady and firstUndone()
   if from then measure(from, 0) end
 end
@@ -221,6 +249,9 @@ local function checkFonts(tries)
     end
   end
   measure(1, 0)
+  -- What was made before the fonts settled is drawn again now, and again when the window next shows.
+  Kit.Redraw()
+  Kit.redrawDue = true
 end
 C_Timer.After(0, function() checkFonts(0) end)
 
