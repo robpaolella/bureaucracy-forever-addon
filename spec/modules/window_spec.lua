@@ -114,10 +114,11 @@ describe("the window", function()
     assert.are.equal("×", ns.Window.close.label:GetText())
   end)
 
-  it("opens fully on a fresh login when the game never loads three of the fonts (#375)", function()
-    -- WoW Forever drew nothing in Archivo Medium and SemiBold and Newsreader SemiBold, so the
-    -- links, the role pill and the empty state were invisible. The text's font never loads: its
-    -- SetFont returns false, it has no font and measures 0 wide.
+  -- WoW Forever drew nothing in Archivo Medium and SemiBold and Newsreader SemiBold, so the links,
+  -- the role pill and the empty state were invisible. Such a font never loads: its SetFont returns
+  -- false, the text has no font and measures 0 wide. The window is opened after the add-on's 2 second
+  -- wait for fonts, as /bf is typed after a login.
+  local function openWithStuckFonts(officer)
     local stuck = {}
     for _, file in ipairs({ "Archivo-Medium", "Archivo-SemiBold", "Newsreader-SemiBold" }) do
       stuck[ns.Kit.FontFile(file)] = true
@@ -131,21 +132,39 @@ describe("the window", function()
       return setFont(self, file, size, ...)
     end
     for _ = 1, 21 do wow.advance(0.1) end
-    local ok, err = pcall(open, ns)
+    local ok, err = pcall(function()
+      if officer then loadRaid(ns) end
+      open(ns)
+    end)
     getmetatable(UIParent).__index.SetFont = setFont
     assert(ok, err)
     wow.advance(1)
-    assert.are.same({ "loot", "settings" }, shownLinks(ns))
-    for _, key in ipairs({ "loot", "settings" }) do
+    return stuck
+  end
+
+  local function assertDrawn(stuck, links, pill, empty)
+    assert.are.same(links, shownLinks(ns))
+    for _, key in ipairs(links) do
       local link = ns.Window.links[key]
       assert.is_true(link:GetWidth() > 24)
       assert.is_false(stuck[link.text:GetFont()] == true)
     end
-    assert.is_true(ns.Window.pills.member:IsShown())
-    assert.is_true(ns.Window.pills.member:GetWidth() > 16)
-    assert.is_false(stuck[ns.Window.pills.member.text:GetFont()] == true)
-    assert.is_true(ns.MembersLoot.drawn.empty:IsShown())
-    assert.is_false(stuck[ns.MembersLoot.drawn.empty.title:GetFont()] == true)
+    local role = ns.Window.pills[pill]
+    assert.is_true(role:IsShown())
+    assert.is_true(role:GetWidth() > 16)
+    assert.is_false(stuck[role.text:GetFont()] == true)
+    assert.is_true(empty:IsShown())
+    assert.is_false(stuck[empty.title:GetFont()] == true)
+  end
+
+  it("opens fully in members' mode when the game never loads three of the fonts (#375)", function()
+    local stuck = openWithStuckFonts(false)
+    assertDrawn(stuck, { "loot", "settings" }, "member", ns.MembersLoot.drawn.empty)
+  end)
+
+  it("opens fully in officer mode when the game never loads three of the fonts (#375)", function()
+    local stuck = openWithStuckFonts(true)
+    assertDrawn(stuck, { "loot", "group", "settings" }, "officer", section(ns, "loot").empty)
   end)
 
   it("opens and closes with /bf and the close mark", function()
