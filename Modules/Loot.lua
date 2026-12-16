@@ -27,6 +27,8 @@
 -- (Loot.AwardsView), with Undo, Not confirmed's three choices, Pick winner and Answer, all greyed for
 -- anyone but the loot master. Reserves (#247) lists each player's hard and soft reserves from the
 -- selected raid's snapshot (Loot.ReservesView), won items marked, with a player filter.
+-- Announce loot (#382) posts the waiting copies to raid chat from one click (Loot.Announce, its lines
+-- Loot.AnnounceLines), at most 8 lines, held back 10 seconds after a full post.
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded; the menus' widths fit their longest words (not measured).
 local _, ns = ...
@@ -72,6 +74,15 @@ Loot.PICK = "Pick the copy"
 Loot.AWARD, Loot.DB = "Award", "Disenchant/bank"
 -- Why a row's button is greyed, and Disenchant/bank's tooltip naming the raid's pick.
 Loot.ONLY_LM = "Only the loot master can award."
+Loot.ANNOUNCE = "Announce loot"
+Loot.ANNOUNCE_NOTHING = "Nothing is waiting for an award."
+Loot.ANNOUNCE_QUIET = "This isn't a guild run, so nothing is posted."
+Loot.ANNOUNCE_FIGHT = "Chat is hidden in a boss fight. Announce when it ends."
+Loot.ANNOUNCE_AGAIN = "Already announced a moment ago."
+Loot.ANNOUNCE_PARTIAL = "Posted %d of %d lines: the game refused the rest."
+Loot.ANNOUNCE_GAP = 10 -- seconds before the list may be announced again
+Loot.ANNOUNCE_LINES = 8 -- most lines one announcement posts
+Loot.ANNOUNCE_LIMIT = 255 -- the game's limit for a chat line, in bytes (links count in full)
 Loot.PICK_FIRST = "Pick which copy it is first."
 Loot.DB_TIP = "Award to the raid's disenchant/bank pick, %s."
 -- More's menu and the award menu, in design B's words; Disenchant/bank's title is the pop-up's.
@@ -1251,6 +1262,112 @@ function Loot.TradeAct(id, action, entry)
   ns.Window.Refresh()
   return done, why
 end
+
+-- Announce loot (#382) ---------------------------------------------------------------------------
+
+Loot.announced = { note = nil, at = nil } -- the last click's note and time
+
+-- Why Announce loot is greyed, or nil when it can post.
+function Loot.AnnounceReason()
+  if not ns.Popup.IsLootMaster() then return Loot.ONLY_LM end
+  if not ns.Practice() and ns.Selection.IsQuiet() then return Loot.ANNOUNCE_QUIET end
+  if ns.Popup.ChatLocked() then return Loot.ANNOUNCE_FIGHT end
+  if #Loot.Rows() == 0 then return Loot.ANNOUNCE_NOTHING end
+end
+
+-- One copy as announced: its link, then "(HR: Name)" or "(SR: Name, Name)" when it is reserved.
+function Loot.AnnounceEntry(row)
+  local tag = (row.kind == "hr" or row.kind == "hrroll") and "HR"
+    or (row.kind == "sr" or row.kind == "srroll") and "SR" or nil
+  if tag and row.names and #row.names > 0 then
+    return row.link .. " (" .. tag .. ": " .. table.concat(row.names, ", ") .. ")", row.link
+  end
+  return row.link, row.link
+end
+
+-- The lines that announce the waiting copies, as data: a header, then the copies packed several to a
+-- line (each line at most the game's 255 bytes), at most 8 lines, the last ending "... and N more"
+-- when copies are left out. Plain sentences, no codes.
+function Loot.AnnounceLines()
+  local rows = Loot.Rows()
+  if #rows == 0 then return {} end
+  local prefix = ns.Practice() and "[Practice] " or ""
+  local limit = Loot.ANNOUNCE_LIMIT - #prefix
+  local entries = {}
+  for i, row in ipairs(rows) do
+    local full, bare = Loot.AnnounceEntry(row)
+    -- A line can't hold a long list of names: the bare link then.
+    entries[i] = #full <= limit and full or bare
+  end
+  -- Pack the copies greedily: packed[n] is a line's text, counts[n] how many copies it holds.
+  local packed, counts = {}, {}
+  for _, entry in ipairs(entries) do
+    local last = packed[#packed]
+    if last and #last + 2 + #entry <= limit then
+      packed[#packed] = last .. "; " .. entry
+      counts[#counts] = counts[#counts] + 1
+    else
+      packed[#packed + 1], counts[#counts + 1] = entry, 1
+    end
+  end
+  local lines = { prefix .. ("Loot to hand out (%d):"):format(#rows) }
+  if 1 + #packed <= Loot.ANNOUNCE_LINES then
+    for _, text in ipairs(packed) do lines[#lines + 1] = prefix .. text end
+    return lines
+  end
+  -- Too many: the lines before the last as packed, then the last as full as it goes, then "and N more".
+  local done = 0
+  for n = 1, Loot.ANNOUNCE_LINES - 2 do
+    lines[#lines + 1] = prefix .. packed[n]
+    done = done + counts[n]
+  end
+  local left = #entries - done
+  for take = left, 0, -1 do
+    local more = "... and " .. (left - take) .. " more"
+    local text = take == 0 and more or (table.concat(entries, "; ", done + 1, done + take) .. "; " .. more)
+    if take == left then text = table.concat(entries, "; ", done + 1, #entries) end
+    if #text <= limit then
+      lines[#lines + 1] = prefix .. text
+      break
+    end
+  end
+  return lines
+end
+
+-- The loot master clicked Announce loot: posts the lines in raid chat (party chat in a party), all
+-- inside this click. Returns the number of lines posted, or nil and why: "not ready" (greyed),
+-- "again" (within 10 seconds of the last one) or "refused" (the game refused a line; the rest are not
+-- sent and a new click isn't held back). The refusal's words are Loot.AnnounceNote().
+function Loot.Announce()
+  ns.Owed.PostWaiting()
+  local function refuse(why, words)
+    Loot.announced.note = words
+    ns.Log("Loot: announce refused: " .. why)
+    ns.Window.Refresh()
+    return nil, why
+  end
+  local reason = Loot.AnnounceReason()
+  if reason then return refuse("not ready", reason) end
+  if Loot.announced.at and GetTime() - Loot.announced.at < Loot.ANNOUNCE_GAP then
+    return refuse("again", Loot.ANNOUNCE_AGAIN)
+  end
+  local lines = Loot.AnnounceLines()
+  local channel = IsInRaid() and "RAID" or "PARTY"
+  for n, line in ipairs(lines) do
+    local ok, err = pcall(C_ChatInfo.SendChatMessage, line, channel)
+    if not ok then
+      ns.Log("Loot: announce line " .. n .. " refused: " .. tostring(err))
+      return refuse("refused", Loot.ANNOUNCE_PARTIAL:format(n - 1, #lines))
+    end
+  end
+  Loot.announced.at, Loot.announced.note = GetTime(), nil
+  ns.Log("Loot: announced " .. #lines .. " lines")
+  ns.Window.Refresh()
+  return #lines
+end
+
+-- The note under the sub-tabs about the last click, or nil.
+function Loot.AnnounceNote() return Loot.announced.note end
 
 -- Drawing ------------------------------------------------------------------------------------
 
@@ -3392,6 +3509,10 @@ function Loot.Build(section)
   loot.council = Kit.Text(body, "help")
   loot.change = KitControls.Button(body, "quiet", "Change", { small = true,
     onClick = function() ns.StartQuestion.ChangeCouncil() end })
+  -- Announce loot (#382), to the left of the council line on Drops, for the loot master.
+  loot.announce = KitControls.Button(body, "quiet", Loot.ANNOUNCE, { small = true,
+    onClick = function() Loot.Announce() end })
+  loot.announceNote = Kit.NoteBar(body, "info", CONTENT, "")
   loot.hint = Kit.Text(body, "help")
   loot.hint:SetWidth(CONTENT)
   Kit.SetText(loot.hint, Loot.TRADE_HINT)
@@ -3418,6 +3539,7 @@ end
 function Loot.SelectTab(key)
   if not Loot.TAB_NAMES[key] then return false end
   tab = key
+  Loot.announced.note = nil
   if list then KitControls.SelectSegment(list.tabs, Loot.TAB_NAMES[key]) end
   ns.Window.Refresh()
   return true
@@ -3488,6 +3610,19 @@ function Loot.Refresh(section)
   loot.council:SetShown(council ~= nil)
   loot.change:SetShown(council ~= nil and council.change)
   if council then Kit.SetText(loot.council, council.text) end
+  local showAnnounce = state.lists and state.lootMaster and tab == "drops"
+  loot.announce:SetShown(showAnnounce)
+  if showAnnounce then
+    local reason = Loot.AnnounceReason()
+    if reason then
+      KitControls.DisableButton(loot.announce, reason, "tooltip")
+    else
+      KitControls.EnableButton(loot.announce)
+    end
+  end
+  local note = showAnnounce and Loot.AnnounceNote() or nil
+  loot.announceNote:SetShown(note ~= nil)
+  if note then noteWords(loot.announceNote, note) end
   local models = tab == "drops" and rows or tab == "trade" and trade or {}
   local pool = tab == "trade" and loot.tradeRows or loot.rows
   local fill, make = fillRow, newRow
@@ -3555,7 +3690,7 @@ function Loot.Lay(section)
   end
   local y = 0
   for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer, loot.takeDone, loot.takeFailed,
-    loot.byHand, loot.unposted }) do
+    loot.byHand, loot.unposted, loot.announceNote }) do
     if note:IsShown() then
       if fitNote(note, CONTENT) == false then return false end
       note:ClearAllPoints()
@@ -3567,9 +3702,9 @@ function Loot.Lay(section)
     if layTabs(loot.tabs) == false then return false end
     loot.tabs:ClearAllPoints()
     loot.tabs:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+    local right = 0
     if loot.council:IsShown() then
       -- The council line: Change at the right end, its count to the left of it.
-      local right = 0
       if loot.change:IsShown() then
         loot.change:ClearAllPoints()
         local lift = (Kit.size.segment.height - Kit.size.buttonSmall.height) / 2
@@ -3578,6 +3713,12 @@ function Loot.Lay(section)
       end
       loot.council:ClearAllPoints()
       loot.council:SetPoint("RIGHT", body, "TOPRIGHT", -right, -(y + Kit.size.segment.height / 2))
+      right = right + loot.council:GetWidth() + Kit.space.controls
+    end
+    if loot.announce:IsShown() then
+      loot.announce:ClearAllPoints()
+      local lift = (Kit.size.segment.height - Kit.size.buttonSmall.height) / 2
+      loot.announce:SetPoint("TOPRIGHT", body, "TOPRIGHT", -right, -(y + lift))
     end
     y = y + Kit.size.segment.height + TABS_GAP
   end
