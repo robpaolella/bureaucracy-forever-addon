@@ -627,3 +627,152 @@ describe("the notice's decisions as data (no frames read)", function()
     assert.matches("Items Zoé still holds", view.text, 1, true)
   end)
 end)
+
+describe("the master loot reminder", function()
+  local ns, N
+  local ME = "Master Looter"
+
+  local function loadRaid(officers)
+    local snapshot = assert(ns.Snapshot.Validate({
+      formatVersion = 1, raid = "raid00001", code = "SRAID1", env = "staging", name = "Hyjal Summit",
+      startsAt = 1792000000, durationMin = 240, generated = 1791990000,
+      addon = { version = "0.0.0", url = URL }, bosses = {}, awards = {}, reserves = {},
+      officers = officers,
+    }, ns.version))
+    ns.Raids.Load(snapshot, "pasted")
+  end
+
+  local function methodIs(method)
+    wow.state.lootMethod = { method, 0, 0 }
+    wow.fire("PARTY_LOOT_METHOD_CHANGED")
+  end
+
+  before_each(function()
+    ns = wow.start()
+    N = ns.Notice
+    wow.state.player = ME
+    wow.state.group = { ME, "Corwin Ashdown", "Other" }
+    wow.state.groupIsRaid = true
+    wow.state.leader = true
+    wow.state.lootMethod = { "group", 0, 0 }
+    loadRaid()
+    ns.Selection.ChooseRaid("raid00001")
+  end)
+
+  it("is raised when the raid question's Start chooses a raid with master loot off", function()
+    ns.db.activeRaid, ns.db.activeBy = nil, nil
+    ns.Sync.Choose("raid00001")
+    local n = drawn(N)
+    assert.equals("Master loot is off", n.title)
+    assert.equals("Turn it on so the add-on can hand out loot.", n.text)
+    assert.same({ "Later", "Turn on master loot" }, n.actions)
+  end)
+
+  it("is raised on entering the instance of a guild run", function()
+    wow.state.instance = { name = "Hyjal Summit", type = "raid", id = 534 }
+    wow.fire("PLAYER_ENTERING_WORLD", false, false)
+    wow.advance(6)
+    assert.equals("masterloot", N.Shown().key)
+  end)
+
+  it("is raised when the loot method changes away from master loot, once per switch", function()
+    methodIs("master")
+    assert.is_nil(drawn(N))
+    methodIs("group")
+    assert.equals("masterloot", N.Shown().key)
+    press(N, "Later")
+    methodIs("group")
+    assert.is_nil(drawn(N))
+    methodIs("master")
+    methodIs("group")
+    assert.equals("masterloot", N.Shown().key)
+  end)
+
+  it("is not raised with master loot on, in a quiet run, with no raid, in practice or in members' mode", function()
+    methodIs("master")
+    assert.is_nil(drawn(N))
+    methodIs("group")
+    press(N, "Later")
+    ns.Selection.ChooseOff()
+    methodIs("master"); methodIs("group")
+    assert.is_nil(drawn(N))
+    ns.db.activeRaid, ns.db.activeBy = nil, nil
+    methodIs("master"); methodIs("group")
+    assert.is_nil(drawn(N))
+    ns.Selection.ChooseRaid("raid00001")
+    ns.db.practice = true
+    methodIs("master"); methodIs("group")
+    assert.is_nil(drawn(N))
+    ns.db.practice = false
+    ns.Raids.Remove("raid00001", true)
+    methodIs("master"); methodIs("group")
+    assert.is_nil(drawn(N))
+  end)
+
+  it("is not raised outside a group", function()
+    wow.state.group, wow.state.groupIsRaid = { ME }, false
+    methodIs("group")
+    assert.is_nil(drawn(N))
+  end)
+
+  it("lets the leader turn it on with the player as loot master, and goes once master loot is on", function()
+    methodIs("group")
+    press(N, "Turn on master loot")
+    assert.same({ { "master", ME } }, wow.lootSets)
+    assert.is_nil(drawn(N))
+    assert.is_nil(N.Shown())
+  end)
+
+  it("keeps the notice with a red note when the game refuses", function()
+    wow.state.lootSetRefused = true
+    methodIs("group")
+    press(N, "Turn on master loot")
+    wow.advance(2)
+    local n = drawn(N)
+    assert.equals("The game wouldn't change it. Open the loot settings and set Master Loot.", n.note)
+  end)
+
+  it("keeps the notice with the note when the game has no setter", function()
+    rawset(C_PartyInfo, "SetLootMethod", nil)
+    methodIs("group")
+    press(N, "Turn on master loot")
+    assert.equals("The game wouldn't change it. Open the loot settings and set Master Loot.", drawn(N).note)
+  end)
+
+  it("asks the group leader, with OK only, of another officer", function()
+    wow.state.leader = false
+    wow.state.groupLeader = "Corwin Ashdown"
+    ns.Raids.Remove("raid00001", true)
+    loadRaid({ ME })
+    ns.Selection.ChooseRaid("raid00001")
+    methodIs("group")
+    local n = drawn(N)
+    assert.equals("Turn it on so the add-on can hand out loot. Ask the group leader to turn it on.", n.text)
+    assert.same({ "OK" }, n.actions)
+  end)
+
+  it("is not shown to someone who is neither leader nor officer", function()
+    wow.state.leader = false
+    ns.Raids.Remove("raid00001", true)
+    loadRaid({ "Someone Else" })
+    ns.Selection.ChooseRaid("raid00001")
+    methodIs("group")
+    assert.is_nil(drawn(N))
+  end)
+
+  it("waits for the end of a boss fight", function()
+    wow.bossFight(true)
+    methodIs("group")
+    assert.is_nil(drawn(N))
+    assert.equals("masterloot", N.Pending().key)
+    wow.bossFight(false)
+    assert.equals("masterloot", N.Shown().key)
+  end)
+
+  it("is taken down when master loot comes on by other means", function()
+    methodIs("group")
+    assert.is_not_nil(drawn(N))
+    methodIs("master")
+    assert.is_nil(N.Shown())
+  end)
+end)

@@ -567,6 +567,14 @@ local function installGlobals(metadata)
       local m = wow.state.lootMethod
       return m[1], m[2], m[3]
     end,
+    -- Records the call in wow.lootSets as { method, name }; the game then changes the method and says
+    -- so, unless wow.state.lootSetRefused (it does nothing); set it to nil for a game without it.
+    SetLootMethod = function(method, name)
+      wow.lootSets[#wow.lootSets + 1] = { method, name }
+      if wow.state.lootSetRefused then return end
+      wow.state.lootMethod = { "master", 0, 0 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+    end,
     InviteUnit = function(name)
       wow.invites[#wow.invites + 1] = name
       if not _G.IsInGroup() then
@@ -653,6 +661,7 @@ function wow.start(options)
   frames, timers, now, hardwareEvent = {}, {}, 0, false
   wow.printed, wow.sent, wow.addonMessages, wow.gives, wow.blocked = {}, {}, {}, {}, {}
   wow.prefixes, wow.fontsLoaded, wow.invites, wow.converts = {}, {}, {}, 0
+  wow.lootSets = {}
   wow.guildRosterRequests, wow.presenceMessages = 0, {}
   wow.state = { loot = {}, lootThreshold = 2, lootMethod = { "group", 0, 0 }, player = "Masterlooter",
     chatLog = false, chatLockdown = false, limits = {},

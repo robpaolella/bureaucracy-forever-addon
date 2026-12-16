@@ -427,6 +427,7 @@ local function answer(confirmed)
     refresh()
   elseif confirmed then
     ns.Selection.ChooseRaid(choice, true)
+    ns.Notice.CheckMasterLoot()
     saveCouncil(choice, names)
     refresh()
   else
@@ -589,7 +590,10 @@ local function wait()
   token = token + 1
   local mine = token
   C_Timer.After(WAIT, function()
-    if mine == token then check(id) end
+    if mine == token then
+      check(id)
+      ns.Notice.CheckMasterLoot()
+    end
   end)
 end
 

@@ -5,7 +5,8 @@
 -- replaces it (in a boss fight the replacement waits, and replaces it when the fight ends). The update
 -- notice (#109) is raised when a loaded snapshot's `addon` record names a newer version, or the loot
 -- master's version is newer (#324); the handover notice (#110) when the game makes
--- the player the loot master; the gone notice (#53) at login when the selected raid has left the
+-- the player the loot master; the master loot reminder (#385) when the group's
+-- loot method isn't master loot; the gone notice (#53) at login when the selected raid has left the
 -- helper's list. Its decisions are functions that return data and draw nothing: Notice.View(key) (the
 -- view to draw for the notice showing or waiting under that key, with an OK when it has no actions;
 -- nil for any other key), Notice.Drawable(view) (the same for a raised view) and Notice.State()
@@ -208,6 +209,80 @@ function Notice.Gone(gone)
   })
 end
 
+-- The master loot reminder (#385): in officer mode, a guild run with a raid chosen, out of practice
+-- mode and in a group, when the loot method isn't master loot. Raised once per switch away from
+-- master loot (`masterOffRaised`), and taken down once master loot is on. The leader gets a button
+-- that sets it; another officer is asked to tell the leader. The setter call is not verified for
+-- WoW Forever, so it is guarded.
+local masterOffRaised = false
+local MASTER_FAILED = "The game wouldn't change it. Open the loot settings and set Master Loot."
+
+local function masterLootOn()
+  if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return true end
+  local method = C_PartyInfo.GetLootMethod()
+  return method == "master" or (Enum and Enum.LootMethod and method == Enum.LootMethod.Masterlooter) or false
+end
+
+-- Asks the game to make the player the loot master. Returns false when it can't be called.
+local function setMasterLoot()
+  local name = ns.PlayerName()
+  local method = Enum and Enum.LootMethod and Enum.LootMethod.Masterlooter or "master"
+  local setter = C_PartyInfo and C_PartyInfo.SetLootMethod or _G.SetLootMethod
+  if type(setter) ~= "function" then return false end
+  local ok = pcall(setter, method, name)
+  return ok
+end
+
+local raiseMasterLoot
+
+local function masterLootView(leader, failed)
+  local view = { title = "Master loot is off",
+    text = "Turn it on so the add-on can hand out loot." }
+  if failed then view.note = MASTER_FAILED end
+  if leader then
+    view.actions = { { words = "Later" }, { words = "Turn on master loot", primary = true, keep = true,
+      onClick = function()
+        if not setMasterLoot() then return raiseMasterLoot(true, true) end
+        -- The game answers with PARTY_LOOT_METHOD_CHANGED; if it hasn't made master loot by then, say so.
+        C_Timer.After(1, function()
+          if not masterLootOn() and masterOffRaised then raiseMasterLoot(true, true) end
+        end)
+      end } }
+  else
+    view.text = view.text .. " Ask the group leader to turn it on."
+    view.actions = { { words = "OK" } }
+  end
+  return view
+end
+
+raiseMasterLoot = function(leader, failed)
+  Notice.Raise("masterloot", masterLootView(leader, failed))
+end
+
+-- Whether the reminder applies now, and to the leader (true) or another officer (false).
+function Notice.MasterLootDue()
+  if not ns.Roles.IsOfficerMode() or ns.Practice() or ns.Selection.IsQuiet() then return nil end
+  local raidId = ns.Selection.Status().activeRaid
+  if not raidId or not IsInGroup() or masterLootOn() then return nil end
+  if UnitIsGroupLeader("player") then return true end
+  if ns.Roles.IsOfficer(ns.PlayerName(), raidId) then return false end
+  return nil
+end
+
+-- Raises the reminder when it is due and hasn't been raised for this state; takes it down when
+-- master loot is on (or it no longer applies).
+function Notice.CheckMasterLoot()
+  if not IsInGroup() or masterLootOn() then
+    masterOffRaised = false
+    Notice.Withdraw("masterloot")
+    return
+  end
+  local leader = Notice.MasterLootDue()
+  if leader == nil or masterOffRaised then return end
+  masterOffRaised = true
+  raiseMasterLoot(leader)
+end
+
 ns.On("ADDON_LOADED", function(name)
   if name ~= ns.name then return end
   ready = true
@@ -246,6 +321,8 @@ end)
 
 ns.On("GROUP_ROSTER_UPDATE", function()
   if GetNumGroupMembers() == 0 then
+    masterOffRaised = false
+    Notice.Withdraw("masterloot")
     lastMaster = nil
   elseif lastMaster == nil then
     lastMaster = currentMaster()
@@ -253,6 +330,7 @@ ns.On("GROUP_ROSTER_UPDATE", function()
 end)
 
 ns.On("PARTY_LOOT_METHOD_CHANGED", function()
+  Notice.CheckMasterLoot()
   local now = currentMaster()
   if not now then return end
   local before = lastMaster
