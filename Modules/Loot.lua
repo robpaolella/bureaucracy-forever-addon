@@ -1352,9 +1352,8 @@ function Loot.Announce()
     return refuse("again", Loot.ANNOUNCE_AGAIN)
   end
   local lines = Loot.AnnounceLines()
-  local channel = IsInRaid() and "RAID" or "PARTY"
   for n, line in ipairs(lines) do
-    local ok, err = pcall(C_ChatInfo.SendChatMessage, line, channel)
+    local ok, err = ns.Owed.Send(line)
     if not ok then
       ns.Log("Loot: announce line " .. n .. " refused: " .. tostring(err))
       return refuse("refused", Loot.ANNOUNCE_PARTIAL:format(n - 1, #lines))

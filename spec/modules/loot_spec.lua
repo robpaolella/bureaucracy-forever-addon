@@ -517,6 +517,25 @@ describe("the loot list", function()
       assert.equal(ns.Loot.ONLY_LM, ns.Loot.AnnounceReason())
     end)
 
+    it("counts a line the game blocks (ADDON_ACTION_BLOCKED) as refused too", function()
+      for item = 1, 40 do hold(item) end
+      local loot = (open() and ns.Loot.drawn)
+      local total = #ns.Loot.AnnounceLines()
+      local chat = C_ChatInfo
+      local original, calls = chat.SendChatMessage, 0
+      rawset(chat, "SendChatMessage", function(...)
+        calls = calls + 1
+        if calls == 2 then return wow.fire("ADDON_ACTION_BLOCKED", wow.addonName, "SendChatMessage") end
+        return original(...)
+      end)
+      press(loot)
+      assert.equal(1, #wow.sent)
+      assert.equal(("Posted 1 of %d lines: the game refused the rest."):format(total), ns.Loot.AnnounceNote())
+      rawset(chat, "SendChatMessage", original)
+      press(loot)
+      assert.equal(1 + total, #wow.sent)
+    end)
+
     it("sits left of the council line, and the row still fits", function()
       hold(1)
       ns.Council.Set({ CORWIN, MAELIS })
