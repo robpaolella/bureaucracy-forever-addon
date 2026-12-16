@@ -3,8 +3,10 @@
 -- segmented control and the header's section links, each built from Kit's values and helpers
 -- alone. Every piece keeps its state (piece.state) and what it draws in it (piece.look: fill, line
 -- and text colours), and redraws on the mouse unless KitControls.Pin holds it in one state.
--- Assumed, not yet seen in the game (#227 checks): a disabled button still gets OnEnter for its
--- tooltip, and a to-copy field's selected text shows while it hasn't the keyboard.
+-- A disabled button gets OnEnter and OnLeave for its tooltip only through SetMotionScriptsWhileDisabled
+-- (the game's default is no hover scripts while disabled, #379; not yet seen on WoW Forever). Assumed,
+-- not yet seen in the game (#227 checks): a to-copy field's selected text shows while it hasn't the
+-- keyboard.
 local _, ns = ...
 
 local Kit = ns.Kit
@@ -103,6 +105,8 @@ function KitControls.Button(parent, kind, words, options)
   button.label = Kit.Text(button, options.small and "buttonSmall" or "button")
   Kit.SetText(button.label, words)
   button.kitPaint = paintButton
+  -- Greyed, it still says why on hover.
+  if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
   fitText(button, button.label, size.sides)
   button:SetScript("OnEnter", function(self)
     if self.reason and self.reasonIn == "tooltip" then

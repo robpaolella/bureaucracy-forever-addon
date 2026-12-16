@@ -37,6 +37,19 @@ local function keyOf(slot, item)
   return slot .. ":" .. tostring(item)
 end
 
+-- A held copy's roll-off whose copy is no longer listed waiting for an award (Loot.Waiting): no Stop
+-- or Award is left to end it, so it must not hold up every other call (#379). It is ended on the next
+-- drops change, and until then reads as over. A corpse copy's is never this.
+local function orphaned(off)
+  return off.drop ~= nil and not ns.Loot.Waiting(off.drop)
+end
+
+-- The roll-off reading rolls, or nil: an orphaned one is ended here, so another may start.
+local function reading()
+  if current and not current.over and orphaned(current) then Rolls.End(current.key) end
+  return current and not current.over and current or nil
+end
+
 -- Rolls.OnChange(fn): fn runs after any change to a roll-off: a call, a re-roll, a roll read, a Pass
 -- or an end (the loot session, #242).
 local hooks = {}
@@ -62,9 +75,16 @@ ns.On("ADDON_LOADED", function(addon)
   saved = db.rolls
   calls = tonumber(saved.calls) or 0
   for id, off in pairs(type(saved.offs) == "table" and saved.offs or {}) do offs[id] = off end
-  local reading = saved.current and offs[saved.current]
-  if reading and not reading.over then
-    current, reading.interrupted = reading, true
+  local off = saved.current and offs[saved.current]
+  if not (off and not off.over) then return end
+  -- One whose copy has left the list, gone or awarded since, is over (#379). An unresolved copy needs
+  -- the bags, read later: the drops' check at login ends it then if its copy has gone.
+  local drop = ns.Drops.Get(off.drop)
+  local state = drop and not drop.key and drop.state
+  if state == "held" or state == "taken" or state == "unresolved" then
+    current, off.interrupted = off, true
+  else
+    off.over = true
   end
 end)
 
@@ -162,7 +182,8 @@ function Rolls.Start(slot, item, forKey, open)
   end
   if not row then return nil, "not ready" end
   -- Rolls can't be told apart by item, so one roll-off reads at a time (the same row may call again).
-  if current and not current.over and current.key ~= keyOf(slot, item) then return nil, "another roll" end
+  local busy = reading()
+  if busy and busy.key ~= keyOf(slot, item) then return nil, "another roll" end
   if row.item ~= item then return nil, "changed" end
   local nc = row.notConfirmed
   if forKey then
@@ -205,7 +226,8 @@ function Rolls.StartCopy(id, open)
     if r.drop == id then row = r end
   end
   if not row or row.unresolved then return nil, "not ready" end
-  if current and not current.over and current.key ~= id then return nil, "another roll" end
+  local busy = reading()
+  if busy and busy.key ~= id then return nil, "another roll" end
   local kind = (open or row.kind == "open") and "open" or (row.kind == "hrroll" and "hr")
     or (row.kind == "srroll" and "sr") or nil
   if not kind then return nil, "not a roll" end
@@ -269,6 +291,7 @@ end
 
 -- The key of the roll-off now reading rolls (a drop's id, or the old pop-up's slot and item), or nil.
 function Rolls.Reading()
+  if current and not current.over and orphaned(current) then return nil end
   return current and not current.over and current.key or nil
 end
 
@@ -408,13 +431,12 @@ ns.Tracking.On("outside", function(info)
   end
 end)
 
--- A held copy's roll-off ends once the copy is awarded or no longer held: the next call may start.
+-- A held copy's roll-off ends once the copy is no longer listed waiting for an award: awarded, gone,
+-- put back on the corpse, or unresolved with no copy of it left in the bags (#379). The next call may
+-- start.
 ns.Drops.OnChange(function()
   for id, off in pairs(offs) do
-    if off.drop and not off.over then
-      local drop = ns.Drops.Get(id)
-      if not drop or drop.key or drop.state == "delivered" then Rolls.End(id) end
-    end
+    if not off.over and orphaned(off) then Rolls.End(id) end
   end
 end)
 

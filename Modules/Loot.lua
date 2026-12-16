@@ -336,14 +336,23 @@ end
 
 -- The held copies waiting for an award: held, being taken, or unresolved and awarded to no one
 -- while a copy of its item is in the bags.
+local function waits(d)
+  return d.state == "held" or d.state == "taken"
+    or (d.state == "unresolved" and not d.key and #unclaimed(d.item) > 0)
+end
 local function held()
   local list = {}
   for _, d in ipairs(ns.Drops.List()) do
-    local waiting = d.state == "held" or d.state == "taken"
-      or (d.state == "unresolved" and not d.key and #unclaimed(d.item) > 0)
-    if waiting then list[#list + 1] = d end
+    if waits(d) then list[#list + 1] = d end
   end
   return list
+end
+
+-- Whether a held copy (its drop's id) is listed waiting for an award (Loot.Rows), where its roll-off
+-- can be stopped or awarded (#379).
+function Loot.Waiting(id)
+  local d = ns.Drops.Get(id)
+  return d ~= nil and waits(d)
 end
 
 local function masterLootOn()

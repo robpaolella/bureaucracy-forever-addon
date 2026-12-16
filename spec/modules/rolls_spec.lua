@@ -640,5 +640,103 @@ describe("Rolls", function()
       assert.is_true(ns.Rolls.Result(id).over)
       assert.truthy(start(hold(2)))
     end)
+
+    describe("whose copy leaves the loot list some other way (#379)", function()
+      -- A /reload: a new session of the game with this one's saved data, bags, group and clock.
+      local function reload(change)
+        local saved, state = BureaucracyForeverDB, wow.state
+        ns = wow.start({ saved = { BureaucracyForeverDB = saved } })
+        for _, field in ipairs({ "bags", "player", "group", "groupIsRaid", "lootMethod", "time" }) do
+          wow.state[field] = state[field]
+        end
+        if change then change() end
+        wow.fire("PLAYER_ENTERING_WORLD", false, true)
+        wow.advance(1)
+      end
+      local function carriedOn()
+        for _, line in ipairs(wow.printed) do
+          if line:find("carries on", 1, true) then return true end
+        end
+        return false
+      end
+
+      it("ends once its copy is gone from the bags, unresolved: the next call may start", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        wow.setBag(0, 1, nil) -- traded or moved away outside the add-on
+        wow.advance(1)
+        assert.equal("unresolved", ns.Drops.Get(id).state)
+        assert.is_false(ns.Loot.Waiting(id))
+        assert.is_true(ns.Rolls.Result(id).over)
+        assert.is_nil(ns.Rolls.Reading())
+        assert.truthy(start(hold(2)))
+      end)
+
+      it("ends once a taken copy goes back on the corpse", function()
+        local id = assert(ns.Drops.Record({ item = 1, link = link(1), corpse = "c1", index = 1, boss = "luc" }))
+        assert(ns.Drops.Take(id))
+        assert.truthy(start(id))
+        assert(ns.Drops.Untake(id))
+        assert.is_true(ns.Rolls.Result(id).over)
+        assert.truthy(start(hold(2)))
+      end)
+
+      it("blocks nothing even when its copy left the list unseen, and ends as the next starts", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        BureaucracyForeverDB.drops.items[id].state = "corpse" -- a move the drops' change hook didn't hear
+        assert.is_nil(ns.Rolls.Reading())
+        local other = hold(2)
+        BureaucracyForeverDB.drops.items[id].state = "corpse"
+        assert.truthy(start(other))
+        assert.is_true(ns.Rolls.Result(id).over)
+        assert.equal(other, ns.Rolls.Reading())
+      end)
+
+      it("still blocks another call while its copy is listed", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        assert.is_true(ns.Loot.Waiting(id))
+        assert.same({ nil, "another roll" }, { start(hold(2)) })
+        assert.equal(id, ns.Rolls.Reading())
+      end)
+
+      it("is ended at a /reload when its copy left the bags in between, with no click", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        wow.state.bags[0][1] = nil -- gone before the add-on saw a bag change
+        reload()
+        assert.equal("unresolved", ns.Drops.Get(id).state)
+        assert.is_true(ns.Rolls.Result(id).over)
+        assert.is_nil(ns.Rolls.Reading())
+        assert.is_false(carriedOn())
+        assert.truthy(start(hold(2)))
+      end)
+
+      it("is ended as it loads when its copy was awarded or is gone", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        BureaucracyForeverDB.drops.items[id].key = "an award the roll-off never heard of"
+        BureaucracyForeverDB.drops.items[id].state = "owed"
+        reload()
+        assert.is_true(ns.Rolls.Result(id).over)
+        assert.is_nil(ns.Rolls.Reading())
+        assert.is_false(carriedOn())
+        local other = hold(2)
+        assert.truthy(start(other))
+        BureaucracyForeverDB.drops.items[other] = nil
+        reload()
+        assert.is_nil(ns.Rolls.Reading())
+      end)
+
+      it("carries on at a /reload while its copy is listed, marked interrupted", function()
+        local id = hold(1)
+        assert.truthy(start(id))
+        reload()
+        assert.equal(id, ns.Rolls.Reading())
+        assert.is_true(ns.Rolls.Result(id).interrupted)
+        assert.is_true(carriedOn())
+      end)
+    end)
   end)
 end)
