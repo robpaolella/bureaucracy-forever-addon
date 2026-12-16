@@ -315,7 +315,8 @@ local function openAdd(part, anchor)
     items[#items + 1] = { words = ns.Window.ClassColour(name) .. plain(name) .. "|r", id = i, name = name }
   end
   if part.menu then Kit.CloseMenu(part.menu) end
-  part.menu = Kit.Menu(part.parent, items, function(item)
+  -- Made on the window, not in the table: Loot's list would cut it off (#380).
+  part.menu = Kit.Menu(ns.Window.frame, items, function(item)
     local ok, why = ns.Council.Add(view.sid, view.copy, item.name)
     if not ok then ns.Log("Council table: add refused: " .. tostring(why)) end
     ns.Window.Refresh()

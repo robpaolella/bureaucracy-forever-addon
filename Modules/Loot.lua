@@ -1282,6 +1282,11 @@ local function tagWords(tag, words) Kit.SetText(tag.text, words) end
 
 local list -- the drawn list: { frame (the scroll list), rows (the pool) }
 
+-- Where Loot's menus are made: the window itself, as Group's and Settings' are. Loot's section clips
+-- what it holds (and its list scrolls), and the game cuts a menu made inside them off at their edges
+-- and takes no clicks on the part cut off (#380), whatever the menu's strata.
+local function menuParent() return ns.Window.frame end
+
 -- The boss list a click asks from (Loot.BossMenu), drawn as a menu under its button, headed by the
 -- pop-up's question; picking a boss carries on with the click. Made again only when its bosses change.
 local asking, bossMenu, bossMenuOf = nil, nil, nil
@@ -1296,7 +1301,7 @@ local function askBoss(anchor, key, action, meant, char)
   sig = table.concat(sig, ";")
   if bossMenuOf ~= sig then
     if bossMenu then Kit.CloseMenu(bossMenu) end
-    bossMenu = Kit.Menu(list.body, items, function(item)
+    bossMenu = Kit.Menu(menuParent(), items, function(item)
       if asking then Loot.Act(asking.key, asking.action, item.id, asking.meant, asking.char) end
     end)
     bossMenuOf = sig
@@ -1338,7 +1343,7 @@ local function openMenu(kind, anchor, key, items, onPick, width, most, about)
   if not cached or cached.sig ~= sig then
     if cached then Kit.CloseMenu(cached.menu) end
     cached = { sig = sig }
-    cached.menu = Kit.Menu(list.body, items, function(item) cached.onPick(item) end, width, most)
+    cached.menu = Kit.Menu(menuParent(), items, function(item) cached.onPick(item) end, width, most)
     made[kind] = cached
   end
   cached.onPick = onPick -- this opening's: its row's button and what the choices act on
@@ -1958,7 +1963,7 @@ local function openElse(anchor, id, page)
   for _, item in ipairs(items) do sig = sig .. ";" .. tostring(item.words) .. "=" .. tostring(item.sub) end
   if elseSig ~= sig then
     if elseMenu then Kit.CloseMenu(elseMenu) end
-    elseMenu = Kit.Menu(list.body, items, function(item)
+    elseMenu = Kit.Menu(menuParent(), items, function(item)
       if item.id == "everyone" then return openElse(anchor, id, 1) end
       if item.id == "more" then
         return openElse(anchor, id, page * ELSE_PAGE >= #lists.everyone and 1 or page + 1)
@@ -3268,7 +3273,7 @@ function Loot.FillFilter(loot, view)
     if picker.menu then Kit.CloseMenu(picker.menu) end
     local items = { { words = Loot.ALL_PLAYERS } }
     for _, char in ipairs(view.names) do items[#items + 1] = { words = plain(char), id = char } end
-    picker.menu = Kit.Menu(loot.body, items, function(item) Loot.SetReserveFilter(item.id) end,
+    picker.menu = Kit.Menu(menuParent(), items, function(item) Loot.SetReserveFilter(item.id) end,
       Loot.FILTER_WIDTH, AWARD_MOST)
     picker.sig = sig
   end

@@ -708,6 +708,18 @@ function wow.click(fn)
   if not ok then error(err, 2) end
 end
 
+-- The nearest frame above frame that cuts off what it holds at its edges: one clipping its children
+-- (SetClipsChildren) or a scroll frame. In the game a frame held in one draws only inside it and takes
+-- clicks only there, whatever its strata (#380). The stand-in has no sizes or places, so a test asks
+-- this of a frame that floats past its anchor's edges, such as a menu: nil when nothing cuts it.
+function wow.clippedBy(frame)
+  local above = frame.parent
+  while above do
+    if above.clips or above.kind == "ScrollFrame" then return above end
+    above = above.parent
+  end
+end
+
 -- Types a slash command, such as "/bf practice".
 function wow.slash(input)
   local command, rest = input:match("^(%S+)%s*(.-)$")

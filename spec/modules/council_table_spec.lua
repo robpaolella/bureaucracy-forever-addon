@@ -336,6 +336,9 @@ describe("the council table", function()
     local part = tableOf(row())
     assert.same({ ME, CORWIN, DORAN, MAELIS }, ns.CouncilTable.AddList(sid, 1))
     press(part.add)
+    -- Made on the window: the list it sits in would cut it off (#380).
+    assert.truthy(wow.clippedBy(part.add))
+    assert.is_nil(wow.clippedBy(part.menu))
     for _, item in ipairs(part.menu.rows) do
       if strip(item.text:GetText()) == MAELIS then press(item) end
     end
