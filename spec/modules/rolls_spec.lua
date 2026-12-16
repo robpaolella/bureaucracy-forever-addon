@@ -673,7 +673,8 @@ describe("Rolls", function()
       end)
 
       it("ends once a taken copy goes back on the corpse", function()
-        local id = assert(ns.Drops.Record({ item = 1, link = link(1), corpse = "c1", index = 1, boss = "luc" }))
+        local id = assert(ns.Drops.Record({ item = 1, link = link(1), corpse = "c1", index = 1,
+          boss = "luc" }))
         assert(ns.Drops.Take(id))
         assert.truthy(start(id))
         assert(ns.Drops.Untake(id))

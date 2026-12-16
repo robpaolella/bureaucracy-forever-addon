@@ -3794,6 +3794,60 @@ describe("the loot list", function()
       end)
     end)
 
+    describe("a roll-off whose copy left the list (#379)", function()
+      -- A greyed button says why on hover, and the tooltip goes when the mouse leaves.
+      local function saysWhy(button)
+        assert.is_true(button:IsShown())
+        assert.is_false(button:IsEnabled())
+        GameTooltip:Hide()
+        assert.is_true(wow.hover(button))
+        assert.is_true(GameTooltip:IsShown())
+        assert.equal(button, GameTooltip.owner)
+        assert.same({ button.label:GetText(), button.reason }, GameTooltip.lines)
+        assert.is_true(wow.hover(button, "OnLeave"))
+        assert.is_false(GameTooltip:IsShown())
+      end
+
+      it("greys no row's Start once the copy it was reading for is gone from the bags", function()
+        local id = start(4)
+        hold(3)
+        hold(6)
+        wow.advance(1)
+        assert.equal(ns.Loot.ROLL_BUSY, drawn()[2].roll.reason)
+        saysWhy(drawn()[2].roll)
+        -- Its copy leaves the bags outside the add-on: unresolved, with no copy to pick, so not listed.
+        wow.setBag(0, 1, nil)
+        wow.advance(1)
+        assert.equal("unresolved", ns.Drops.Get(id).state)
+        local rows = drawn()
+        assert.equal(2, #rows)
+        for _, row in ipairs(rows) do
+          assert.is_true(row.roll:IsEnabled())
+          assert.is_nil(ns.Loot.StartReason(ns.Loot.Rows()[1]))
+        end
+        assert.is_true(ns.Rolls.Result(id).over)
+        press(rows[2].roll)
+        assert.equal(rows[2].model.drop, ns.Rolls.Reading())
+      end)
+
+      it("says why a greyed Award or Start is greyed, on hover", function()
+        start(4)
+        -- Nobody has rolled yet: the primary reads Award, greyed.
+        saysWhy(drawn()[1].roll)
+        assert.equal("Nobody has rolled yet.", drawn()[1].roll.reason)
+      end)
+
+      it("says why another officer's Award is greyed, on hover", function()
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", ("B;s7k2m4;1/1;%d;SHY001;%d;Anetheron;2;HR;%s"):format(
+          1792001100, 1792001100, MAELIS), "RAID", CORWIN)
+        open()
+        local award = drawn()[1].award
+        assert.equal(ns.Loot.ONLY_LM, award.reason)
+        saysWhy(award)
+      end)
+    end)
+
     describe("a tie (roll-tie)", function()
       local id, row
       before_each(function()

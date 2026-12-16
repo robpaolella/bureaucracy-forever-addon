@@ -111,7 +111,7 @@ function KitControls.Button(parent, kind, words, options)
   button:SetScript("OnEnter", function(self)
     if self.reason and self.reasonIn == "tooltip" then
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:AddLine(words)
+      GameTooltip:AddLine(self.label:GetText()) -- its words now: a row's Start roll-off may read Award
       GameTooltip:AddLine(self.reason)
       GameTooltip:Show()
     end
