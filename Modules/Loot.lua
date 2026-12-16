@@ -28,7 +28,8 @@
 -- anyone but the loot master. Reserves (#247) lists each player's hard and soft reserves from the
 -- selected raid's snapshot (Loot.ReservesView), won items marked, with a player filter.
 -- Announce loot (#382) posts the waiting copies to raid chat from one click (Loot.Announce, its lines
--- Loot.AnnounceLines), at most 8 lines, held back 10 seconds after a full post.
+-- Loot.AnnounceLines), at most 8 lines, held back 10 seconds after a full post. Add an item (#386),
+-- beside it, makes a bag copy the add-on didn't see a held drop (Loot.AddList, Loot.Add, Drops.Adopt).
 -- Assumed, not seen in the game: the item name in Archivo Medium 16 (design B's rows), set on a
 -- strong text after the fonts have loaded; the menus' widths fit their longest words (not measured).
 local _, ns = ...
@@ -83,6 +84,17 @@ Loot.ANNOUNCE_PARTIAL = "Posted %d of %d lines: the game refused the rest."
 Loot.ANNOUNCE_GAP = 10 -- seconds before the list may be announced again
 Loot.ANNOUNCE_LINES = 8 -- most lines one announcement posts
 Loot.ANNOUNCE_LIMIT = 255 -- the game's limit for a chat line, in bytes (links count in full)
+-- Add an item (#386): a bag copy the add-on didn't see becomes a held drop.
+Loot.ADD = "Add an item"
+Loot.ADD_PRACTICE = "Not in practice mode: only real drops can be added."
+Loot.ADD_QUIET = "This isn't a guild run, so there's no raid to add it to."
+Loot.ADD_NO_RAID = "Choose the raid first, in Settings, under Raid sync."
+Loot.ADD_FIGHT = "Wait for the boss fight to end."
+Loot.ADD_NONE = "Nothing in your bags to add."
+Loot.ADD_UNREAD = "Your bags can't be read yet. Try again in a moment."
+Loot.ADD_REFUSALS = { already = "That item is already in the list.",
+  gone = "That item can't be added now: it has left your bags or can no longer be traded.",
+  unread = Loot.ADD_UNREAD, changed = "The raid changed. Add the item again." }
 Loot.PICK_FIRST = "Pick which copy it is first."
 Loot.DB_TIP = "Award to the raid's disenchant/bank pick, %s."
 -- More's menu and the award menu, in design B's words; Disenchant/bank's title is the pop-up's.
@@ -1416,6 +1428,74 @@ end
 -- The note under the sub-tabs about the last click, or nil.
 function Loot.AnnounceNote() return Loot.announced.note end
 
+-- Add an item (#386) ------------------------------------------------------------------------------
+
+Loot.added = { note = nil } -- the last refused add's note
+
+-- Why Add an item is greyed, or nil when the loot master can add a bag copy to the selected raid.
+function Loot.AddReason()
+  if not ns.Popup.IsLootMaster() then return Loot.ONLY_LM end
+  if ns.Practice() then return Loot.ADD_PRACTICE end
+  if ns.Selection.IsQuiet() then return Loot.ADD_QUIET end
+  if not ns.Attribution.Raid() then return Loot.ADD_NO_RAID end
+  if ns.TakeAll.InBossFight() then return Loot.ADD_FIGHT end
+end
+
+-- Add an item's menu as data: { items (each { guid, link, words (the item's name in its link's colour),
+-- sub ("1 h 52 min left") }), empty (the greyed line's words when there are none) }.
+function Loot.AddList()
+  local copies = ns.Drops.Unseen()
+  if not copies then return { items = {}, empty = Loot.ADD_UNREAD } end
+  local items = {}
+  for _, c in ipairs(copies) do
+    local name = c.link and c.link:match("%[(.-)%]") or ("Item " .. c.item)
+    local colour = c.link and c.link:match("^|c%x%x%x%x%x%x%x%x")
+    items[#items + 1] = { guid = c.guid, link = c.link, words = colour and (colour .. name .. "|r") or name,
+      sub = ns.Owed.TimeWords(c.left) .. " left" }
+  end
+  return { items = items, empty = #items == 0 and Loot.ADD_NONE or nil }
+end
+
+-- The boss list an added copy asks from: the pop-up's, for the selected raid, or nil when it lists none.
+function Loot.AddBossMenu()
+  local raid = ns.Attribution.Raid()
+  return raid and ns.Popup.BossMenu(nil, raid) or nil
+end
+
+-- The loot master chose a bag copy (its id) in Add an item's menu: with the boss (a boss row id from
+-- Loot.AddBossMenu) it becomes a held drop (Drops.Adopt) and shows in Drops. raid is the selected raid
+-- when the menu opened: the boss list carries on only if it hasn't changed. Returns the drop's id, or
+-- nil and why: "boss" (ask for the boss first), "not ready" (greyed), "changed" (the raid changed), or
+-- Drops.Adopt's refusals, each leaving its note under the sub-tabs (Loot.AddNote).
+function Loot.Add(guid, boss, raid)
+  local function refuse(why, words)
+    Loot.added.note = words or Loot.ADD_REFUSALS[why] or Loot.COULDNT
+    ns.Log("Loot: add " .. tostring(guid) .. " refused: " .. tostring(why))
+    ns.Window.Refresh()
+    return nil, why
+  end
+  local reason = Loot.AddReason()
+  if reason then return refuse("not ready", reason) end
+  if raid ~= nil and raid ~= ns.Attribution.Raid() then return refuse("changed") end
+  if not boss and Loot.AddBossMenu() then
+    -- Asked only while the copy can still be added.
+    local copies = ns.Drops.Unseen()
+    if not copies then return refuse("unread") end
+    for _, c in ipairs(copies) do
+      if c.guid == guid then return nil, "boss" end
+    end
+    return refuse(ns.Drops.Find(guid) and "already" or "gone")
+  end
+  local id, why = ns.Drops.Adopt(guid, boss)
+  if not id then return refuse(why) end
+  Loot.added.note = nil
+  ns.Window.Refresh()
+  return id
+end
+
+-- The note under the sub-tabs about the last refused add, or nil.
+function Loot.AddNote() return Loot.added.note end
+
 -- Drawing ------------------------------------------------------------------------------------
 
 -- Sets a note bar's words and fits its height; called once the fonts have loaded.
@@ -1462,10 +1542,10 @@ local function menuParent() return ns.Window.frame end
 
 -- The boss list a click asks from (Loot.BossMenu), drawn as a menu under its button, headed by the
 -- pop-up's question; picking a boss carries on with the click. Made again only when its bosses change.
-local asking, bossMenu, bossMenuOf = nil, nil, nil
-local function askBoss(anchor, key, action, meant, char)
-  local boss = Loot.BossMenu(key)
-  if not boss then return end
+local asking, bossMenuOf = nil, nil -- the boss list itself is Loot.bossMenu
+-- boss is the list to ask from; run(bossId) carries on with the click; key, the row asked for (nil for
+-- one bound to no row, as Add an item's), closes the list once that row leaves.
+local function openBoss(anchor, boss, run, key)
   local items, sig = { { words = boss.title, disabled = true } }, {}
   for _, b in ipairs(boss.menu) do
     items[#items + 1] = { words = b.name, sub = b.killed and ("killed " .. b.killed) or nil, id = b.id }
@@ -1473,15 +1553,56 @@ local function askBoss(anchor, key, action, meant, char)
   end
   sig = table.concat(sig, ";")
   if bossMenuOf ~= sig then
-    if bossMenu then Kit.CloseMenu(bossMenu) end
-    bossMenu = Kit.Menu(menuParent(), items, function(item)
-      if asking then Loot.Act(asking.key, asking.action, item.id, asking.meant, asking.char) end
+    if Loot.bossMenu then Kit.CloseMenu(Loot.bossMenu) end
+    Loot.bossMenu = Kit.Menu(menuParent(), items, function(item)
+      if asking then asking.run(item.id) end
     end)
     bossMenuOf = sig
   end
-  asking = { key = key, action = action, meant = meant, char = char }
-  Kit.OpenMenu(bossMenu, anchor)
-  Loot.bossMenu = bossMenu
+  asking = { key = key, run = run }
+  Kit.OpenMenu(Loot.bossMenu, anchor)
+end
+
+local function askBoss(anchor, key, action, meant, char)
+  local boss = Loot.BossMenu(key)
+  if not boss then return end
+  openBoss(anchor, boss, function(id) Loot.Act(key, action, id, meant, char) end, key)
+end
+
+-- Add an item's menu (#386), under the button's right edge: the bag copies that can be added, or one
+-- greyed line; choosing one asks for the boss, then adds it. Made again only when its items change.
+function Loot.OpenAdd(anchor)
+  local add = Loot.AddList()
+  local items, sig = {}, {}
+  for _, c in ipairs(add.items) do
+    items[#items + 1] = { words = c.words, sub = c.sub, guid = c.guid }
+    sig[#sig + 1] = c.guid .. "=" .. c.words .. "=" .. c.sub
+  end
+  if add.empty then
+    items[1] = { words = add.empty, disabled = true }
+    sig[1] = add.empty
+  end
+  sig = table.concat(sig, ";")
+  local cached = Loot.addMenu and Loot.addMenu.sig == sig and Loot.addMenu
+  if not cached then
+    if Loot.addMenu then Kit.CloseMenu(Loot.addMenu) end
+    cached = Kit.Menu(menuParent(), items, function(item)
+      if not item.guid then return end
+      local raid = ns.Attribution.Raid()
+      local _, why = Loot.Add(item.guid, nil, raid)
+      local boss = why == "boss" and Loot.AddBossMenu()
+      if boss then
+        openBoss(anchor, boss, function(id) Loot.Add(item.guid, id, raid) end)
+        Loot.bossMenu:ClearAllPoints()
+        Loot.bossMenu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Kit.space.group)
+      end
+    end, AWARD_MENU, AWARD_MOST)
+    cached.sig = sig
+    Loot.addMenu = cached
+  end
+  Kit.OpenMenu(cached, anchor)
+  cached:ClearAllPoints()
+  cached:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Kit.space.group)
 end
 
 local function nameWords(name) return ns.Window.ClassColour(name) .. plain(name) .. "|r" end
@@ -3601,6 +3722,10 @@ function Loot.Build(section)
   loot.announce = KitControls.Button(body, "quiet", Loot.ANNOUNCE, { small = true,
     onClick = function() Loot.Announce() end })
   loot.announceNote = Kit.NoteBar(body, "info", CONTENT, "")
+  -- Add an item (#386), to the left of Announce loot.
+  loot.add = KitControls.Button(body, "quiet", Loot.ADD, { small = true,
+    onClick = function(self) Loot.OpenAdd(self) end })
+  loot.addNote = Kit.NoteBar(body, "info", CONTENT, "")
   loot.hint = Kit.Text(body, "help")
   loot.hint:SetWidth(CONTENT)
   Kit.SetText(loot.hint, Loot.TRADE_HINT)
@@ -3627,7 +3752,7 @@ end
 function Loot.SelectTab(key)
   if not Loot.TAB_NAMES[key] then return false end
   tab = key
-  Loot.announced.note = nil
+  Loot.announced.note, Loot.added.note = nil, nil
   if list then KitControls.SelectSegment(list.tabs, Loot.TAB_NAMES[key]) end
   ns.Window.Refresh()
   return true
@@ -3684,9 +3809,9 @@ function Loot.Refresh(section)
     end
   end
   -- The boss list closes once its copy has left the list (another corpse, a hand-out elsewhere).
-  if asking and not keys[asking.key] then
+  if asking and asking.key and not keys[asking.key] then
     asking = nil
-    if bossMenu then Kit.CloseMenu(bossMenu) end
+    if Loot.bossMenu then Kit.CloseMenu(Loot.bossMenu) end
   end
   -- So do More's menu and the award menu.
   if menuOf and not keys[menuOf] then
@@ -3711,6 +3836,19 @@ function Loot.Refresh(section)
   local note = showAnnounce and Loot.AnnounceNote() or nil
   loot.announceNote:SetShown(note ~= nil)
   if note then noteWords(loot.announceNote, note) end
+  loot.add:SetShown(showAnnounce)
+  if showAnnounce then
+    local reason = Loot.AddReason()
+    if reason then
+      KitControls.DisableButton(loot.add, reason, "tooltip")
+      if Loot.addMenu then Kit.CloseMenu(Loot.addMenu) end
+    else
+      KitControls.EnableButton(loot.add)
+    end
+  end
+  local addNote = showAnnounce and Loot.AddNote() or nil
+  loot.addNote:SetShown(addNote ~= nil)
+  if addNote then noteWords(loot.addNote, addNote) end
   local models = tab == "drops" and rows or tab == "trade" and trade or {}
   local pool = tab == "trade" and loot.tradeRows or loot.rows
   local fill, make = fillRow, newRow
@@ -3778,7 +3916,7 @@ function Loot.Lay(section)
   end
   local y = 0
   for _, note in ipairs({ loot.noSnapshot, loot.viewer, loot.notOfficer, loot.takeDone, loot.takeFailed,
-    loot.byHand, loot.unposted, loot.announceNote }) do
+    loot.byHand, loot.unposted, loot.announceNote, loot.addNote }) do
     if note:IsShown() then
       if fitNote(note, CONTENT) == false then return false end
       note:ClearAllPoints()
@@ -3807,6 +3945,12 @@ function Loot.Lay(section)
       loot.announce:ClearAllPoints()
       local lift = (Kit.size.segment.height - Kit.size.buttonSmall.height) / 2
       loot.announce:SetPoint("TOPRIGHT", body, "TOPRIGHT", -right, -(y + lift))
+      right = right + loot.announce:GetWidth() + Kit.space.controls
+    end
+    if loot.add:IsShown() then
+      loot.add:ClearAllPoints()
+      local lift = (Kit.size.segment.height - Kit.size.buttonSmall.height) / 2
+      loot.add:SetPoint("TOPRIGHT", body, "TOPRIGHT", -right, -(y + lift))
     end
     y = y + Kit.size.segment.height + TABS_GAP
   end
