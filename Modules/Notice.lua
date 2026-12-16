@@ -272,16 +272,19 @@ end
 -- Raises the reminder when it is due and hasn't been raised for this state; takes it down when
 -- master loot is on (or it no longer applies).
 function Notice.CheckMasterLoot()
-  if not IsInGroup() or masterLootOn() then
+  local leader = Notice.MasterLootDue()
+  -- Master loot on, or no longer a state to remind in (a quiet run, practice mode, no raid): down.
+  if leader == nil then
     masterOffRaised = false
     Notice.Withdraw("masterloot")
     return
   end
-  local leader = Notice.MasterLootDue()
-  if leader == nil or masterOffRaised then return end
+  if masterOffRaised then return end
   masterOffRaised = true
   raiseMasterLoot(leader)
 end
+
+ns.Selection.OnChange(function() Notice.CheckMasterLoot() end)
 
 ns.On("ADDON_LOADED", function(name)
   if name ~= ns.name then return end

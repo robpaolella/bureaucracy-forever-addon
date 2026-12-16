@@ -654,9 +654,10 @@ describe("the master loot reminder", function()
     wow.state.group = { ME, "Corwin Ashdown", "Other" }
     wow.state.groupIsRaid = true
     wow.state.leader = true
-    wow.state.lootMethod = { "group", 0, 0 }
+    wow.state.lootMethod = { "master", 0, 0 }
     loadRaid()
     ns.Selection.ChooseRaid("raid00001")
+    wow.state.lootMethod = { "group", 0, 0 } -- off, with no event: the tests say when it is noticed
   end)
 
   it("is raised when the raid question's Start chooses a raid with master loot off", function()
@@ -707,6 +708,21 @@ describe("the master loot reminder", function()
     ns.Raids.Remove("raid00001", true)
     methodIs("master"); methodIs("group")
     assert.is_nil(drawn(N))
+  end)
+
+  it("is taken down when the run becomes quiet, practice mode starts or the raid goes", function()
+    methodIs("group")
+    assert.equals("masterloot", N.Shown().key)
+    ns.Sync.Choose("off")
+    assert.is_nil(N.Shown())
+    ns.Sync.Choose("raid00001")
+    assert.equals("masterloot", N.Shown().key)
+    ns.SetPractice(true)
+    assert.is_nil(N.Shown())
+    ns.SetPractice(false)
+    assert.equals("masterloot", N.Shown().key)
+    ns.Raids.Remove("raid00001", true)
+    assert.is_nil(N.Shown())
   end)
 
   it("is not raised outside a group", function()
