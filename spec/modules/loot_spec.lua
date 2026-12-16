@@ -82,7 +82,8 @@ describe("the loot list", function()
       index = index or 1 }))
     assert(ns.Drops.Take(id))
     slots = slots + 1
-    wow.setBag(0, slots, { id = item, link = link(item), guid = "g" .. slots, trade = trade })
+    wow.setBag(math.floor((slots - 1) / 16), (slots - 1) % 16 + 1,
+      { id = item, link = link(item), guid = "g" .. slots, trade = trade })
     wow.advance(1)
     assert.equal("held", ns.Drops.Get(id).state)
     return id
@@ -404,6 +405,196 @@ describe("the loot list", function()
       local loot = (open() and ns.Loot.drawn)
       assert.same({ false, false }, { loot.council:IsShown(), loot.change:IsShown() })
       assert.is_nil(ns.Loot.CouncilLine())
+    end)
+  end)
+
+  describe("Announce loot (#382)", function()
+    local function lines()
+      local list = {}
+      for _, m in ipairs(wow.sent) do list[#list + 1] = m.text end
+      return list
+    end
+    local function press(loot)
+      wow.click(function() loot.announce.scripts.OnClick(loot.announce) end)
+    end
+    local function tick(seconds)
+      for _ = 1, seconds do
+        wow.state.time = wow.state.time + 1
+        wow.advance(1)
+      end
+    end
+    before_each(function() load() end)
+
+    it("posts a header and each copy with its reserves, packed into lines under 255 bytes", function()
+      for _, item in ipairs({ 1, 2, 3, 4, 5, 6 }) do hold(item) end
+      local loot = (open() and ns.Loot.drawn)
+      assert.is_true(loot.announce:IsShown())
+      press(loot)
+      local expected = link(1) .. " (SR: " .. CORWIN .. "); " .. link(2) .. " (HR: " .. MAELIS .. "); "
+        .. link(3) .. " (HR: Wilhelminaar Thistlewoode, Ivo Marchbank); " .. link(4) .. " (SR: " .. SEFA
+        .. ", " .. TESSALY .. ", " .. DORAN .. "); " .. link(5) .. " (HR: " .. ME .. "); " .. link(6)
+      local sent = lines()
+      assert.equal("Loot to hand out (6):", sent[1])
+      assert.equal(expected, table.concat(sent, "; ", 2))
+      for _, line in ipairs(sent) do assert.is_true(#line <= 255) end
+      assert.equal("RAID", wow.sent[1].channel)
+    end)
+
+    it("keeps every line within 255 bytes for many copies and long names", function()
+      local n = 40
+      for item = 1, n do hold(item) end
+      for _, line in ipairs(ns.Loot.AnnounceLines()) do assert.is_true(#line <= 255) end
+      assert.is_true(#ns.Loot.AnnounceLines() > 2)
+    end)
+
+    it("stops at 8 lines with ... and N more on the last", function()
+      for item = 1, 60 do hold(item) end
+      local out = ns.Loot.AnnounceLines()
+      assert.equal(8, #out)
+      assert.equal("Loot to hand out (60):", out[1])
+      local n = out[8]:match("%.%.%. and (%d+) more$")
+      assert.is_truthy(n)
+      local shown = 0
+      for i = 2, 8 do
+        for _ in out[i]:gmatch("|Hitem:") do shown = shown + 1 end
+      end
+      assert.equal(60, shown + tonumber(n))
+      for _, line in ipairs(out) do assert.is_true(#line <= 255) end
+    end)
+
+    it("cuts a long soft reserve roll-off list as the row's answer does", function()
+      local many = {}
+      for i = 1, 7 do many[i] = holder("Player" .. i .. " Name", "SR")
+        table.insert(wow.state.group, many[i].char)
+      end
+      load({ reserves = { [1] = many }, generated = 1791990100 })
+      hold(1)
+      local out = table.concat(ns.Loot.AnnounceLines(), "; ", 2)
+      assert.equal(link(1) .. " (SR: Player1 Name, Player2 Name and 5 more)", out)
+    end)
+
+    it("lists a copy of an item once per copy", function()
+      hold(7)
+      hold(7, "c1", 2)
+      local out = ns.Loot.AnnounceLines()
+      local count = 0
+      for _ in table.concat(out):gmatch("|Hitem:7:") do count = count + 1 end
+      assert.equal(2, count)
+    end)
+
+    it("starts the lines with [Practice] in practice mode", function()
+      hold(1)
+      ns.SetPractice(true)
+      local out = ns.Loot.AnnounceLines()
+      assert.is_true(#out >= 2)
+      for _, line in ipairs(out) do
+        assert.equal("[Practice] ", line:sub(1, 11))
+        assert.is_true(#line <= 255)
+      end
+    end)
+
+    it("is greyed with its reason when nothing waits, in a boss fight or not a guild run", function()
+      local loot = (open() and ns.Loot.drawn)
+      assert.equal(ns.Loot.ANNOUNCE_NOTHING, ns.Loot.AnnounceReason())
+      assert.is_false(loot.announce:IsEnabled())
+      assert.equal(ns.Loot.ANNOUNCE_NOTHING, loot.announce.reason)
+      hold(1)
+      wow.bossFight(true)
+      wow.advance(1)
+      assert.equal(ns.Loot.ANNOUNCE_FIGHT, ns.Loot.AnnounceReason())
+      press(loot)
+      assert.same({}, lines())
+      wow.bossFight(false)
+      wow.advance(1)
+      assert.is_nil(ns.Loot.AnnounceReason())
+      ns.Selection.ChooseOff()
+      assert.equal(ns.Loot.ANNOUNCE_QUIET, ns.Loot.AnnounceReason())
+    end)
+
+    it("is shown on Drops only, and for the loot master only", function()
+      hold(1)
+      local loot = (open() and ns.Loot.drawn)
+      assert.is_true(loot.announce:IsShown())
+      ns.Loot.SelectTab("trade")
+      wow.advance(1)
+      assert.is_false(loot.announce:IsShown())
+      ns.Loot.SelectTab("drops")
+      wow.advance(1)
+      assert.is_true(loot.announce:IsShown())
+      wow.state.lootMethod = { "master", 1, 0 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      wow.advance(1)
+      assert.is_false(loot.announce:IsShown())
+      assert.equal(ns.Loot.ONLY_LM, ns.Loot.AnnounceReason())
+    end)
+
+    it("counts a line the game blocks (ADDON_ACTION_BLOCKED) as refused too", function()
+      for item = 1, 40 do hold(item) end
+      local loot = (open() and ns.Loot.drawn)
+      local total = #ns.Loot.AnnounceLines()
+      local chat = C_ChatInfo
+      local original, calls = chat.SendChatMessage, 0
+      rawset(chat, "SendChatMessage", function(...)
+        calls = calls + 1
+        if calls == 2 then return wow.fire("ADDON_ACTION_BLOCKED", wow.addonName, "SendChatMessage") end
+        return original(...)
+      end)
+      press(loot)
+      assert.equal(1, #wow.sent)
+      assert.equal(("Posted 1 of %d lines: the game refused the rest."):format(total), ns.Loot.AnnounceNote())
+      rawset(chat, "SendChatMessage", original)
+      press(loot)
+      assert.equal(1 + total, #wow.sent)
+    end)
+
+    it("sits left of the council line, and the row still fits", function()
+      hold(1)
+      ns.Council.Set({ CORWIN, MAELIS })
+      tick(6)
+      local loot = (open() and ns.Loot.drawn)
+      local a, c = loot.announce.points[1], loot.council.points[1]
+      assert.same({ "TOPRIGHT", loot.body }, { a.point, a.relativeTo })
+      local councilLeft = loot.change:GetWidth() + 8 + loot.council:GetWidth()
+      assert.equal(-(councilLeft + 8), a.x)
+      assert.same({ "RIGHT", -(loot.change:GetWidth() + 8) }, { c.point, c.x })
+      local used = loot.tabs:GetWidth() + councilLeft + 8 + loot.announce:GetWidth()
+      assert.is_true(used <= loot.body:GetWidth())
+    end)
+
+    it("refuses a second click within 10 seconds, and posts again after", function()
+      hold(1)
+      local loot = (open() and ns.Loot.drawn)
+      press(loot)
+      local first = #wow.sent
+      assert.is_true(first > 0)
+      press(loot)
+      assert.equal(first, #wow.sent)
+      assert.equal(ns.Loot.ANNOUNCE_AGAIN, ns.Loot.AnnounceNote())
+      wow.advance(1)
+      assert.is_true(loot.announceNote:IsShown())
+      tick(11)
+      press(loot)
+      assert.equal(first * 2, #wow.sent)
+      assert.is_nil(ns.Loot.AnnounceNote())
+    end)
+
+    it("stops at a refused line, says so, and doesn't hold the next click back", function()
+      for item = 1, 40 do hold(item) end
+      local loot = (open() and ns.Loot.drawn)
+      local total = #ns.Loot.AnnounceLines()
+      local chat = C_ChatInfo
+      local original, calls = chat.SendChatMessage, 0
+      rawset(chat, "SendChatMessage", function(...)
+        calls = calls + 1
+        if calls == 3 then error("refused") end
+        return original(...)
+      end)
+      press(loot)
+      assert.equal(2, #wow.sent)
+      assert.equal(("Posted 2 of %d lines: the game refused the rest."):format(total), ns.Loot.AnnounceNote())
+      rawset(chat, "SendChatMessage", original)
+      press(loot)
+      assert.equal(2 + total, #wow.sent)
     end)
   end)
 

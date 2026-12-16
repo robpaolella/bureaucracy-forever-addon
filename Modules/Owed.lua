@@ -54,6 +54,8 @@ local function send(line)
   if ok and blocked then return false, "blocked: no click behind it" end
   return ok, err
 end
+-- Loot's Announce loot (#382) sends its lines the same way.
+Owed.Send = send
 
 -- The lines waiting for the end of a boss fight, oldest first: { line, what, at } each.
 function Owed.Waiting()
