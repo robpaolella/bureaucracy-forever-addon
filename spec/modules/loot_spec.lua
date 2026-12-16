@@ -4181,7 +4181,8 @@ describe("the loot list", function()
       assert.is_true(GameTooltip:IsShown())
       assert.equal(row, GameTooltip.owner)
       assert.equal(link(1), GameTooltip.link)
-      assert.equal("Bureaucracy reserves", GameTooltip.lines[2])
+      assert.equal("Item 1", GameTooltip.lines[1])
+      assert.equal("Bureaucracy reserves", GameTooltip.lines[3])
       leave(row)
       assert.is_false(GameTooltip:IsShown())
     end)
@@ -4193,6 +4194,15 @@ describe("the loot list", function()
       row.answer.cut, row.answer.whole = true, "A very long answer, whole"
       enter(row)
       assert.equal("A very long answer, whole", GameTooltip.lines[#GameTooltip.lines])
+    end)
+
+    it("shows a cut item name whole as the tooltip's first line", function()
+      hold(1, nil, nil)
+      open()
+      local row = drawn()[1]
+      row.name.cut, row.name.whole = true, "Item 1"
+      enter(row)
+      assert.equal(row.name.whole, GameTooltip.lines[1])
     end)
 
     it("falls back to the cut-text tooltip when the copy has no item to show", function()

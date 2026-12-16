@@ -289,7 +289,9 @@ local function installGlobals(metadata)
   _G.ItemRefTooltip.lines = {}
   -- Showing a link fills the tooltip as the game does: the item scripts run once it holds the item.
   _G.GameTooltip.SetHyperlink = function(self, link)
-    self.link, self.lines, self.item = link, {}, link
+    self.link, self.item = link, link
+    -- The game's first line is the item's whole name (a bare id has none until the game knows it).
+    self.lines = { link:match("%[(.-)%]") }
     for _, event in ipairs({ "OnTooltipCleared", "OnTooltipSetItem" }) do
       for _, fn in ipairs(self.hooks and self.hooks[event] or {}) do fn(self) end
     end
