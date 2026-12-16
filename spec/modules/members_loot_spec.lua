@@ -344,7 +344,7 @@ describe("MembersLoot", function()
       receive(L("s2bbbb", 1, AT + 50, "OPEN"))
       local v = view()
       assert.same({ "Rolling" }, pillWords(v.rows[1]))
-      assert.same({ "Pass", "Roll" }, buttons(ns.MembersLoot.drawn.pieces[1]))
+      assert.same({ "Pass", "Roll OS", "Roll MS" }, buttons(ns.MembersLoot.drawn.pieces[1]))
     end)
 
     it("a roll-off the player isn't in: who is rolling, no buttons, not on the card", function()

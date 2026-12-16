@@ -19,6 +19,7 @@ local REASON_NOT_ELIGIBLE = "not eligible"
 local REASON_NOT_TIED = "not in the tie"
 local REASON_SECOND = "second roll, the first counts"
 local REASON_RANGE = "not a 1-100 roll"
+local REASON_RANGE_OPEN = "not a 1-100 or 1-99 roll"
 local REASON_EARLY = "rolled before the call"
 
 local bare = ns.Rules.Bare
@@ -159,7 +160,9 @@ end
 
 function Rolls.CallLine(link, kind, names)
   if kind == "open" then
-    return fit({}, function() return "Open roll for " .. link .. ": everyone /roll" end)
+    return fit({}, function()
+      return "Open roll for " .. link .. ": /roll for main spec, /roll 99 for off spec"
+    end)
   end
   return fit(names, function(text)
     return "Roll for " .. link .. ": " .. text .. " (" .. MODE_WORDS[kind] .. ")"
@@ -244,14 +247,20 @@ function Rolls.StartCopy(id, open)
     kind == "open" and ns.Popup.Roster() or nil)
 end
 
--- The tie, if any: the names that share the highest counted roll (two or more), and that roll.
+-- An open roll's main spec roll (1-100) beats every off spec one (1-99); a roll counted without a
+-- spec (an HR or SR roll-off, or a re-roll within a group) ranks as main spec.
+local function rank(r) return r.spec == "OS" and 0 or 1 end
+
+-- The tie, if any: the names that share the highest counted roll in the top group (two or more), that
+-- roll, and the group's spec.
 local function topOf(off)
-  local best, names = 0, {}
+  local best, names, group = 0, {}, nil
   for _, r in ipairs(off.counted) do
-    if r.roll > best then best, names = r.roll, { r.name }
-    elseif r.roll == best then names[#names + 1] = r.name end
+    local higher = group == nil or rank(r) > group or (rank(r) == group and r.roll > best)
+    if higher then best, names, group = r.roll, { r.name }, rank(r)
+    elseif rank(r) == group and r.roll == best then names[#names + 1] = r.name end
   end
-  return best, names
+  return best, names, group and (group == 0 and "OS" or "MS") or nil
 end
 
 -- The tie line a re-roll posts, with the roll-off and the tied names, or nil and why: "no roll-off",
@@ -281,6 +290,8 @@ function Rolls.Reroll(slot, item)
   if not line then return nil, off end
   post(line)
   calls = calls + 1
+  local _, _, group = topOf(off)
+  off.tieSpec = group
   off.round, off.counted, off.eligible, off.tiedOnly = off.round + 1, {}, tied, true
   off.over, off.call, off.passed, off.interrupted = false, calls, {}, nil
   off.at = time()
@@ -300,7 +311,9 @@ end
 -- was called or last re-rolled, the clock's seconds), over (it no
 -- longer reads rolls), entries (each: name, roll or nil while waiting, passed; for an open roll, the
 -- players who rolled), rolled, total (nil for an open roll), passed (the names that passed this call),
--- ignored (each: name, roll, reason), winner (the highest roll; nil on a tie or when hidden), tie
+-- ignored (each: name, roll, reason), winner (the highest roll, main spec before off spec on an open
+-- roll, whose entries carry spec "MS" or "OS" and which gives topSpec, the winning group; nil on a tie
+-- or when hidden), tie
 -- (the tied names, or nil), hidden (a roll arrived hidden: pick from entries), forKey (the not
 -- confirmed award it was called for, or nil), interrupted (it carried on after a /reload or logout
 -- since its call: rolls made in between may be missing) }, or nil.
@@ -313,8 +326,11 @@ function Rolls.Result(slot, item)
     interrupted = off.interrupted == true }
   for _, name in ipairs(off.passed) do result.passed[#result.passed + 1] = name end
   for i, e in ipairs(off.ignored) do result.ignored[i] = e end
-  local byName = {}
-  for _, r in ipairs(off.counted) do byName[bare(r.name)] = r.roll end
+  local byName, specOf = {}, {}
+  for _, r in ipairs(off.counted) do
+    byName[bare(r.name)] = r.roll
+    specOf[bare(r.name)] = r.spec
+  end
   local names = off.eligible
   if not names then
     names = {}
@@ -326,14 +342,15 @@ function Rolls.Result(slot, item)
   end
   for _, name in ipairs(names) do
     result.entries[#result.entries + 1] = { name = name, roll = byName[bare(name)],
-      passed = contains(off.passed, name) or nil }
+      spec = specOf[bare(name)], passed = contains(off.passed, name) or nil }
   end
   if off.eligible then result.total = #off.eligible end
   if not off.hidden then
-    local top, tied = topOf(off)
+    local top, tied, group = topOf(off)
     if #tied == 1 then result.winner = tied[1]
     elseif #tied > 1 then result.tie = tied end
     result.top = top > 0 and top or nil
+    if off.kind == "open" then result.topSpec = group end
   end
   return result
 end
@@ -394,8 +411,15 @@ local function handleRoll(text)
     return
   end
   local reason
-  if tonumber(low) ~= 1 or tonumber(high) ~= 100 then
-    reason = REASON_RANGE
+  low, high = tonumber(low), tonumber(high)
+  -- An open roll takes main spec (1-100) and off spec (1-99); a re-roll's group rolls either way and
+  -- stays in its group. Whether the game prints "(1-99)" for RandomRoll(1, 99) is not checked in WoW
+  -- Forever (#383).
+  local open = off.kind == "open"
+  local spec
+  if open then spec = high == 99 and "OS" or "MS" end
+  if low ~= 1 or not (high == 100 or (open and high == 99)) then
+    reason = open and REASON_RANGE_OPEN or REASON_RANGE
   elseif off.eligible and not contains(off.eligible, name) then
     reason = off.tiedOnly and REASON_NOT_TIED or REASON_NOT_ELIGIBLE
   else
@@ -406,7 +430,7 @@ local function handleRoll(text)
   if reason then
     off.ignored[#off.ignored + 1] = { name = name, roll = roll, reason = reason }
   else
-    off.counted[#off.counted + 1] = { name = name, roll = roll }
+    off.counted[#off.counted + 1] = { name = name, roll = roll, spec = open and (off.tieSpec or spec) or nil }
   end
   changed()
 end

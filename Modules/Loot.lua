@@ -895,8 +895,9 @@ Loot.WonTonight = wonTonight
 
 -- A row's roll-off as the row shows it, or nil when none reads for it: { key, result (Rolls.Result),
 -- state ("called", "done", "tie" or "hidden"), heading, at (the call's time, "21:52"), chat, entries
--- (each: name, roll (read, or typed in while hidden), passed, text (what was typed), bad, mark (HR or
--- SR), won, user), top (the entries sharing the highest roll), best, winner (the entry "Award to" names:
+-- (each: name, roll (read, or typed in while hidden), spec ("MS" or "OS" on an open roll, typed ones MS),
+-- passed, text (what was typed), bad, mark (HR or SR), won, user), top (the entries sharing the highest
+-- roll in the top group: main spec before off spec), best, bestSpec, winner (the entry "Award to" names:
 -- the one picked in the table, else the single highest), parts (the row's answer), pill ({ tone, word }),
 -- hint, again (why Call again is greyed, or nil), primary ({ act, words, reason }) }.
 function Loot.Roll(row)
@@ -907,18 +908,22 @@ function Loot.Roll(row)
   local holders = holdersOf(row.raid, row.item, row.slot)
   local mine = rollState.typed[row.key] or {}
   local entries, best, top, anyBad, waiting = {}, 0, {}, false, false
+  local bestRank = -1 -- an open roll's main spec beats every off spec roll (#383)
+  local function rankOf(e) return e.spec == "OS" and 0 or 1 end
   for i, e in ipairs(r.entries) do
     local text = hidden and (mine[bareOf(e.name)] or "") or nil
     local roll = hidden and typedRoll(text) or e.roll
     local h = holders[bareOf(e.name)]
-    local entry = { name = e.name, roll = roll, passed = e.passed, text = text, mark = h and h.kind or nil,
+    local spec = roll and r.kind == "open" and (hidden and "MS" or e.spec) or nil
+    local entry = { name = e.name, roll = roll, spec = spec, passed = e.passed, text = text,
+      mark = h and h.kind or nil,
       won = wonTonight(row.raid, e.name), user = row.users and row.users[bareOf(e.name)] or nil }
     entry.bad = hidden and text ~= "" and roll == nil or nil
     anyBad = anyBad or entry.bad == true
     waiting = waiting or (roll == nil and not e.passed)
-    if roll and roll > best then
-      best, top = roll, { entry }
-    elseif roll and roll == best then
+    if roll and (rankOf(entry) > bestRank or (rankOf(entry) == bestRank and roll > best)) then
+      best, top, bestRank = roll, { entry }, rankOf(entry)
+    elseif roll and rankOf(entry) == bestRank and roll == best then
       top[#top + 1] = entry
     end
     entries[i] = entry
@@ -928,6 +933,7 @@ function Loot.Roll(row)
     for i, e in ipairs(entries) do order[e] = i end
     table.sort(entries, function(a, b)
       if (a.roll ~= nil) ~= (b.roll ~= nil) then return a.roll ~= nil end
+      if a.roll and rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
       if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
       return order[a] < order[b]
     end)
@@ -942,6 +948,7 @@ function Loot.Roll(row)
   end
   local view = { key = row.key, result = r, state = state, heading = Loot.ROLL_HEADINGS[r.kind],
     at = date("%H:%M", r.at or time()), chat = ns.Popup.ChatName(), entries = entries, top = top, best = best,
+    bestSpec = r.kind == "open" and bestRank == 0 and "OS" or nil,
     pill = Loot.ROLL_PILLS[state] }
   local locked = ns.Popup.ChatLocked()
   view.again = locked and Loot.ROLL_FIGHT_AGAIN or nil
@@ -964,11 +971,12 @@ function Loot.Roll(row)
         n == 1 and "has" or "have") } }
     end
   elseif state == "done" then
-    view.parts = { { "Everyone rolled. Highest: " }, who(top[1].name), { ", " .. best .. "." } }
+    local tag = view.bestSpec and " (off spec)" or ""
+    view.parts = { { "Everyone rolled. Highest: " }, who(top[1].name), { ", " .. best .. tag .. "." } }
   elseif state == "tie" then
     local names = {}
     for i, e in ipairs(top) do names[i] = e.name end
-    view.parts = { { "A tie at " .. best .. ": " } }
+    view.parts = { { "A tie at " .. best .. (view.bestSpec and " (off spec)" or "") .. ": " } }
     for _, part in ipairs(nameParts(names)) do view.parts[#view.parts + 1] = part end
     view.parts[#view.parts + 1] = { "." }
   else
@@ -1699,6 +1707,7 @@ local function newRollLine(part, row)
   line.name = Kit.Text(line, "body", "fg-2")
   line.hr, line.sr = Kit.Pill(line, "hr", "HR"), Kit.Pill(line, "sr", "SR")
   line.roll = Kit.Text(line, "body", "fg-2")
+  line.ms, line.os = Kit.Tag(line, "MS"), Kit.Tag(line, "OS")
   line.won = Kit.Text(line, "body", "fg-2")
   line.field = KitControls.Field(line, MINI.fieldWidth, {})
   line.field:HookScript("OnTextChanged", function(self, byUser)
@@ -1747,13 +1756,18 @@ local function rollWords(row, roll)
   for i, e in ipairs(roll.entries) do
     local line = part.lines[i] or newRollLine(part, row)
     line.entry = e
-    local top = (roll.winner == e) or (roll.state == "tie" and e.roll == roll.best)
+    local top = roll.winner == e
+    if roll.state == "tie" then
+      for _, t in ipairs(roll.top) do top = top or t == e end
+    end
     line.fill:SetShown(top)
     line.sep:SetShown(i < #roll.entries)
     Kit.SetText(line.name, nameWords(e.name))
     line.hr:SetShown(not hidden and e.mark == "HR")
     line.sr:SetShown(not hidden and e.mark == "SR")
     line.roll:SetShown(not hidden)
+    line.ms:SetShown(not hidden and e.spec == "MS")
+    line.os:SetShown(not hidden and e.spec == "OS")
     line.won:SetShown(not hidden)
     line.field:SetShown(hidden)
     if hidden then
@@ -1933,6 +1947,10 @@ local function layRollPart(inset)
       line.roll:ClearAllPoints()
       line.roll:SetJustifyH("RIGHT")
       line.roll:SetPoint("RIGHT", line, "LEFT", rollRight, 0)
+      for _, tag in ipairs({ line.ms, line.os }) do
+        tag:ClearAllPoints()
+        tag:SetPoint("RIGHT", line.roll, "LEFT", -8, 0)
+      end
       line.won:ClearAllPoints()
       line.won:SetJustifyH("RIGHT")
       line.won:SetPoint("RIGHT", line, "RIGHT", -MINI.sides, 0)
