@@ -1,4 +1,5 @@
 local wow = require("spec.support.wow")
+local OPEN_SUFFIX = ": /roll for main spec, /roll 99 for off spec"
 local ARROW = "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t"
 
 local function link(id) return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r" end
@@ -1596,7 +1597,7 @@ describe("Popup", function()
         it("calls the open roll and shows its roll list; the award stays not confirmed", function()
           local key = unconfirmed({ reserves = RESERVES }, GROUP)
           assert.is_table((callRoll(key)))
-          assert.are.equal("Open roll for " .. link(1) .. ": everyone /roll", wow.sent[2].text)
+          assert.are.equal("Open roll for " .. link(1) .. OPEN_SUFFIX, wow.sent[2].text)
           roll("Doran Vale", 87)
           roll("Bram Ironvein", 40)
           local r = row1()

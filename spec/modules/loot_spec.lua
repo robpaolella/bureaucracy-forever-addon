@@ -1,6 +1,7 @@
 -- The Loot section's sub-tabs and Drops list (#229), as design B draws them (design/213-loot,
 -- revision 1): which copies are listed, each copy's answer from the rules, and the list's states.
 local wow = require("spec.support.wow")
+local OPEN_SUFFIX = ": /roll for main spec, /roll 99 for off spec"
 
 local ME, CORWIN, BRANNOC = "Ashla Brightwater", "Corwin Ashdown", "Brannoc Hale"
 local MAELIS, SEFA, TESSALY = "Maelis Thornbury", "Sefa Oakhollow", "Tessaly Quill"
@@ -3837,7 +3838,7 @@ describe("the loot list", function()
       hold(6)
       open()
       press(drawn()[1].roll)
-      assert.same({ "Open roll for " .. link(6, "Item 6") .. ": everyone /roll" }, lines())
+      assert.same({ "Open roll for " .. link(6, "Item 6") .. OPEN_SUFFIX }, lines())
       assert.equal("open", ns.Loot.Roll(ns.Loot.Rows()[1]).result.kind)
     end)
 
@@ -4199,7 +4200,7 @@ describe("the loot list", function()
       end
       assert.is_truthy(picked or menu.rows)
       wow.click(function() assert(ns.Loot.Act(rows[1].key, "open")) end)
-      assert.same({ "Open roll for " .. link(2, "Item 2") .. ": everyone /roll" }, lines())
+      assert.same({ "Open roll for " .. link(2, "Item 2") .. OPEN_SUFFIX }, lines())
       assert.equal("open", ns.Rolls.Result(id).kind)
       -- While a roll-off shows, the row's More menu doesn't offer it again.
       for _, choice in ipairs(ns.Loot.MoreChoices(drawn()[1].model)) do
@@ -4216,6 +4217,35 @@ describe("the loot list", function()
       assert.equal("Open roll called at " .. called(id) .. ": 2 have rolled.", said(drawn()[1]))
       press(drawn()[1].roll)
       assert.same({ "OPEN_ROLL", 71, DORAN }, { ops()[1].method, ops()[1].roll, ops()[1].char })
+    end)
+
+    it("tags main spec and off spec in an open roll, and awards the main spec (#383)", function()
+      local id = hold(6)
+      open()
+      press(drawn()[1].roll)
+      wow.fire("CHAT_MSG_SYSTEM", DORAN .. " rolls 98 (1-99)")
+      rolled(CORWIN, 33)
+      local view = ns.Loot.Roll(ns.Loot.Rows()[1])
+      assert.same({ { CORWIN, "MS" }, { DORAN, "OS" } },
+        { { view.entries[1].name, view.entries[1].spec }, { view.entries[2].name, view.entries[2].spec } })
+      assert.equal(CORWIN, view.winner.name)
+      assert.equal(33, view.best)
+      assert.is_nil(view.bestSpec)
+      press(drawn()[1].roll)
+      assert.same({ "OPEN_ROLL", 33, CORWIN }, { ops()[1].method, ops()[1].roll, ops()[1].char })
+      assert.is_not_nil(ns.Drops.Get(id).key)
+    end)
+
+    it("awards the highest off spec roll when nobody rolled main spec, saying so", function()
+      hold(6)
+      open()
+      press(drawn()[1].roll)
+      wow.fire("CHAT_MSG_SYSTEM", DORAN .. " rolls 40 (1-99)")
+      wow.fire("CHAT_MSG_SYSTEM", CORWIN .. " rolls 60 (1-99)")
+      local view = ns.Loot.Roll(ns.Loot.Rows()[1])
+      assert.equal(CORWIN, view.winner.name)
+      assert.equal("OS", view.bestSpec)
+      assert.equal("OS", view.entries[1].spec)
     end)
 
     it("asks for the boss first when the copy has none, then awards", function()
@@ -4285,7 +4315,7 @@ describe("the loot list", function()
         local row = drawn()[1]
         wow.sent = {}
         wow.click(function() assert(ns.Loot.Act(row.key, "open")) end)
-        assert.equal("Open roll for " .. link(4, "Item 4") .. ": everyone /roll", lines()[1])
+        assert.equal("Open roll for " .. link(4, "Item 4") .. OPEN_SUFFIX, lines()[1])
       end)
 
       it("awards a hidden roll typed in, by the pop-up's hidden hand-out", function()

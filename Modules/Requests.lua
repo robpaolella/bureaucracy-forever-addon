@@ -11,7 +11,9 @@
 -- answered) }. It draws nothing and sends nothing but through the kind's buttons.
 -- Only what the game-named loot master sent asks (Session.View's sessions of their own, not ended).
 -- Assumed, not seen in WoW Forever: RandomRoll(1, 100) from a click rolls for the player, as part one's
--- run showed from a click (#206); a hand-typed /roll counts the same.
+-- run showed from a click (#206); a hand-typed /roll counts the same. An open call also takes main spec
+-- (1-100) and off spec (1-99, #383): that the game prints "(1-99)" for RandomRoll(1, 99) is likewise
+-- not checked in WoW Forever.
 local _, ns = ...
 
 local Requests = {}
@@ -140,6 +142,12 @@ local function rollRequest(session, held)
     call = call, eyebrow = call.mode == "OPEN" and "Open roll" or "Roll-off",
     hint = "Or type /roll.", stackHint = "Or type /roll for the roll-off.",
     buttons = { { id = "pass", words = "Pass" }, { id = "roll", words = "Roll", primary = true } } }
+  if call.mode == "OPEN" then
+    request.hint = "Or type /roll (main spec) or /roll 99 (off spec)."
+    request.stackHint = "Or type /roll (main spec) or /roll 99 (off spec)."
+    request.buttons = { { id = "pass", words = "Pass" }, { id = "rollos", words = "Roll OS" },
+      { id = "roll", words = "Roll MS", primary = true } }
+  end
   if call.mode ~= "OPEN" then
     request.pill = { tone = call.mode == "HR" and "hr" or "sr", word = "Your " .. call.mode }
   end
@@ -150,7 +158,7 @@ local function rollRequest(session, held)
     request.pill = { tone = "neutral", word = "Rolled", dot = true }
     local words = "You rolled " .. strong(seen.mine)
     if call.mode == "OPEN" then
-      request.text = words .. ". Good luck!"
+      request.text = words .. " for " .. (seen.spec == "OS" and "off spec" or "main spec") .. ". Good luck!"
     else
       local best = 0
       for _, roll in pairs(seen.others or {}) do best = math.max(best, roll) end
@@ -198,7 +206,7 @@ local function pressRoll(request, id)
   end
   if clicked[request.key] then return nil, "already rolled" end
   clicked[request.key] = true
-  RandomRoll(1, 100)
+  RandomRoll(1, id == "rollos" and 99 or 100)
   return true
 end
 
@@ -212,9 +220,19 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
   if issecretvalue and issecretvalue(text) then return end
   if type(text) ~= "string" then return end
   local name, roll, low, high = text:match("^(.-) rolls (%d+) %((%d+)%-(%d+)%)$")
-  if not name or tonumber(low) ~= 1 or tonumber(high) ~= 100 then return end
+  high = tonumber(high)
+  if not name or tonumber(low) ~= 1 or (high ~= 100 and high ~= 99) then return end
   roll = tonumber(roll)
+  local spec = high == 99 and "OS" or "MS"
   local open = collectRolls()
+  -- A 1-99 roll is off spec, which only an open call counts.
+  if spec == "OS" then
+    local only = {}
+    for _, request in ipairs(open) do
+      if request.call.mode == "OPEN" then only[#only + 1] = request end
+    end
+    open = only
+  end
   if ns.IsPlayer(name) then
     -- The call whose Roll was pressed, else the newest call: a roll counts once on a call, as on the
     -- loot master's copy (a Pass doesn't stop it).
@@ -227,6 +245,7 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
       clicked[target.key] = nil
       rolls[target.key] = rolls[target.key] or {}
       rolls[target.key].mine = roll
+      rolls[target.key].spec = spec
     end
   else
     for _, request in ipairs(open) do

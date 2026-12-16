@@ -18,6 +18,8 @@ end
 
 describe("Rolls", function()
   local ns
+  local OPEN_SUFFIX = ": /roll for main spec, /roll 99 for off spec"
+  local function OPEN_LINE(id) return "Open roll for " .. link(id) .. OPEN_SUFFIX end
   local GROUP = { "Masterlooter", "Ashla Brightwater", "Doran Vale", "Bram Ironvein", "Mirel Stone" }
 
   -- Item 1: hard reserved by two; item 2: soft reserved by two; item 3: nobody.
@@ -83,7 +85,7 @@ describe("Rolls", function()
     it("calls an open roll", function()
       setup()
       assert.is_truthy(call(3))
-      assert.are.equal("Open roll for " .. link(3) .. ": everyone /roll", wow.sent[1].text)
+      assert.are.equal(OPEN_LINE(3), wow.sent[1].text)
     end)
 
     it("calls an open roll instead on a roll-off row, when asked (#298)", function()
@@ -91,7 +93,7 @@ describe("Rolls", function()
       local result
       wow.click(function() result = ns.Rolls.Start(1, 1, nil, true) end)
       assert.are.equal("open", result.kind)
-      assert.are.equal("Open roll for " .. link(1) .. ": everyone /roll", wow.sent[1].text)
+      assert.are.equal(OPEN_LINE(1), wow.sent[1].text)
       local _, why
       wow.click(function() _, why = ns.Rolls.Start(2, 2) end)
       assert.are.equal("another roll", why)
@@ -168,7 +170,7 @@ describe("Rolls", function()
       local result
       wow.click(function() result = ns.Rolls.Start(1, 1, key) end)
       assert.are.same({ "open", key }, { result.kind, result.forKey })
-      assert.are.equal("Open roll for " .. link(1) .. ": everyone /roll", wow.sent[1].text)
+      assert.are.equal(OPEN_LINE(1), wow.sent[1].text)
       assert.is_nil(ns.Rolls.Result(2, 2))
     end)
   end)
@@ -226,6 +228,91 @@ describe("Rolls", function()
       assert.are.equal("Doran Vale", ns.Rolls.Result(1, 1).winner)
     end)
 
+    describe("main spec and off spec on an open roll (#383)", function()
+      local function open()
+        setup()
+        local r = call(3)
+        assert.truthy(r)
+        return r
+      end
+
+      it("keeps the call line for an open roll within the game's limit", function()
+        local line = ns.Rolls.CallLine(link(3), "open")
+        assert.is_true(#line <= 255)
+        assert.are.equal(OPEN_LINE(3), line)
+      end)
+
+      it("lets a main spec roll beat a higher off spec roll", function()
+        open()
+        roll("Mirel Stone", 95, "(1-99)")
+        roll("Masterlooter", 10)
+        local r = ns.Rolls.Result(3, 3)
+        assert.are.equal("Masterlooter", r.winner)
+        assert.are.equal("MS", r.topSpec)
+        assert.are.same({ "OS", "MS" }, { r.entries[1].spec, r.entries[2].spec })
+      end)
+
+      it("gives the highest main spec roll the win", function()
+        open()
+        roll("Mirel Stone", 30)
+        roll("Masterlooter", 70)
+        assert.are.equal("Masterlooter", ns.Rolls.Result(3, 3).winner)
+      end)
+
+      it("lets the highest off spec roll win when nobody rolled main spec", function()
+        open()
+        roll("Mirel Stone", 40, "(1-99)")
+        roll("Masterlooter", 60, "(1-99)")
+        local r = ns.Rolls.Result(3, 3)
+        assert.are.equal("Masterlooter", r.winner)
+        assert.are.equal("OS", r.topSpec)
+      end)
+
+      it("ties only within the top group and re-rolls the tied players in either range", function()
+        open()
+        roll("Mirel Stone", 50)
+        roll("Masterlooter", 50)
+        roll("Doran Vale", 99, "(1-99)")
+        local r = ns.Rolls.Result(3, 3)
+        assert.are.same({ "Mirel Stone", "Masterlooter" }, r.tie)
+        wow.click(function() assert.truthy(ns.Rolls.Reroll(3, 3)) end)
+        roll("Doran Vale", 80)
+        roll("Mirel Stone", 20, "(1-99)")
+        roll("Masterlooter", 15)
+        r = ns.Rolls.Result(3, 3)
+        assert.are.equal("Mirel Stone", r.winner)
+        assert.are.same({ "Doran Vale:not in the tie" }, reasons(r))
+        assert.are.same({ "MS", "MS" }, { r.entries[1].spec, r.entries[2].spec })
+      end)
+
+      it("counts the first roll, main or off spec, and ignores the second", function()
+        open()
+        roll("Mirel Stone", 20, "(1-99)")
+        roll("Mirel Stone", 99)
+        local r = ns.Rolls.Result(3, 3)
+        assert.are.equal(1, r.rolled)
+        assert.are.equal("OS", r.entries[1].spec)
+        assert.are.same({ "Mirel Stone:second roll, the first counts" }, reasons(r))
+      end)
+
+      it("ignores any other range on an open roll", function()
+        open()
+        roll("Mirel Stone", 5, "(1-98)")
+        roll("Masterlooter", 5, "(2-100)")
+        assert.are.equal(0, ns.Rolls.Result(3, 3).rolled)
+        assert.are.same({ "Mirel Stone:not a 1-100 or 1-99 roll", "Masterlooter:not a 1-100 or 1-99 roll" },
+          reasons(ns.Rolls.Result(3, 3)))
+      end)
+
+      it("ignores a 1-99 roll on a reserve roll-off", function()
+        setup({ [1] = { holder("Ashla Brightwater", "HR"), holder("Doran Vale", "HR") } })
+        call(1)
+        roll("Doran Vale", 50, "(1-99)")
+        assert.are.equal(0, ns.Rolls.Result(1, 1).rolled)
+        assert.are.same({ "Doran Vale:not a 1-100 roll" }, reasons(ns.Rolls.Result(1, 1)))
+      end)
+    end)
+
     it("ignores a roll that is not 1-100", function()
       setup()
       call(1)
@@ -244,8 +331,8 @@ describe("Rolls", function()
       roll("Mirel Stone", 99)
       local r = ns.Rolls.Result(3, 3)
       assert.is_nil(r.total)
-      assert.are.same({ { name = "Mirel Stone", roll = 12 }, { name = "Masterlooter", roll = 88 } },
-        r.entries)
+      assert.are.same({ { name = "Mirel Stone", roll = 12, spec = "MS" },
+        { name = "Masterlooter", roll = 88, spec = "MS" } }, r.entries)
       assert.are.equal("Masterlooter", r.winner)
       assert.are.same({ "Mirel Stone:second roll, the first counts" }, reasons(r))
     end)
