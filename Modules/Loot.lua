@@ -1822,6 +1822,11 @@ local function rollWords(row, roll)
         KitControls.EnableButton(line.void)
       end
     end
+    -- A voided roll's entry is greyed whole, its Don't count note and button left as they are.
+    local dim = e.voided and KitControls.DISABLED_ALPHA or 1
+    for _, piece in ipairs({ line.name, line.hr, line.sr, line.roll, line.ms, line.os, line.won }) do
+      piece:SetAlpha(dim)
+    end
     line.field:SetShown(hidden)
     if hidden then
       if line.field:GetText() ~= e.text then line.field:SetText(e.text) end
