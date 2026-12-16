@@ -1581,12 +1581,14 @@ describe("the loot list", function()
       assert.equal("…", rows[1].name:GetText():match("…$"))
       assert.equal("Copy 1 of 3", rows[2].tag.text:GetText())
       assert.is_true(rows[2].answer.cut)
-      -- Hovering a cut row shows its whole words.
-      rows[1].scripts.OnEnter(rows[1])
-      assert.is_true(ns.Kit.sharedTooltip:IsShown())
-      assert.equal(rows[1].name, ns.Kit.sharedTooltip.owner)
-      rows[1].scripts.OnLeave(rows[1])
-      assert.is_false(ns.Kit.sharedTooltip:IsShown())
+      -- Hovering a cut row shows the game's item tooltip (its first line is the whole name) and the
+      -- answer's whole words under it.
+      rows[2].scripts.OnEnter(rows[2])
+      assert.is_true(GameTooltip:IsShown())
+      assert.equal(rows[2].model.link, GameTooltip.link)
+      assert.equal(rows[2].answer.whole, GameTooltip.lines[#GameTooltip.lines])
+      rows[2].scripts.OnLeave(rows[2])
+      assert.is_false(GameTooltip:IsShown())
       -- The list stops at the window's foot and scrolls the rest.
       local list = ns.Loot.drawn.list
       assert.is_true(list.content:GetHeight() > list:GetHeight())
@@ -4159,6 +4161,109 @@ describe("the loot list", function()
         assert.same({ names[2], 80, true }, { award.char, award.roll, award.practice })
         assert.equal(0, #ops())
       end)
+    end)
+  end)
+
+  describe("the item's own tooltip on hover (#381)", function()
+    local function enter(row) row.scripts.OnEnter(row) end
+    local function leave(row) row.scripts.OnLeave(row) end
+
+    before_each(function()
+      load()
+      GameTooltip:Hide()
+    end)
+
+    it("shows a Drops row's copy link with the reserves lines, and hides when the mouse leaves", function()
+      hold(1)
+      open()
+      local row = drawn()[1]
+      enter(row)
+      assert.is_true(GameTooltip:IsShown())
+      assert.equal(row, GameTooltip.owner)
+      assert.equal(link(1), GameTooltip.link)
+      assert.equal("Item 1", GameTooltip.lines[1])
+      assert.equal("Bureaucracy reserves", GameTooltip.lines[3])
+      leave(row)
+      assert.is_false(GameTooltip:IsShown())
+    end)
+
+    it("adds the whole words of a cut answer under the item name", function()
+      hold(1)
+      open()
+      local row = drawn()[1]
+      row.answer.cut, row.answer.whole = true, "A very long answer, whole"
+      enter(row)
+      assert.equal("A very long answer, whole", GameTooltip.lines[#GameTooltip.lines])
+    end)
+
+    it("shows a cut item name whole as the tooltip's first line", function()
+      hold(1, nil, nil)
+      open()
+      local row = drawn()[1]
+      row.name.cut, row.name.whole = true, "Item 1"
+      enter(row)
+      assert.equal(row.name.whole, GameTooltip.lines[1])
+    end)
+
+    it("falls back to the cut-text tooltip when the copy has no item to show", function()
+      hold(1)
+      open()
+      local row = drawn()[1]
+      row.model = { key = row.key, item = 0 }
+      row.name.cut, row.name.whole = true, "Whole name"
+      enter(row)
+      assert.is_false(GameTooltip:IsShown())
+      assert.is_true(ns.Kit.sharedTooltip:IsShown())
+      leave(row)
+      assert.is_false(ns.Kit.sharedTooltip:IsShown())
+    end)
+
+    it("drops the tooltip when the row is drawn for another copy", function()
+      hold(1)
+      open()
+      local row = drawn()[1]
+      enter(row)
+      row.key = "other"
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.is_false(GameTooltip:IsShown())
+    end)
+
+    it("shows a To trade row's link", function()
+      local id = hold(2, nil, nil, "for the next 1 hour.")
+      wow.click(function()
+        assert(ns.Owed.Award(id, { char = CORWIN, user = "corwinashdown", method = "HR" }))
+      end)
+      open()
+      ns.Loot.SelectTab("trade")
+      wow.advance(1)
+      local row
+      for _, r in ipairs(ns.Loot.drawn.tradeRows) do
+        if r:IsShown() then row = r end
+      end
+      enter(row)
+      assert.equal(link(2), GameTooltip.link)
+      leave(row)
+      assert.is_false(GameTooltip:IsShown())
+    end)
+
+    it("shows an Awards row's item by id", function()
+      wow.state.items[1] = { name = "Item 1", link = link(1), icon = 1, quality = 4 }
+      wow.state.time = wow.state.time + 60
+      local op = assert(ns.Records.Award({ boss = "b_anetheron", item = 1, char = CORWIN, method = "HR",
+        user = "corwinashdown" }))
+      assert(ns.Records.Confirm(op.id))
+      open()
+      ns.Loot.SelectTab("awards")
+      wow.advance(1)
+      local row
+      for _, piece in ipairs(ns.Loot.drawn.awardPool.award) do
+        if piece:IsShown() then row = piece end
+      end
+      enter(row)
+      assert.equal("item:1", GameTooltip.link)
+      leave(row)
+      assert.is_false(GameTooltip:IsShown())
     end)
   end)
 end)
