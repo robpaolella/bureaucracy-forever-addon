@@ -491,11 +491,11 @@ local function installGlobals(metadata)
     return (wow.state.worn or {})[index]
   end
 
-  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines } }
-  -- (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its trade-time
-  -- tooltip line (nil for none), lines any other tooltip lines; wow.state.noTooltip makes the
-  -- tooltip call give nothing. wow.state.bagsUnread makes every bag read
-  -- as size 0, as the game's may at login before the bags have loaded.
+  -- The player's bags, as wow.state.bags[bag] = { size, [slot] = { id, link, guid, trade, lines,
+  -- quality } } (bags 0 to NUM_BAG_SLOTS): guid is the copy's id (nil for none), trade the text of its
+  -- trade-time tooltip line (nil for none), lines any other tooltip lines, quality the slot's quality;
+  -- wow.state.noTooltip makes the tooltip call give nothing. wow.state.bagsUnread makes every bag
+  -- read as size 0, as the game's may at login before the bags have loaded.
   _G.NUM_BAG_SLOTS = 4
   _G.C_Container = {
     GetContainerNumSlots = function(bag)
@@ -507,7 +507,8 @@ local function installGlobals(metadata)
       if item then
         -- wow.state.noLock: the game gives no lock state (Trade's ASSUMPTION 3 fails).
         local locked = not wow.state.noLock and (item.locked or false) or nil
-        return { itemID = item.id, hyperlink = item.link, stackCount = 1, isLocked = locked }
+        return { itemID = item.id, hyperlink = item.link, stackCount = 1, isLocked = locked,
+          quality = item.quality }
       end
     end,
     -- Picks the bag item up onto the cursor (wow.state.cursorItem = { bag, slot }).

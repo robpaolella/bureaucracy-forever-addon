@@ -599,6 +599,167 @@ describe("the loot list", function()
     end)
   end)
 
+  describe("Add an item (#386)", function()
+    local TRADE = "You may trade this item with players that were also eligible to loot this item"
+      .. " for the next %s."
+    local function press(button)
+      wow.click(function() button.scripts.OnClick(button) end)
+      wow.advance(1)
+    end
+    local function pick(menu, n)
+      wow.click(function() menu.rows[n].scripts.OnClick(menu.rows[n]) end)
+      wow.advance(1)
+    end
+    local function texts(menu)
+      local list = {}
+      for _, row in ipairs(menu.rows) do list[#list + 1] = strip(row.text:GetText()) end
+      return list
+    end
+    -- A copy in the bags no drop holds: epic, tradeable, with its own id.
+    local function loose(slot, item, guid, trade)
+      wow.setBag(2, slot, { id = item, link = link(item), guid = guid, quality = 4,
+        trade = TRADE:format(trade or "1 hour 52 min") })
+      wow.advance(1)
+    end
+
+    it("sits left of Announce loot on Drops, for the loot master, greyed with its reason", function()
+      load()
+      local loot = (open() and ns.Loot.drawn)
+      assert.is_true(loot.add:IsShown())
+      -- Left of Announce loot, on the sub-tabs' row.
+      local add, announce = loot.add.points[1], loot.announce.points[1]
+      assert.same({ "TOPRIGHT", loot.body, announce.y }, { add.point, add.relativeTo, add.y })
+      assert.equal(announce.x - loot.announce:GetWidth() - 8, add.x)
+      assert.is_true(loot.add:IsEnabled())
+      assert.equal("Add an item", loot.add.label:GetText())
+      assert.is_nil(ns.Loot.AddReason())
+      wow.bossFight(true)
+      wow.advance(1)
+      assert.is_false(loot.add:IsEnabled())
+      assert.equal(ns.Loot.ADD_FIGHT, loot.add.reason)
+      wow.bossFight(false)
+      wow.advance(1)
+      assert.is_true(loot.add:IsEnabled())
+      ns.db.practice = true
+      ns.Window.Refresh()
+      wow.advance(1)
+      assert.equal(ns.Loot.ADD_PRACTICE, loot.add.reason)
+      ns.db.practice = nil
+      ns.Selection.ChooseOff()
+      assert.equal(ns.Loot.ADD_QUIET, ns.Loot.AddReason())
+      ns.Loot.SelectTab("trade")
+      wow.advance(1)
+      assert.is_false(loot.add:IsShown())
+      ns.Loot.SelectTab("drops")
+      wow.state.lootMethod = { "master", 1, 0 }
+      wow.fire("PARTY_LOOT_METHOD_CHANGED")
+      wow.advance(1)
+      assert.is_false(loot.add:IsShown())
+      assert.equal(ns.Loot.ONLY_LM, ns.Loot.AddReason())
+    end)
+
+    it("is greyed with no raid chosen", function()
+      open()
+      assert.equal(ns.Loot.ADD_NO_RAID, ns.Loot.AddReason())
+    end)
+
+    it("lists the bag copies with their time left, or one greyed line", function()
+      load()
+      local loot = (open() and ns.Loot.drawn)
+      press(loot.add)
+      local menu = ns.Loot.addMenu
+      assert.is_true(menu:IsShown())
+      assert.same({ "Nothing in your bags to add." }, texts(menu))
+      assert.equal("disabled", menu.rows[1].state)
+      hold(3) -- a copy a drop holds isn't listed
+      loose(1, 2, "b1")
+      loose(2, 6, "b2", "25 min")
+      press(loot.add)
+      menu = ns.Loot.addMenu
+      assert.same({ "Item 2", "Item 6" }, texts(menu))
+      assert.same({ "1 h 52 min left", "25 min left" },
+        { menu.rows[1].sub:GetText(), menu.rows[2].sub:GetText() })
+    end)
+
+    it("adds the chosen copy as a held drop, awarded and traded like any other", function()
+      load()
+      loose(1, 2, "b1")
+      local loot = (open() and ns.Loot.drawn)
+      press(loot.add)
+      pick(ns.Loot.addMenu, 1)
+      assert.same({}, ns.Drops.List()) -- the boss is asked first
+      pick(ns.Loot.bossMenu, 2)
+      local rows = ns.Loot.Rows()
+      assert.equal(1, #rows)
+      local d = ns.Drops.Get(rows[1].drop)
+      assert.same({ "held", "b1", "b_anetheron", "raid00001" }, { d.state, d.copy, d.boss, d.raid })
+      assert.same({ "hr", { MAELIS } }, { rows[1].kind, rows[1].names })
+      -- Nobody's group at the kill is known: no one is greyed in the award menu.
+      assert.same({}, ns.Loot.AwardList(rows[1].key, "else").away)
+      press(drawn()[1].award)
+      assert.same({ "owed", MAELIS }, { ns.Drops.Get(d.id).state, ns.Drops.Get(d.id).char })
+      local trade = ns.Loot.TradeRows()
+      assert.same({ 1, d.id, MAELIS }, { #trade, trade[1].drop, trade[1].char })
+      press(loot.add)
+      assert.same({ "Nothing in your bags to add." }, texts(ns.Loot.addMenu))
+    end)
+
+    it("asks which boss first, and adds nothing once it is no longer a guild run", function()
+      load()
+      loose(1, 1, "b1")
+      local loot = (open() and ns.Loot.drawn)
+      press(loot.add)
+      pick(ns.Loot.addMenu, 1)
+      assert.same({}, ns.Drops.List())
+      local menu = ns.Loot.bossMenu
+      assert.is_true(menu:IsShown())
+      assert.same({ "Which boss dropped this?", "Anetheron", "Kaz'rogal" },
+        { menu.rows[1].text:GetText(), menu.rows[2].text:GetText(), menu.rows[3].text:GetText() })
+      ns.Selection.ChooseOff()
+      pick(menu, 3)
+      assert.same({}, ns.Drops.List())
+      assert.equal(ns.Loot.ADD_QUIET, ns.Loot.AddNote())
+      assert(ns.Selection.ChooseRaid("raid00001"))
+      wow.advance(1)
+      press(loot.add)
+      pick(ns.Loot.addMenu, 1)
+      pick(ns.Loot.bossMenu, 3)
+      local list = ns.Drops.List()
+      assert.same({ 1, "b_kazrogal", "held" }, { #list, list[1].boss, list[1].state })
+      assert.equal(1, #ns.Loot.Rows())
+      assert.is_nil(ns.Loot.AddNote())
+    end)
+
+    it("refuses with a note a copy that left the bags, or the same copy twice", function()
+      load()
+      loose(1, 2, "b1")
+      local loot = (open() and ns.Loot.drawn)
+      press(loot.add)
+      local menu = ns.Loot.addMenu
+      wow.setBag(2, 1, nil) -- traded or sold while the menu was open
+      wow.advance(1)
+      pick(menu, 1)
+      assert.same({}, ns.Drops.List())
+      assert.equal(ns.Loot.ADD_REFUSALS.gone, ns.Loot.AddNote())
+      assert.is_true(loot.addNote:IsShown())
+      loose(3, 2, "b1") -- back, in another slot: found again by its id
+      assert(ns.Loot.Add("b1", "b_anetheron"))
+      assert.is_nil(ns.Loot.AddNote())
+      assert.same({ nil, "already" }, { ns.Loot.Add("b1") })
+      assert.same({ nil, "already" }, { ns.Loot.Add("b1", "b_anetheron") })
+      assert.equal(ns.Loot.ADD_REFUSALS.already, ns.Loot.AddNote())
+      assert.equal(1, #ns.Drops.List())
+      ns.Loot.SelectTab("trade")
+      assert.is_nil(ns.Loot.AddNote())
+    end)
+
+    it("says when the bags can't be read", function()
+      load()
+      wow.state.bagsUnread = true
+      assert.same({ items = {}, empty = ns.Loot.ADD_UNREAD }, ns.Loot.AddList())
+    end)
+  end)
+
   describe("a copy the add-on can't tell apart (unresolved)", function()
     it("says so, with Which copy? and Pick the copy, whose inset picks the bag copy", function()
       load()
