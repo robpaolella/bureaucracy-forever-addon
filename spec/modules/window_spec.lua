@@ -114,6 +114,73 @@ describe("the window", function()
     assert.are.equal("×", ns.Window.close.label:GetText())
   end)
 
+  -- WoW Forever drew nothing in Archivo Medium and SemiBold and Newsreader SemiBold, so the links,
+  -- the role pill and the empty state were invisible. Such a font never loads: its SetFont returns
+  -- false, the text has no font and measures 0 wide. The window is opened after the add-on's 2 second
+  -- wait for fonts, as /bf is typed after a login.
+  local function openWithStuckFonts(officer)
+    local stuck = {}
+    for _, file in ipairs({ "Archivo-Medium", "Archivo-SemiBold", "Newsreader-SemiBold" }) do
+      stuck[ns.Kit.FontFile(file)] = true
+    end
+    local setFont = getmetatable(UIParent).__index.SetFont
+    getmetatable(UIParent).__index.SetFont = function(self, file, size, ...)
+      if stuck[file] then
+        self.font, self.fontMissing = { file = file, size = size }, true
+        return false
+      end
+      return setFont(self, file, size, ...)
+    end
+    for _ = 1, 21 do wow.advance(0.1) end
+    local ok, err = pcall(function()
+      if officer then loadRaid(ns) end
+      open(ns)
+    end)
+    getmetatable(UIParent).__index.SetFont = setFont
+    assert(ok, err)
+    wow.advance(1)
+    return stuck
+  end
+
+  local function assertDrawn(stuck, links, pill, empty)
+    assert.are.same(links, shownLinks(ns))
+    for _, key in ipairs(links) do
+      local link = ns.Window.links[key]
+      assert.is_true(link:GetWidth() > 24)
+      assert.is_false(stuck[link.text:GetFont()] == true)
+    end
+    local role = ns.Window.pills[pill]
+    assert.is_true(role:IsShown())
+    assert.is_true(role:GetWidth() > 16)
+    assert.is_false(stuck[role.text:GetFont()] == true)
+    assert.is_true(empty:IsShown())
+    assert.is_false(stuck[empty.title:GetFont()] == true)
+  end
+
+  it("opens fully in members' mode when the game never loads three of the fonts (#375)", function()
+    local stuck = openWithStuckFonts(false)
+    assertDrawn(stuck, { "loot", "settings" }, "member", ns.MembersLoot.drawn.empty)
+  end)
+
+  it("opens fully in officer mode when the game never loads three of the fonts (#375)", function()
+    local stuck = openWithStuckFonts(true)
+    assertDrawn(stuck, { "loot", "group", "settings" }, "officer", section(ns, "loot").empty)
+  end)
+
+  it("sets its scale again each time it shows, which redraws text left blank (#375)", function()
+    local frame = open(ns)
+    local scales = {}
+    local original = frame.SetScale
+    frame.SetScale = function(self, scale)
+      scales[#scales + 1] = scale
+      return original(self, scale)
+    end
+    ns.Window.SetWindowSize(120)
+    frame:Hide()
+    frame:Show()
+    assert.are.same({ 1.2, 1.2 }, scales)
+  end)
+
   it("opens and closes with /bf and the close mark", function()
     wow.slash("/bf")
     assert.is_true(ns.Window.frame:IsShown())

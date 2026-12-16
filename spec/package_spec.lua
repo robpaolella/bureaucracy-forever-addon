@@ -100,6 +100,42 @@ describe("file names", function()
     for _, file in ipairs(list) do assert.is_true(found(file), file) end
   end)
 
+  -- A font's family, full and PostScript names (name table IDs 1, 4 and 6), as the game reads them.
+  local function fontNames(file)
+    local data = assert(io.open("Media/Fonts/" .. file .. ".ttf", "rb")):read("*a")
+    local function u16(at) return data:byte(at) * 256 + data:byte(at + 1) end
+    local function u32(at) return u16(at) * 65536 + u16(at + 2) end
+    local names
+    for i = 0, u16(5) - 1 do
+      local entry = 13 + 16 * i
+      if data:sub(entry, entry + 3) == "name" then
+        local base = u32(entry + 8) + 1
+        local count, strings = u16(base + 2), u16(base + 4)
+        names = {}
+        for r = 0, count - 1 do
+          local rec = base + 6 + 12 * r
+          local id = u16(rec + 6)
+          if u16(rec) == 3 and (id == 1 or id == 4 or id == 6) then
+            local from = base + strings + u16(rec + 10)
+            names[#names + 1] = id .. ":" .. data:sub(from, from + u16(rec + 8) - 1):gsub("%z", "")
+          end
+        end
+      end
+    end
+    return table.concat(names, "|")
+  end
+
+  it("name each font file differently: the game keeps only one of fonts that share a name (#375)", function()
+    local ns = wow.start()
+    local seen = {}
+    for _, file in ipairs(ns.Kit.fonts) do
+      local names = fontNames(file)
+      assert.is_truthy(names:find("6:" .. file, 1, true), file .. " " .. names)
+      assert.is_nil(seen[names], file .. " shares its names with " .. tostring(seen[names]))
+      seen[names] = file
+    end
+  end)
+
   it("match the media the code names exactly, the toolkit's fonts and images included", function()
     local ns = wow.start()
     local names = {}

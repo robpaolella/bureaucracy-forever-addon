@@ -73,7 +73,23 @@ Kit.type = {
   close = { file = "Archivo-Regular", size = 20, color = "fg-2" },
 }
 
-function Kit.FontFile(file) return Kit.MEDIA .. "Fonts\\" .. file .. ".ttf" end
+local function fontPath(file) return Kit.MEDIA .. "Fonts\\" .. file .. ".ttf" end
+
+-- A font that never loads is drawn with another (#375): WoW Forever drew nothing in Archivo Medium
+-- and SemiBold and Newsreader SemiBold (their files carry their family's one name, so the game
+-- keeps only the first of each), and text with no font is invisible. Kit.FontFile gives the
+-- stand-in once checkFonts has found a file stuck: the sibling weight that did load, else the game's own.
+local SIBLING = {
+  ["Archivo-Medium"] = "Archivo-Regular", ["Archivo-SemiBold"] = "Archivo-Regular",
+  ["Newsreader-SemiBold"] = "Newsreader-Regular",
+}
+local standIn = {}
+
+function Kit.FontFile(file)
+  local use = standIn[file]
+  if use == false then return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" end
+  return fontPath(use or file)
+end
 
 local function step(name)
   local s = Kit.type[name]
@@ -85,6 +101,7 @@ end
 -- with none or to override it).
 function Kit.SetType(text, name, colour)
   local s = step(name)
+  Kit.texts[text] = true
   if text:SetFont(Kit.FontFile(s.file), s.size, "") == false then Kit.unloaded[text] = true end
   text:SetTextColor(Kit.Color(colour or s.color or "fg"))
   text.kitStep = name
@@ -104,6 +121,32 @@ end
 -- Texts whose SetFont returned false (the font's first use in a session): the game may leave such
 -- a text with no font, measuring 0 wide, so each is given its font again once the fonts have loaded.
 Kit.unloaded = {}
+
+-- Every text given a type step, for Kit.Redraw. Weak: a text goes with its frame.
+Kit.texts = setmetatable({}, { __mode = "k" })
+
+-- Gives every text its font and words again, and hides and shows a shown one. WoW Forever kept a
+-- text drawn blank (the selected Drops sub-tab's label) until the window's scale changed, after
+-- fonts had switched underneath it (#375): this is the same nudge, made once the fonts are settled.
+function Kit.Redraw()
+  local current = {}
+  for _, file in ipairs(Kit.fonts) do current[fontPath(file)] = Kit.FontFile(file) end
+  for text in pairs(Kit.texts) do
+    local file, size, flags
+    if text.GetFont then file, size, flags = text:GetFont() end
+    local typed = Kit.type[text.kitStep]
+    if not file and typed then file, size = Kit.FontFile(typed.file), typed.size end
+    if file then
+      text:SetFont(current[file] or file, size, flags or "")
+      text:SetText(text:GetText() or "")
+      if text:IsShown() then
+        text:Hide()
+        text:Show()
+      end
+    end
+  end
+  Kit.redrawDue = false
+end
 
 -- A new text in a type step.
 function Kit.Text(parent, name, colour, layer)
@@ -164,6 +207,7 @@ end
 
 -- Measures again what could not be measured yet: called when a page is shown.
 function Kit.Remeasure()
+  if Kit.redrawDue and fontsReady then Kit.Redraw() end
   local from = fontsReady and firstUndone()
   if from then measure(from, 0) end
 end
@@ -178,14 +222,22 @@ end
 local function checkFonts(tries)
   local missing = {}
   for _, file in ipairs(Kit.fonts) do
-    if not warmTexts[file]:SetFont(Kit.FontFile(file), 12, "") then missing[#missing + 1] = file end
+    if not warmTexts[file]:SetFont(fontPath(file), 12, "") then missing[#missing + 1] = file end
+  end
+  if #missing > 0 and tries < 20 then
+    C_Timer.After(0.1, function() checkFonts(tries + 1) end)
+    return
   end
   if #missing > 0 then
-    if tries == 20 then
-      ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ") .. ".")
+    -- Past 2 seconds: draw each stuck font in its sibling, or the game's own if that is stuck too.
+    ns.Log("These fonts hadn't loaded after 2 seconds: " .. table.concat(missing, ", ")
+      .. ". The window uses another font for them.")
+    local stuck = {}
+    for _, file in ipairs(missing) do stuck[file] = true end
+    for _, file in ipairs(missing) do
+      local sibling = SIBLING[file]
+      standIn[file] = sibling and not stuck[sibling] and sibling or false
     end
-    C_Timer.After(tries < 20 and 0.1 or 1, function() checkFonts(tries + 1) end)
-    return
   end
   fontsReady = true
   for text in pairs(Kit.unloaded) do
@@ -197,6 +249,9 @@ local function checkFonts(tries)
     end
   end
   measure(1, 0)
+  -- What was made before the fonts settled is drawn again now, and again when the window next shows.
+  Kit.Redraw()
+  Kit.redrawDue = true
 end
 C_Timer.After(0, function() checkFonts(0) end)
 
