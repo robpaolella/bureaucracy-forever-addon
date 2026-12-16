@@ -287,6 +287,13 @@ local function installGlobals(metadata)
     tooltip.GetItem = function(self) return self.item and "Item", self.item end
   end
   _G.ItemRefTooltip.lines = {}
+  -- Showing a link fills the tooltip as the game does: the item scripts run once it holds the item.
+  _G.GameTooltip.SetHyperlink = function(self, link)
+    self.link, self.lines, self.item = link, {}, link
+    for _, event in ipairs({ "OnTooltipCleared", "OnTooltipSetItem" }) do
+      for _, fn in ipairs(self.hooks and self.hooks[event] or {}) do fn(self) end
+    end
+  end
   _G.GameTooltip.AddLine = function(self, text) self.lines[#self.lines + 1] = text end
   _G.ItemRefTooltip.AddLine = _G.GameTooltip.AddLine
   _G.SlashCmdList = {}

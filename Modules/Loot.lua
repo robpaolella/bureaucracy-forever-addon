@@ -1435,6 +1435,31 @@ local function newInset(row, parent)
 end
 
 -- A row frame, made once and reused.
+-- Hovering a row shows the game's item tooltip beside it, with ItemTooltip's reserves lines: the whole
+-- item name is its first line, and the whole words of any cut text are added under it. Returns false
+-- when the row has no item the game can show, so the caller falls back to its own tooltip.
+local function showItemTip(row, extra)
+  local model = row.model
+  local link = model and (model.link or (model.item and model.item > 0 and "item:" .. model.item or nil))
+  if not link then return false end
+  GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+  GameTooltip:SetHyperlink(link)
+  for _, text in ipairs(extra or {}) do GameTooltip:AddLine(text, 1, 1, 1, true) end
+  GameTooltip:Show()
+  row.itemTip = true
+  return true
+end
+
+local function hideItemTip(row)
+  if row.itemTip then GameTooltip:Hide() end
+  row.itemTip = nil
+end
+
+-- A row redrawn for another item, or hidden, while hovered drops its tooltip.
+local function fillTip(row, key)
+  if row.key ~= key then hideItemTip(row) end
+end
+
 local function newRow(parent)
   local row = CreateFrame("Button", nil, parent)
   row:SetSize(parent:GetWidth(), ROW)
@@ -1502,6 +1527,7 @@ local function newRow(parent)
         first = first or text
       end
     end
+    if showItemTip(self, { self.answer.cut and self.answer.whole or nil }) then return end
     if not first then return end
     Kit.ShowTooltip(first, lines)
     Kit.sharedTooltip:ClearAllPoints()
@@ -1511,7 +1537,9 @@ local function newRow(parent)
   row:SetScript("OnLeave", function(self)
     if self.tip then Kit.HideTooltip() end
     self.tip = nil
+    hideItemTip(self)
   end)
+  row:HookScript("OnHide", hideItemTip)
 
   newInset(row, parent)
   return row
@@ -1710,6 +1738,7 @@ end
 
 -- Fills a row from its model; its sizes are fitted in layRow.
 local function fillRow(row, model, first, lootMaster)
+  fillTip(row, model.key)
   row.model, row.key = model, model.key
   row.line:SetShown(not first)
   local roll = not model.unresolved and Loot.Roll(model) or nil
@@ -2024,6 +2053,11 @@ local function newTradeRow(parent)
   row.under = Kit.Text(row, "help")
   row.under:SetJustifyH("RIGHT")
   Kit.SetText(row.under, "left")
+  row:SetScript("OnEnter", function(self)
+    showItemTip(self, { self.answer.cut and self.answer.whole or nil })
+  end)
+  row:SetScript("OnLeave", hideItemTip)
+  row:HookScript("OnHide", hideItemTip)
   for _, b in ipairs({ { "pick", "secondary", Loot.PICK }, { "done", "quiet", Loot.HANDED },
     { "undo", "quiet", Loot.UNDO }, { "more", "quiet", Loot.MORE_TIP } }) do
     row[b[1]] = KitControls.Button(row, b[2], b[3], { small = true, onClick = onTradeAction })
@@ -2049,6 +2083,7 @@ local function newTradeRow(parent)
 end
 
 local function fillTradeRow(row, model, first, lootMaster)
+  fillTip(row, model.key)
   row.model, row.key = model, model.key
   row.line:SetShown(not first)
   row.bar:SetShown(model.tone ~= nil)
@@ -2603,6 +2638,10 @@ local function newAward(parent)
   row.howText = Kit.Text(row, "body")
   row.roll = Kit.Text(row, "body")
   row.roll:SetJustifyH("RIGHT")
+  row:EnableMouse(true)
+  row:SetScript("OnEnter", function(self) showItemTip(self, { self.name.cut and self.name.whole or nil }) end)
+  row:SetScript("OnLeave", hideItemTip)
+  row:HookScript("OnHide", hideItemTip)
   return row
 end
 
@@ -2632,6 +2671,7 @@ local AWARD_ACTIONS = {
 }
 
 local function fillAward(row, model)
+  fillTip(row, model.key)
   row.model, row.key = model, model.key
   local grey = model.voided
   local function tint(text, colour) text:SetTextColor(Kit.Color(grey and "fg-3" or colour)) end
