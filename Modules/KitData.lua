@@ -396,7 +396,10 @@ end
 
 -- A list that scrolls -------------------------------------------------------------------------
 
-local BAR_ROOM, THUMB_MIN, WHEEL_STEP = 10, 24, 28
+local BAR_ROOM, THUMB_MIN = 10, 24
+
+-- One mouse-wheel notch, in window units, for every scrolling area (lists, pages and menus): three rows.
+Kit.WHEEL_STEP = 84
 
 -- Places the scroll bar for the list's content: shown only when the content is taller than the
 -- list, its thumb as tall as the part shown (at least 24) and as far down as the list is scrolled.
@@ -425,7 +428,7 @@ end
 -- frame (the game's ScrollBox drew no rows in BF Probe v7) in a line frame at radius 4 on ink-900,
 -- with a 4-wide ink-800 track and a line-strong thumb, 4 from the edge, shown only when the
 -- content is taller than the list. Put rows in list.content (10 short of the right, clear of the
--- bar) and set its height; the bar follows. The mouse wheel scrolls 28 a step.
+-- bar) and set its height; the bar follows. The mouse wheel scrolls Kit.WHEEL_STEP (84) a step.
 function Kit.ScrollList(parent, width, height)
   local bar = Kit.size.scrollBar
   local list = CreateFrame("Frame", nil, parent)
@@ -439,7 +442,7 @@ function Kit.ScrollList(parent, width, height)
   list.scroll:SetScrollChild(list.content)
   list.scroll:EnableMouseWheel(true)
   list.scroll:SetScript("OnMouseWheel", function(self, delta)
-    Kit.ScrollTo(list, self:GetVerticalScroll() - delta * WHEEL_STEP)
+    Kit.ScrollTo(list, self:GetVerticalScroll() - delta * Kit.WHEEL_STEP)
   end)
   list.track = CreateFrame("Frame", nil, list)
   list.track:SetSize(bar.width, height - 2 * bar.inset)
