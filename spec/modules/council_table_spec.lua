@@ -171,6 +171,13 @@ describe("the council table", function()
     assert.equal("With the loot council: 0 want it, 0 of 3 voted.", ns.Loot.Answer(ns.Loot.Rows()[1]))
     assert.same({ "Award", "More" }, words(r))
     assert.equal("Nobody wants it yet.", r.lcaward.reason)
+    -- Greyed, it says why on hover (#379).
+    GameTooltip:Hide()
+    assert.is_true(wow.hover(r.lcaward))
+    assert.same({ "Award", "Nobody wants it yet." }, GameTooltip.lines)
+    assert.is_true(GameTooltip:IsShown())
+    wow.hover(r.lcaward, "OnLeave")
+    assert.is_false(GameTooltip:IsShown())
     local part = tableOf(r)
     assert.is_true(r.inset:IsShown())
     assert.truthy(strip(part.title:GetText()):find("^Loot council  sent at %d%d:%d%d · 0 want it"))
@@ -336,6 +343,9 @@ describe("the council table", function()
     local part = tableOf(row())
     assert.same({ ME, CORWIN, DORAN, MAELIS }, ns.CouncilTable.AddList(sid, 1))
     press(part.add)
+    -- Made on the window: the list it sits in would cut it off (#380).
+    assert.truthy(wow.clippedBy(part.add))
+    assert.is_nil(wow.clippedBy(part.menu))
     for _, item in ipairs(part.menu.rows) do
       if strip(item.text:GetText()) == MAELIS then press(item) end
     end

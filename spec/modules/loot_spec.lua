@@ -1075,7 +1075,14 @@ describe("the loot list", function()
         end
         return list
       end
+      -- A menu floats past its row's edges, so nothing above it may cut it off (#380).
+      local function whole(menu)
+        assert.is_nil(wow.clippedBy(menu))
+        assert.equal(ns.Window.frame, menu:GetParent())
+        assert.same({ "FULLSCREEN_DIALOG", "HIGH" }, { menu.strata, ns.Window.frame.strata })
+      end
       local function choose(menu, name)
+        whole(menu)
         for _, row in ipairs(menu.rows) do
           if strip(row.text:GetText()) == name then
             assert.is_not.equal("disabled", row.state)
@@ -1399,6 +1406,80 @@ describe("the loot list", function()
         assert.same({ 1, "DISENCHANT_BANK" }, { #ops(), ops()[1].method })
         assert.equal(CORWIN, ns.Popup.DBPick("raid00001"))
         assert.equal(1, #lines())
+      end)
+
+      it("draws the award menu whole on the window from both entry points, and a name acts (#380)", function()
+        for i = 1, 20 do wow.state.group[#wow.state.group + 1] = "Raider " .. string.char(64 + i) .. "son" end
+        load()
+        local first = hold(6)
+        local second = hold(4)
+        hold(2)
+        open()
+        -- The list's section cuts off what it holds; the menus are made outside it.
+        assert.truthy(wow.clippedBy(drawn()[1].db))
+        -- Disenchant/bank with no pick, from the first row: a long, scrolling menu.
+        press(drawn()[1].db)
+        local menu = ns.Loot.awardMenu
+        assert.is_true(menu:IsShown())
+        assert.is_not_nil(menu.scroll)
+        whole(menu)
+        choose(menu, DORAN)
+        assert.same({ "owed", DORAN }, { ns.Drops.Get(first).state, ns.Drops.Get(first).char })
+        assert.equal(DORAN, ns.Popup.DBPick("raid00001"))
+        assert.same({ 1, "DISENCHANT_BANK" }, { #ops(), ops()[1].method })
+        -- More, then Award to someone else, from the row now first.
+        assert.equal(second, drawn()[1].model.drop)
+        press(drawn()[1].more)
+        whole(ns.Loot.moreMenu)
+        choose(ns.Loot.moreMenu, "Award to someone else")
+        menu = ns.Loot.awardMenu
+        assert.is_true(menu:IsShown())
+        whole(menu)
+        choose(menu, CORWIN)
+        assert.same({ "owed", CORWIN }, { ns.Drops.Get(second).state, ns.Drops.Get(second).char })
+        assert.same({ 2, CORWIN }, { #ops(), ops()[2].char })
+        assert.equal(1, #drawn())
+      end)
+
+      it("makes the boss menu, Give to someone else's and the Reserves filter on the window too", function()
+        load(BOTH)
+        hold(1)
+        open()
+        choose(someone(drawn()[1]), MAELIS)
+        whole(ns.Loot.bossMenu)
+        wow.click(function() ns.Loot.bossMenu.rows[3].scripts.OnClick(ns.Loot.bossMenu.rows[3]) end)
+        wow.advance(1)
+        assert.equal(1, #ops())
+        ns.Loot.SelectTab("reserves")
+        wow.advance(1)
+        whole(assert(ns.Loot.drawn.filter.menu))
+      end)
+
+      it("acts on the row the menu was opened from last, not the one before (#380)", function()
+        load()
+        local first = hold(6)
+        local second = hold(4)
+        open()
+        -- Opened on the first row, then closed by a click outside it.
+        press(drawn()[1].db)
+        local menu = ns.Loot.awardMenu
+        ns.Kit.catcher.scripts.OnMouseDown(ns.Kit.catcher)
+        assert.is_false(menu:IsShown())
+        -- Opened again on the second row, it acts on that row.
+        press(drawn()[2].db)
+        assert.is_false(menu:IsShown())
+        choose(ns.Loot.awardMenu, CORWIN)
+        assert.same({ "held", "owed", CORWIN }, { ns.Drops.Get(first).state, ns.Drops.Get(second).state,
+          ns.Drops.Get(second).char })
+        -- And Award to someone else opened on the first row after the second's.
+        local third = hold(2)
+        wow.advance(1)
+        press(drawn()[2].more)
+        ns.Kit.CloseMenu(ns.Loot.moreMenu)
+        assert.equal(third, drawn()[2].model.drop)
+        choose(someone(drawn()[1]), BRANNOC)
+        assert.same({ "owed", BRANNOC, "held" }, { ns.Drops.Get(first).state, ns.Drops.Get(first).char,
+          ns.Drops.Get(third).state })
       end)
 
       it("on an unresolved copy, greys Award to someone else with its reason; Leave it for now stays",
@@ -3710,6 +3791,60 @@ describe("the loot list", function()
         press(rows[1].inset.rollPart.stop)
         assert.is_true(drawn()[2].roll:IsEnabled())
         assert.is_not_nil(other)
+      end)
+    end)
+
+    describe("a roll-off whose copy left the list (#379)", function()
+      -- A greyed button says why on hover, and the tooltip goes when the mouse leaves.
+      local function saysWhy(button)
+        assert.is_true(button:IsShown())
+        assert.is_false(button:IsEnabled())
+        GameTooltip:Hide()
+        assert.is_true(wow.hover(button))
+        assert.is_true(GameTooltip:IsShown())
+        assert.equal(button, GameTooltip.owner)
+        assert.same({ button.label:GetText(), button.reason }, GameTooltip.lines)
+        assert.is_true(wow.hover(button, "OnLeave"))
+        assert.is_false(GameTooltip:IsShown())
+      end
+
+      it("greys no row's Start once the copy it was reading for is gone from the bags", function()
+        local id = start(4)
+        hold(3)
+        hold(6)
+        wow.advance(1)
+        assert.equal(ns.Loot.ROLL_BUSY, drawn()[2].roll.reason)
+        saysWhy(drawn()[2].roll)
+        -- Its copy leaves the bags outside the add-on: unresolved, with no copy to pick, so not listed.
+        wow.setBag(0, 1, nil)
+        wow.advance(1)
+        assert.equal("unresolved", ns.Drops.Get(id).state)
+        local rows = drawn()
+        assert.equal(2, #rows)
+        for _, row in ipairs(rows) do
+          assert.is_true(row.roll:IsEnabled())
+          assert.is_nil(ns.Loot.StartReason(ns.Loot.Rows()[1]))
+        end
+        assert.is_true(ns.Rolls.Result(id).over)
+        press(rows[2].roll)
+        assert.equal(rows[2].model.drop, ns.Rolls.Reading())
+      end)
+
+      it("says why a greyed Award or Start is greyed, on hover", function()
+        start(4)
+        -- Nobody has rolled yet: the primary reads Award, greyed.
+        saysWhy(drawn()[1].roll)
+        assert.equal("Nobody has rolled yet.", drawn()[1].roll.reason)
+      end)
+
+      it("says why another officer's Award is greyed, on hover", function()
+        wow.state.lootMethod = { "master", nil, 2 }
+        wow.fire("CHAT_MSG_ADDON", "BFSESS1", ("B;s7k2m4;1/1;%d;SHY001;%d;Anetheron;2;HR;%s"):format(
+          1792001100, 1792001100, MAELIS), "RAID", CORWIN)
+        open()
+        local award = drawn()[1].award
+        assert.equal(ns.Loot.ONLY_LM, award.reason)
+        saysWhy(award)
       end)
     end)
 

@@ -227,6 +227,7 @@ function frameMethods.SetEnabled(self, on)
 end
 -- A button is enabled until Disable.
 function frameMethods.Enable(self) self.disabled = false end
+function frameMethods.SetMotionScriptsWhileDisabled(self, on) self.motionWhileDisabled = on end
 function frameMethods.Disable(self) self.disabled = true end
 function frameMethods.IsEnabled(self) return not self.disabled end
 -- An edit box keeps whether it has the keyboard and whether its text is selected.
@@ -706,6 +707,29 @@ function wow.click(fn)
   local ok, err = pcall(fn)
   hardwareEvent = false
   if not ok then error(err, 2) end
+end
+
+-- The mouse moves onto (script "OnEnter") or off ("OnLeave") a frame: its script, then its hooks. As in
+-- the game, a disabled button runs neither unless SetMotionScriptsWhileDisabled(true) (#379). Returns
+-- whether they ran.
+function wow.hover(frame, script)
+  script = script or "OnEnter"
+  if frame.disabled and frame.kind == "Button" and not frame.motionWhileDisabled then return false end
+  if frame.scripts[script] then frame.scripts[script](frame) end
+  for _, hook in ipairs((frame.hooks or {})[script] or {}) do hook(frame) end
+  return true
+end
+
+-- The nearest frame above frame that cuts off what it holds at its edges: one clipping its children
+-- (SetClipsChildren) or a scroll frame. In the game a frame held in one draws only inside it and takes
+-- clicks only there, whatever its strata (#380). The stand-in has no sizes or places, so a test asks
+-- this of a frame that floats past its anchor's edges, such as a menu: nil when nothing cuts it.
+function wow.clippedBy(frame)
+  local above = frame.parent
+  while above do
+    if above.clips or above.kind == "ScrollFrame" then return above end
+    above = above.parent
+  end
 end
 
 -- Types a slash command, such as "/bf practice".

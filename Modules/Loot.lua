@@ -336,14 +336,23 @@ end
 
 -- The held copies waiting for an award: held, being taken, or unresolved and awarded to no one
 -- while a copy of its item is in the bags.
+local function waits(d)
+  return d.state == "held" or d.state == "taken"
+    or (d.state == "unresolved" and not d.key and #unclaimed(d.item) > 0)
+end
 local function held()
   local list = {}
   for _, d in ipairs(ns.Drops.List()) do
-    local waiting = d.state == "held" or d.state == "taken"
-      or (d.state == "unresolved" and not d.key and #unclaimed(d.item) > 0)
-    if waiting then list[#list + 1] = d end
+    if waits(d) then list[#list + 1] = d end
   end
   return list
+end
+
+-- Whether a held copy (its drop's id) is listed waiting for an award (Loot.Rows), where its roll-off
+-- can be stopped or awarded (#379).
+function Loot.Waiting(id)
+  local d = ns.Drops.Get(id)
+  return d ~= nil and waits(d)
 end
 
 local function masterLootOn()
@@ -1282,6 +1291,11 @@ local function tagWords(tag, words) Kit.SetText(tag.text, words) end
 
 local list -- the drawn list: { frame (the scroll list), rows (the pool) }
 
+-- Where Loot's menus are made: the window itself, as Group's and Settings' are. Loot's section clips
+-- what it holds (and its list scrolls), and the game cuts a menu made inside them off at their edges
+-- and takes no clicks on the part cut off (#380), whatever the menu's strata.
+local function menuParent() return ns.Window.frame end
+
 -- The boss list a click asks from (Loot.BossMenu), drawn as a menu under its button, headed by the
 -- pop-up's question; picking a boss carries on with the click. Made again only when its bosses change.
 local asking, bossMenu, bossMenuOf = nil, nil, nil
@@ -1296,7 +1310,7 @@ local function askBoss(anchor, key, action, meant, char)
   sig = table.concat(sig, ";")
   if bossMenuOf ~= sig then
     if bossMenu then Kit.CloseMenu(bossMenu) end
-    bossMenu = Kit.Menu(list.body, items, function(item)
+    bossMenu = Kit.Menu(menuParent(), items, function(item)
       if asking then Loot.Act(asking.key, asking.action, item.id, asking.meant, asking.char) end
     end)
     bossMenuOf = sig
@@ -1338,7 +1352,7 @@ local function openMenu(kind, anchor, key, items, onPick, width, most, about)
   if not cached or cached.sig ~= sig then
     if cached then Kit.CloseMenu(cached.menu) end
     cached = { sig = sig }
-    cached.menu = Kit.Menu(list.body, items, function(item) cached.onPick(item) end, width, most)
+    cached.menu = Kit.Menu(menuParent(), items, function(item) cached.onPick(item) end, width, most)
     made[kind] = cached
   end
   cached.onPick = onPick -- this opening's: its row's button and what the choices act on
@@ -1958,7 +1972,7 @@ local function openElse(anchor, id, page)
   for _, item in ipairs(items) do sig = sig .. ";" .. tostring(item.words) .. "=" .. tostring(item.sub) end
   if elseSig ~= sig then
     if elseMenu then Kit.CloseMenu(elseMenu) end
-    elseMenu = Kit.Menu(list.body, items, function(item)
+    elseMenu = Kit.Menu(menuParent(), items, function(item)
       if item.id == "everyone" then return openElse(anchor, id, 1) end
       if item.id == "more" then
         return openElse(anchor, id, page * ELSE_PAGE >= #lists.everyone and 1 or page + 1)
@@ -3268,7 +3282,7 @@ function Loot.FillFilter(loot, view)
     if picker.menu then Kit.CloseMenu(picker.menu) end
     local items = { { words = Loot.ALL_PLAYERS } }
     for _, char in ipairs(view.names) do items[#items + 1] = { words = plain(char), id = char } end
-    picker.menu = Kit.Menu(loot.body, items, function(item) Loot.SetReserveFilter(item.id) end,
+    picker.menu = Kit.Menu(menuParent(), items, function(item) Loot.SetReserveFilter(item.id) end,
       Loot.FILTER_WIDTH, AWARD_MOST)
     picker.sig = sig
   end
