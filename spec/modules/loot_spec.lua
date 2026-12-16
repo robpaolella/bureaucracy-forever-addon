@@ -4236,6 +4236,23 @@ describe("the loot list", function()
       assert.is_not_nil(ns.Drops.Get(id).key)
     end)
 
+    it("highlights only the main spec tie, not an off spec roll of the same number", function()
+      hold(6)
+      open()
+      press(drawn()[1].roll)
+      rolled(CORWIN, 50)
+      rolled(DORAN, 50)
+      wow.fire("CHAT_MSG_SYSTEM", SEFA .. " rolls 50 (1-99)")
+      local row = drawn()[1]
+      local view = ns.Loot.Roll(ns.Loot.Rows()[1])
+      assert.equal("tie", view.state)
+      assert.equal(2, #view.top)
+      local lines = row.inset.rollPart.lines
+      assert.same({ true, true, false },
+        { lines[1].fill:IsShown(), lines[2].fill:IsShown(), lines[3].fill:IsShown() })
+      assert.equal("OS", view.entries[3].spec)
+    end)
+
     it("awards the highest off spec roll when nobody rolled main spec, saying so", function()
       hold(6)
       open()

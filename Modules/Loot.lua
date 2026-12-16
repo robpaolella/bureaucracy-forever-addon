@@ -1756,7 +1756,10 @@ local function rollWords(row, roll)
   for i, e in ipairs(roll.entries) do
     local line = part.lines[i] or newRollLine(part, row)
     line.entry = e
-    local top = (roll.winner == e) or (roll.state == "tie" and e.roll == roll.best)
+    local top = roll.winner == e
+    if roll.state == "tie" then
+      for _, t in ipairs(roll.top) do top = top or t == e end
+    end
     line.fill:SetShown(top)
     line.sep:SetShown(i < #roll.entries)
     Kit.SetText(line.name, nameWords(e.name))
