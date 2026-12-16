@@ -4247,9 +4247,9 @@ describe("the loot list", function()
       local view = ns.Loot.Roll(ns.Loot.Rows()[1])
       assert.equal("tie", view.state)
       assert.equal(2, #view.top)
-      local lines = row.inset.rollPart.lines
+      local shown = row.inset.rollPart.shown
       assert.same({ true, true, false },
-        { lines[1].fill:IsShown(), lines[2].fill:IsShown(), lines[3].fill:IsShown() })
+        { shown[1].fill:IsShown(), shown[2].fill:IsShown(), shown[3].fill:IsShown() })
       assert.equal("OS", view.entries[3].spec)
     end)
 
