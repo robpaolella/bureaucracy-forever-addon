@@ -627,4 +627,132 @@ describe("Drops", function()
       assert.same({}, wow.sent)
     end)
   end)
+  describe("adding a copy the add-on didn't see (#386)", function()
+    -- A tradeable copy of an epic item with its own id, in backpack slot n.
+    local function loose(slot, item, guid, extra)
+      local fields = { quality = 4, trade = TRADE:format("1 hour 52 min") }
+      for k, v in pairs(extra or {}) do fields[k] = v end
+      bag(slot, copy(item, guid, fields))
+    end
+    local function guids()
+      local list = {}
+      for _, c in ipairs(assert(D.Unseen())) do list[#list + 1] = c.guid end
+      return list
+    end
+
+    before_each(function() choose() end)
+
+    it("lists the tradeable copies at the threshold no drop holds, with their time left", function()
+      loose(1, 3, "a1")
+      local first = D.Unseen()[1]
+      assert.same({ "a1", 3, "[Item 3]", 0, 1, 6720 },
+        { first.guid, first.item, first.link, first.bag, first.slot, first.left })
+      loose(2, 2, "low", { quality = 1 }) -- under the threshold (2)
+      loose(3, 2, "bound", { trade = false }) -- no trade line: bound to the loot master
+      loose(4, 2, nil) -- no id: it couldn't be told apart later
+      loose(5, 2, "ran", { trade = TRADE:format("0 min") }) -- no time left
+      wow.state.lootThreshold = 3
+      loose(6, 2, "rare", { quality = 3 })
+      assert.same({ "a1", "rare" }, guids())
+      wow.state.lootThreshold = 4
+      assert.same({ "a1" }, guids())
+    end)
+
+    it("leaves out a copy any drop holds, in every state, and one a take may yet own", function()
+      local id = held({ quality = 4, trade = TRADE:format("1 hour") })
+      assert.same({}, guids())
+      assert(D.Award(id, "aw-key00001", "Ana Vale"))
+      assert.same({}, guids())
+      assert(D.Deliver(id))
+      assert.same({}, guids())
+      -- A take still looking for its copy may own a new one of its item, not one it saw before.
+      loose(2, 2, "old")
+      local taken = record(2, "c2")
+      assert(D.Take(taken))
+      assert.equal("taken", state(taken))
+      assert.same({ "old" }, guids())
+      loose(3, 2, "new")
+      assert.same({ "held", "new" }, { state(taken), D.Get(taken).copy }) -- the take found it
+      assert.same({ "old" }, guids())
+    end)
+
+    it("leaves out copies that share an id, and is nil when the bags can't be read", function()
+      loose(1, 3, "same")
+      loose(2, 3, "same")
+      assert.same({}, guids())
+      wow.state.bagsUnread = true
+      assert.is_nil(D.Unseen())
+      assert.same({ nil, "unread" }, { D.Adopt("same", "luc") })
+    end)
+
+    it("adds a held drop with the boss picked and the copy's id, once", function()
+      loose(4, 3, "a1")
+      wow.state.time = wow.state.time + 30
+      local id = assert(D.Adopt("a1", "mag"))
+      local drop = D.Get(id)
+      assert.same({ "held", "raid00001", "mag", 3, "[Item 3]", "a1", 0, 4, "bags:a1", 1792000030 },
+        { drop.state, drop.raid, drop.boss, drop.item, drop.link, drop.copy, drop.bag, drop.slot, drop.corpse,
+          drop.seen })
+      assert.equal(1792000030 + 6720, drop.tradeUntil)
+      assert.equal(id, D.Find("a1"))
+      assert.same({}, guids())
+      assert.same({ nil, "already" }, { D.Adopt("a1", "mag") })
+      assert.equal(1, #D.List())
+      -- It moves through the rest like any held drop.
+      assert(D.Award(id, "aw-key00001", "Ana Vale"))
+      assert.equal("owed", state(id))
+      assert.same({ id }, { D.Owed()[1].id })
+    end)
+
+    it("keeps two added copies of one item as two drops", function()
+      loose(1, 3, "a1")
+      loose(2, 3, "a2")
+      local one, two = assert(D.Adopt("a1", "luc")), assert(D.Adopt("a2", "luc"))
+      assert.are_not.equal(one, two)
+      assert.same({ "a1", "a2" }, { D.Get(one).copy, D.Get(two).copy })
+      assert.equal(2, #D.List("held"))
+    end)
+
+    it("finds a copy that moved by its id, and refuses one gone or no longer addable", function()
+      loose(1, 3, "a1")
+      loose(2, 3, "a2", { trade = TRADE:format("5 min") })
+      assert.same({ "a1", "a2" }, guids())
+      bag(1, nil)
+      wow.setBag(1, 7, copy(3, "a1", { quality = 4, trade = TRADE:format("1 hour") }))
+      wow.advance(1)
+      local id = assert(D.Adopt("a1", "luc"))
+      assert.same({ 1, 7 }, { D.Get(id).bag, D.Get(id).slot })
+      wow.state.bags[0][2].trade = false -- the trade time ran out while the menu was open
+      assert.same({ nil, "gone" }, { D.Adopt("a2", "luc") })
+      assert.same({ nil, "gone" }, { D.Adopt("nope", "luc") })
+      assert.equal(1, #D.List())
+    end)
+
+    it("adds nothing in practice mode, on a run that isn't a guild run, or with no raid", function()
+      loose(1, 3, "a1")
+      ns.db.practice = true
+      assert.same({ nil, "practice" }, { D.Adopt("a1", "luc") })
+      ns.db.practice = nil
+      ns.Selection.ChooseOff()
+      assert.same({ nil, "quiet" }, { D.Adopt("a1", "luc") })
+      ns = wow.start()
+      D = ns.Drops
+      assert.same({ nil, "no raid" }, { D.Adopt("a1", "luc") })
+      assert.same({}, D.List())
+    end)
+
+    it("knows no group at the kill for an added copy, and keeps it through a /reload", function()
+      wow.state.player = "Mas Looter"
+      wow.state.group = { "Mas Looter", "Ana Vale" }
+      wow.state.groupIsRaid = true
+      wow.fire("ENCOUNTER_END", 1, "Lucifron", 0, 5, 1)
+      wow.state.time = wow.state.time + 60
+      loose(1, 3, "a1")
+      local id = assert(D.Adopt("a1", "luc"))
+      assert.is_nil(D.Group(id))
+      assert.is_nil(D.AtKill(id, "Ana Vale"))
+      reload()
+      assert.same({ "held", "a1" }, { state(id), D.Get(id).copy })
+    end)
+  end)
 end)

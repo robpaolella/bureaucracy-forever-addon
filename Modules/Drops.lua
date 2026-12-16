@@ -12,6 +12,8 @@
 -- trade time or no kills table is as it was too).
 -- A drop moves only through this module's functions, and repeating a move changes nothing:
 --   corpse --Take--> taken --(found in the bags)--> held --Award--> owed --Deliver--> delivered
+-- (Adopt makes a held drop straight from a bag copy no drop holds, #386: its corpse is "bags:" and the
+-- copy's id, its boss the loot master's pick, and its group at the kill unknown.)
 -- (Untake puts a taken drop back on the corpse, when its give failed), with unresolved where the bags
 -- can't tell (Pick leaves it). Nothing here is ever sent: a practice
 -- drop (practice mode or a Test drop) is marked practice and, like every drop, stays in the add-on.
@@ -76,9 +78,11 @@ end
 
 -- The bags --------------------------------------------------------------------------------------
 
--- Every bag item as { bag, slot, item, guid, locked }, or nil when the bags can't be read (no bag
--- calls, or an empty backpack size: at login the bags may not have loaded yet). locked: the game
--- marks the slot locked (Trade's ASSUMPTION 3: an item in the trade window is).
+-- Every bag item as { bag, slot, item, guid, locked, link, quality }, or nil when the bags can't be
+-- read (no bag calls, or an empty backpack size: at login the bags may not have loaded yet). locked:
+-- the game marks the slot locked (Trade's ASSUMPTION 3: an item in the trade window is). quality: the
+-- slot's, else the item's (nil until the game has its data; the slot's field is not checked for
+-- WoW Forever).
 -- ASSUMPTION 1: C_Item.GetItemGUID gives each copy its own id; nil or an error reads as no id.
 local function readBags()
   if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then
@@ -95,8 +99,10 @@ local function readBags()
           local ok, value = pcall(C_Item.GetItemGUID, ItemLocation:CreateFromBagAndSlot(bag, slot))
           if ok and type(value) == "string" and value ~= "" and not secret(value) then guid = value end
         end
+        local quality = info.quality
+        if quality == nil then quality = select(3, ns.GetItemInfo(info.itemID)) end
         found[#found + 1] = { bag = bag, slot = slot, item = info.itemID, guid = guid,
-          locked = info.isLocked == true }
+          locked = info.isLocked == true, link = info.hyperlink, quality = quality }
       end
     end
   end
@@ -385,6 +391,90 @@ end
 
 local function get(id) return ns.db.drops and ns.db.drops.items[id] end
 
+-- Adding a copy the add-on didn't see (#386) -----------------------------------------------------
+
+local ADOPTED = "bags:" -- an added drop's corpse: its copy's id after it, so no two are one drop
+
+-- Whether a pending take (taken, or unresolved with no copy picked) may own this bag copy: a copy of
+-- its item new to it (not among the copies noted before it), which the bag check may yet give it.
+local function pendingOwns(c)
+  for _, drop in pairs(store(false).items) do
+    if drop.item == c.item and (drop.state == TAKEN or (drop.state == UNRESOLVED and not drop.copy
+      and drop.taken)) then
+      local before = false
+      for _, guid in ipairs(drop.before or {}) do before = before or guid == c.guid end
+      if not before then return true end
+    end
+  end
+  return false
+end
+
+-- The bag copies that can be added, from bags as readBags gives them: at or above the loot threshold,
+-- tradeable with time left (ASSUMPTION 2), with an id no other bag copy shares (ASSUMPTION 1), held by
+-- no drop in any state and owned by no pending take. Each { guid, item, link, bag, slot, left }.
+local function addable(bags)
+  local count = countIds(bags)
+  local held = {}
+  for _, drop in pairs(store(false).items) do
+    if drop.copy then held[drop.copy] = true end
+  end
+  local threshold = (GetLootThreshold and GetLootThreshold()) or 2
+  local list = {}
+  for _, c in ipairs(bags) do
+    if c.guid and count[c.guid] == 1 and not held[c.guid] and type(c.quality) == "number"
+      and c.quality >= threshold and not pendingOwns(c) then
+      local state, left = Drops.ReadTradeTime(c.bag, c.slot)
+      if state == "tradeable" and left > 0 then
+        list[#list + 1] = { guid = c.guid, item = c.item, link = c.link, bag = c.bag, slot = c.slot,
+          left = left }
+      end
+    end
+  end
+  return list
+end
+
+-- The bag copies the loot master can add as drops (addable), in bag order, or nil when the bags
+-- can't be read.
+function Drops.Unseen()
+  local bags = readBags()
+  return bags and addable(bags) or nil
+end
+
+-- Adds a bag copy no drop holds (its id, from Drops.Unseen) as a held drop of the selected raid, from
+-- boss (a boss row id, or nil when the raid lists none to ask from), as if it had been taken from a
+-- corpse: it is found again by its id wherever it has moved. Returns the drop's id, or nil and why:
+-- "already" (a drop holds that copy), "practice", "quiet" (not a guild run), "no raid" (none
+-- selected), "unread" (the bags can't be read), or "gone" (not in the bags now, or no longer
+-- addable: its id shared, its trade time run out).
+function Drops.Adopt(guid, boss)
+  for _, drop in pairs(store(false).items) do
+    if guid ~= nil and drop.copy == guid then return nil, "already" end
+  end
+  if ns.Practice() then return nil, "practice" end
+  if ns.Selection.IsQuiet() then return nil, "quiet" end
+  local raid = ns.Attribution.Raid()
+  if not raid then return nil, "no raid" end
+  local bags = readBags()
+  if not bags then return nil, "unread" end
+  local copy
+  for _, c in ipairs(addable(bags)) do
+    if c.guid == guid then copy = c end
+  end
+  if not copy then return nil, "gone" end
+  local data = store(true)
+  local n = data.next
+  data.next = n + 1
+  local id = "dr-" .. n
+  local drop = { id = id, n = n, raid = raid, boss = boss, item = copy.item, link = copy.link,
+    corpse = ADOPTED .. guid, index = 1, seen = time(), state = HELD }
+  place(drop, copy)
+  data.items[id] = drop
+  noteTrade(drop)
+  ns.Log("Drops: added " .. tostring(copy.link or copy.item) .. " from the bags as " .. id .. ".")
+  changed()
+  return id
+end
+
 -- The copies of the drop's item in the bags now, as ids, or nil when a copy has no id or the bags
 -- can't be read.
 local function copiesNow(drop)
@@ -596,10 +686,12 @@ function Drops.TimeLeft(id)
 end
 
 -- The group noted at the kill this drop came from: { at, names, complete, size }, or nil when unknown (no
--- boss, no kill of it noted, or a kill noted only after the drop was seen).
+-- boss, no kill of it noted, a kill noted only after the drop was seen, or a drop added from the bags,
+-- whose kill is the loot master's guess).
 function Drops.Group(id)
   local drop = get(id)
   if not drop or not drop.boss then return nil end
+  if type(drop.corpse) == "string" and drop.corpse:sub(1, #ADOPTED) == ADOPTED then return nil end
   local kill = ((ns.db.drops.kills or {})[drop.raid] or {})[drop.boss]
   if kill and kill.at <= drop.seen then
     return { at = kill.at, names = copyOf(kill.names), complete = kill.complete, size = kill.size }
