@@ -462,6 +462,17 @@ describe("the loot list", function()
       for _, line in ipairs(out) do assert.is_true(#line <= 255) end
     end)
 
+    it("cuts a long soft reserve roll-off list as the row's answer does", function()
+      local many = {}
+      for i = 1, 7 do many[i] = holder("Player" .. i .. " Name", "SR")
+        table.insert(wow.state.group, many[i].char)
+      end
+      load({ reserves = { [1] = many }, generated = 1791990100 })
+      hold(1)
+      local out = table.concat(ns.Loot.AnnounceLines(), "; ", 2)
+      assert.equal(link(1) .. " (SR: Player1 Name, Player2 Name and 5 more)", out)
+    end)
+
     it("lists a copy of an item once per copy", function()
       hold(7)
       hold(7, "c1", 2)

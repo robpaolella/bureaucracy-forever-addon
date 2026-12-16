@@ -1280,7 +1280,12 @@ function Loot.AnnounceEntry(row)
   local tag = (row.kind == "hr" or row.kind == "hrroll") and "HR"
     or (row.kind == "sr" or row.kind == "srroll") and "SR" or nil
   if tag and row.names and #row.names > 0 then
-    return row.link .. " (" .. tag .. ": " .. table.concat(row.names, ", ") .. ")", row.link
+    local names = table.concat(row.names, ", ")
+    -- A soft reserve roll-off's long list is cut as the row's answer cuts it.
+    if row.kind == "srroll" and #row.names > MORE_AFTER then
+      names = row.names[1] .. ", " .. row.names[2] .. " and " .. (#row.names - 2) .. " more"
+    end
+    return row.link .. " (" .. tag .. ": " .. names .. ")", row.link
   end
   return row.link, row.link
 end
