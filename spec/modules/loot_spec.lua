@@ -3952,6 +3952,90 @@ describe("the loot list", function()
         assert.same({ TESSALY, 42 }, { ops()[1].char, ops()[1].roll })
       end)
 
+      -- The line in the roll table for a name, after the rows are drawn.
+      local function lineOf(name)
+        local part = drawn()[1].inset.rollPart
+        for i = 1, part.shown do
+          if part.lines[i].entry.name == name then return part.lines[i] end
+        end
+      end
+
+      it("shows Don't count on each rolled line and none on a player yet to roll (#384)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        assert.equal("Don't count", lineOf(SEFA).void.label:GetText())
+        assert.is_true(lineOf(SEFA).void:IsShown() and lineOf(TESSALY).void:IsShown())
+        assert.is_false(lineOf(DORAN).void:IsShown())
+        assert.is_false(lineOf(SEFA).voidTag:IsShown())
+      end)
+
+      it("voids a roll: greyed and tagged, Count it in its place, the winner moves on (#384)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        press(lineOf(SEFA).void)
+        local line = lineOf(SEFA)
+        assert.equal("Count it", line.void.label:GetText())
+        assert.equal("Not counted by you", line.voidTag:GetText())
+        assert.is_true(line.voidTag:IsShown())
+        assert.equal(TESSALY, drawn()[1].inset.rollPart.lines[1].entry.name)
+        assert.same({ "Award to Tessaly", "More" }, words(drawn()[1]))
+        assert.is_false(drawn()[1].inset.rollPart.lines[3].fill:IsShown())
+        press(line.void)
+        assert.equal("Don't count", lineOf(SEFA).void.label:GetText())
+        assert.same({ "Award to Sefa", "More" }, words(drawn()[1]))
+      end)
+
+      it("leaves a voided roll out of a done roll-off and a tie (#384)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        rolled(DORAN, 87)
+        assert.equal("tie", ns.Loot.Roll(ns.Loot.Rows()[1]).state)
+        press(lineOf(DORAN).void)
+        assert.equal("done", ns.Loot.Roll(ns.Loot.Rows()[1]).state)
+        assert.same({ "Award to Sefa", "More" }, words(drawn()[1]))
+      end)
+
+      it("loses a voided player's pick, and can't pick them (#384)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        assert.is_true(ns.Loot.PickRoll(drawn()[1].key, TESSALY))
+        press(lineOf(TESSALY).void)
+        assert.is_false(ns.Loot.PickRoll(drawn()[1].key, TESSALY))
+        assert.same({ "Award to Sefa", "More" }, words(drawn()[1]))
+        press(lineOf(TESSALY).void)
+        assert.same({ "Award to Sefa", "More" }, words(drawn()[1]))
+      end)
+
+      it("awards the next highest after a void (#384)", function()
+        rolled(SEFA, 87)
+        rolled(TESSALY, 42)
+        press(lineOf(SEFA).void)
+        press(drawn()[1].roll)
+        assert.same({ TESSALY, 42 }, { ops()[1].char, ops()[1].roll })
+      end)
+
+      it("says why Count it is refused while they have another counted roll (#384)", function()
+        rolled(SEFA, 87)
+        press(lineOf(SEFA).void)
+        rolled(SEFA, 10)
+        assert.equal("Don't count", lineOf(SEFA).void.label:GetText())
+        assert.same({ nil, "already counted" }, { ns.Loot.CountRoll(drawn()[1].key, SEFA, true) })
+        assert.equal("Already has a counted roll.", ns.Loot.Note(drawn()[1].key))
+      end)
+
+      it("greys the button for anyone but the loot master (#384)", function()
+        rolled(SEFA, 87)
+        assert.is_true(lineOf(SEFA).void:IsEnabled())
+        wow.state.lootMethod = { "master", 2, 2 }
+        wow.state.group[2] = CORWIN
+        assert.is_false(ns.Popup.IsLootMaster())
+        assert.same({ nil, "not ready" }, { ns.Loot.CountRoll(ns.Loot.Rows()[1].key, SEFA, false) })
+        assert.same({}, ns.Rolls.Result(id).voided)
+        -- Another officer's view has no roll table at all, so no button to press.
+        open()
+        for _, r in ipairs(drawn()) do assert.is_false(r.inset:IsShown() and r.inset.rolling == true) end
+      end)
+
       it("Stop ends it: the row asks to start again, and Call again calls it once more", function()
         rolled(SEFA, 87)
         press(drawn()[1].inset.rollPart.stop)
@@ -4124,6 +4208,14 @@ describe("the loot list", function()
         assert.is_false(part.lines[1].roll:IsShown())
         assert.equal("Chat showed the rolls as hidden in the fight. Type each one in; the highest is chosen."
           .. " A roll you leave empty counts as not rolled.", part.hint:GetText())
+      end)
+
+      it("shows no Don't count button: a typed roll is cleared instead (#384)", function()
+        type(SEFA, "50")
+        local part = row.inset.rollPart
+        for i = 1, part.shown do assert.is_false(part.lines[i].void:IsShown()) end
+        assert.same({ nil, "hidden" }, { ns.Loot.CountRoll(row.key, SEFA, false) })
+        assert.equal("The rolls are hidden: clear the box instead.", ns.Loot.Note(row.key))
       end)
 
       it("has nothing to award until a roll is typed in", function()

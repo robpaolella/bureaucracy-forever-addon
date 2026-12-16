@@ -21,6 +21,7 @@ local REASON_SECOND = "second roll, the first counts"
 local REASON_RANGE = "not a 1-100 roll"
 local REASON_RANGE_OPEN = "not a 1-100 or 1-99 roll"
 local REASON_EARLY = "rolled before the call"
+local REASON_VOIDED = "not counted by the loot master"
 
 local bare = ns.Rules.Bare
 
@@ -146,6 +147,7 @@ end
 local function begin(off, everyone)
   calls = calls + 1
   off.round, off.call, off.counted, off.ignored, off.passed, off.hidden = 1, calls, {}, {}, {}, false
+  off.voided = {}
   off.at = time()
   off.everyone = everyone
   for _, e in ipairs(early) do
@@ -293,6 +295,7 @@ function Rolls.Reroll(slot, item)
   local _, _, group = topOf(off)
   off.tieSpec = group
   off.round, off.counted, off.eligible, off.tiedOnly = off.round + 1, {}, tied, true
+  off.voided = {}
   off.over, off.call, off.passed, off.interrupted = false, calls, {}, nil
   off.at = time()
   current = off
@@ -311,7 +314,9 @@ end
 -- was called or last re-rolled, the clock's seconds), over (it no
 -- longer reads rolls), entries (each: name, roll or nil while waiting, passed; for an open roll, the
 -- players who rolled), rolled, total (nil for an open roll), passed (the names that passed this call),
--- ignored (each: name, roll, reason), winner (the highest roll, main spec before off spec on an open
+-- ignored (each: name, roll, reason; a roll the loot master voided is here too), voided (the names
+-- whose latest roll was voided and who have no counted one: their entries carry voided and the voided
+-- roll), winner (the highest roll, main spec before off spec on an open
 -- roll, whose entries carry spec "MS" or "OS" and which gives topSpec, the winning group; nil on a tie
 -- or when hidden), tie
 -- (the tied names, or nil), hidden (a roll arrived hidden: pick from entries), forKey (the not
@@ -323,13 +328,20 @@ function Rolls.Result(slot, item)
   local result = { slot = off.slot, drop = off.drop, item = off.item, link = off.link, kind = off.kind,
     round = off.round, call = off.call, at = off.at, over = off.over == true, entries = {},
     rolled = #off.counted, ignored = {}, passed = {}, hidden = off.hidden, forKey = off.forKey,
-    interrupted = off.interrupted == true }
+    interrupted = off.interrupted == true, voided = {} }
   for _, name in ipairs(off.passed) do result.passed[#result.passed + 1] = name end
   for i, e in ipairs(off.ignored) do result.ignored[i] = e end
-  local byName, specOf = {}, {}
+  local byName, specOf, voidedOf = {}, {}, {}
   for _, r in ipairs(off.counted) do
     byName[bare(r.name)] = r.roll
     specOf[bare(r.name)] = r.spec
+  end
+  for _, r in ipairs(off.voided or {}) do
+    result.ignored[#result.ignored + 1] = { name = r.name, roll = r.roll, reason = REASON_VOIDED }
+    if not byName[bare(r.name)] then
+      voidedOf[bare(r.name)] = r
+      result.voided[#result.voided + 1] = r.name
+    end
   end
   local names = off.eligible
   if not names then
@@ -338,11 +350,16 @@ function Rolls.Result(slot, item)
       for _, n in ipairs(off.everyone) do names[#names + 1] = n end
     else
       for _, r in ipairs(off.counted) do names[#names + 1] = r.name end
+      for _, r in ipairs(off.voided or {}) do
+        if voidedOf[bare(r.name)] == r then names[#names + 1] = r.name end
+      end
     end
   end
   for _, name in ipairs(names) do
-    result.entries[#result.entries + 1] = { name = name, roll = byName[bare(name)],
-      spec = specOf[bare(name)], passed = contains(off.passed, name) or nil }
+    local v = voidedOf[bare(name)]
+    result.entries[#result.entries + 1] = { name = name, roll = byName[bare(name)] or (v and v.roll),
+      spec = specOf[bare(name)] or (v and v.spec), passed = contains(off.passed, name) or nil,
+      voided = v and true or nil }
   end
   if off.eligible then result.total = #off.eligible end
   if not off.hidden then
@@ -378,6 +395,51 @@ function Rolls.Pass(id, name)
   if not contains(off.passed, name) then off.passed[#off.passed + 1] = bare(name) end
   changed()
   return true
+end
+
+-- The loot master does not count one player's roll in a held copy's or a slot's roll-off (its key, as
+-- off.key: a drop's id, or "slot:item"): the roll moves to the voided list, so it is left out of the
+-- winner, the tie and the top roll, and the player may roll again. Returns true, or nil and why: "no
+-- roll-off", "awarded" (it is over, or its copy is no longer waiting), "hidden" (the rolls are typed
+-- in) or "no roll" (nothing counted for them).
+function Rolls.Void(key, name)
+  local off = offs[key]
+  if not off then return nil, "no roll-off" end
+  if off.over or orphaned(off) then return nil, "awarded" end
+  if off.hidden then return nil, "hidden" end
+  for i, r in ipairs(off.counted) do
+    if bare(r.name) == bare(name) then
+      table.remove(off.counted, i)
+      off.voided = off.voided or {}
+      for j, v in ipairs(off.voided) do
+        if bare(v.name) == bare(name) then table.remove(off.voided, j) break end
+      end
+      off.voided[#off.voided + 1] = r
+      changed()
+      return true
+    end
+  end
+  return nil, "no roll"
+end
+
+-- Counts a voided roll again. Returns true, or nil and why: "no roll-off", "awarded", "no roll" (none
+-- voided for them) or "already counted" (they have another counted roll).
+function Rolls.Unvoid(key, name)
+  local off = offs[key]
+  if not off then return nil, "no roll-off" end
+  if off.over or orphaned(off) then return nil, "awarded" end
+  for _, r in ipairs(off.counted) do
+    if bare(r.name) == bare(name) then return nil, "already counted" end
+  end
+  for i, v in ipairs(off.voided or {}) do
+    if bare(v.name) == bare(name) then
+      table.remove(off.voided, i)
+      off.counted[#off.counted + 1] = v
+      changed()
+      return true
+    end
+  end
+  return nil, "no roll"
 end
 
 -- The officer is done with a row's roll-off (the item went another way): it stops reading rolls and

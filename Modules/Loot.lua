@@ -98,6 +98,7 @@ Loot.GROUP_PILL, Loot.WHICH_PILL = "Group not fully known", "Which copy?"
 Loot.START_ROLL, Loot.START_OPEN, Loot.OPEN_INSTEAD = "Start roll-off", "Start open roll",
   "Start an open roll instead"
 Loot.REROLL, Loot.CALL_AGAIN, Loot.STOP = "Re-roll the tie", "Call again", "Stop"
+Loot.DONT_COUNT, Loot.COUNT_IT, Loot.NOT_COUNTED = "Don't count", "Count it", "Not counted by you"
 Loot.ROLL_FIGHT = "Rolls are hidden in a boss fight. Start it when the fight ends."
 Loot.ROLL_FIGHT_AGAIN = "Rolls are hidden in a boss fight. Call it again when the fight ends."
 Loot.ROLL_BUSY = "Another roll-off is reading rolls. Finish or stop it first."
@@ -117,7 +118,9 @@ Loot.ROLL_HEADINGS = { hr = "Hard reserve roll-off", sr = "Soft reserve roll-off
 Loot.ROLL_PILLS = { called = { "neutral", "Rolling" }, done = { "neutral", "Rolled" },
   tie = { "warn", "Tie" }, hidden = { "warn", "Rolls hidden" } }
 Loot.ROLL_REFUSALS = { ["another roll"] = Loot.ROLL_BUSY, ["line too long"] = "The call is too long for a"
-  .. " chat line.", ["no tie"] = "Nobody is tied now.", ["no roll-off"] = "That roll-off has ended." }
+  .. " chat line.", ["no tie"] = "Nobody is tied now.", ["no roll-off"] = "That roll-off has ended.",
+  ["awarded"] = "That roll-off has ended.", ["already counted"] = "Already has a counted roll.",
+  ["hidden"] = "The rolls are hidden: clear the box instead.", ["no roll"] = "There is no roll to change." }
 -- Loot council (#233), in design B's words; the waiting and refusal lines aren't drawn there.
 Loot.COUNCIL = "Loot council"
 Loot.COUNCIL_PRACTICE = "Not in practice mode: nothing is sent to the council."
@@ -915,15 +918,18 @@ function Loot.Roll(row)
     local roll = hidden and typedRoll(text) or e.roll
     local h = holders[bareOf(e.name)]
     local spec = roll and r.kind == "open" and (hidden and "MS" or e.spec) or nil
-    local entry = { name = e.name, roll = roll, spec = spec, passed = e.passed, text = text,
+    local voided = not hidden and e.voided or nil
+    local entry = { name = e.name, roll = roll, spec = spec, passed = e.passed, text = text, voided = voided,
       mark = h and h.kind or nil,
       won = wonTonight(row.raid, e.name), user = row.users and row.users[bareOf(e.name)] or nil }
     entry.bad = hidden and text ~= "" and roll == nil or nil
     anyBad = anyBad or entry.bad == true
     waiting = waiting or (roll == nil and not e.passed)
-    if roll and (rankOf(entry) > bestRank or (rankOf(entry) == bestRank and roll > best)) then
+    -- A voided roll is left out of the winner, the tie and the top roll.
+    local counts = roll and not voided
+    if counts and (rankOf(entry) > bestRank or (rankOf(entry) == bestRank and roll > best)) then
       best, top, bestRank = roll, { entry }, rankOf(entry)
-    elseif roll and rankOf(entry) == bestRank and roll == best then
+    elseif counts and rankOf(entry) == bestRank and roll == best then
       top[#top + 1] = entry
     end
     entries[i] = entry
@@ -933,6 +939,7 @@ function Loot.Roll(row)
     for i, e in ipairs(entries) do order[e] = i end
     table.sort(entries, function(a, b)
       if (a.roll ~= nil) ~= (b.roll ~= nil) then return a.roll ~= nil end
+      if (a.voided ~= nil) ~= (b.voided ~= nil) then return a.voided == nil end
       if a.roll and rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
       if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
       return order[a] < order[b]
@@ -956,7 +963,7 @@ function Loot.Roll(row)
   local pick = rollState.picked[row.key]
   if state == "called" or state == "done" then
     for _, e in ipairs(entries) do
-      if pick and e.roll and bareOf(e.name) == bareOf(pick) then view.winner = e end
+      if pick and e.roll and not e.voided and bareOf(e.name) == bareOf(pick) then view.winner = e end
     end
   end
   if not view.winner and #top == 1 then view.winner = top[1] end
@@ -1015,7 +1022,7 @@ function Loot.PickRoll(key, name)
   local view = row and Loot.Roll(row)
   if not view or (view.state ~= "called" and view.state ~= "done") then return false end
   for _, e in ipairs(view.entries) do
-    if e.roll and bareOf(e.name) == bareOf(name) then
+    if e.roll and not e.voided and bareOf(e.name) == bareOf(name) then
       local same = rollState.picked[key] ~= nil and bareOf(rollState.picked[key]) == bareOf(name)
       rollState.picked[key] = not same and e.name or nil
       ns.Window.Refresh()
@@ -1023,6 +1030,34 @@ function Loot.PickRoll(key, name)
     end
   end
   return false
+end
+
+-- The loot master does not count (count false: counts again) a player's roll in a row's roll-off. Only
+-- the loot master, and not while the rolls are hidden. Returns true, or nil and why, leaving the
+-- refusal in the row.
+function Loot.CountRoll(key, name, count)
+  local row = rowOf(key)
+  if not row then return nil, "changed" end
+  local view = Loot.Roll(row)
+  local done, why
+  if not ns.Popup.IsLootMaster() then why = "not ready"
+  elseif not view then why = "no roll-off"
+  elseif view.state == "hidden" then why = "hidden"
+  else
+    local id = row.drop or (row.slot .. ":" .. row.item)
+    if count then done, why = ns.Rolls.Unvoid(id, name) else done, why = ns.Rolls.Void(id, name) end
+  end
+  if done then
+    local pick = rollState.picked[key]
+    if not count and pick and bareOf(pick) == bareOf(name) then rollState.picked[key] = nil end
+    notes[key] = nil
+  else
+    notes[key] = Loot.ROLL_REFUSALS[why] or refusal(why)
+    ns.Log("Loot: " .. (count and "count" or "don't count") .. " on " .. tostring(row.link) .. " refused: "
+      .. tostring(why))
+  end
+  ns.Window.Refresh()
+  return done, why
 end
 
 -- A roll-off button was clicked ("start", "open" (More's Start an open roll instead), "call" (Call
@@ -1709,6 +1744,11 @@ local function newRollLine(part, row)
   line.roll = Kit.Text(line, "body", "fg-2")
   line.ms, line.os = Kit.Tag(line, "MS"), Kit.Tag(line, "OS")
   line.won = Kit.Text(line, "body", "fg-2")
+  line.voidTag = Kit.Text(line, "help", "fg-3")
+  line.void = KitControls.Button(line, "quiet", Loot.DONT_COUNT, { small = true, ground = "ink-850",
+    onClick = function()
+      if line.entry then Loot.CountRoll(row.key, line.entry.name, line.entry.voided ~= nil) end
+    end })
   line.field = KitControls.Field(line, MINI.fieldWidth, {})
   line.field:HookScript("OnTextChanged", function(self, byUser)
     if byUser and line.entry then Loot.TypeRoll(row.key, line.entry.name, self:GetText()) end
@@ -1769,12 +1809,25 @@ local function rollWords(row, roll)
     line.ms:SetShown(not hidden and e.spec == "MS")
     line.os:SetShown(not hidden and e.spec == "OS")
     line.won:SetShown(not hidden)
+    local canVoid = not hidden and e.roll ~= nil
+    line.void:SetShown(canVoid)
+    line.voidTag:SetShown(canVoid and e.voided ~= nil)
+    if canVoid then
+      Kit.SetText(line.void.label, e.voided and Loot.COUNT_IT or Loot.DONT_COUNT)
+      Kit.SetText(line.voidTag, Loot.NOT_COUNTED)
+      local reason = not ns.Popup.IsLootMaster() and Loot.ONLY_LM or nil
+      if reason then
+        KitControls.DisableButton(line.void, reason, "tooltip")
+      elseif line.void.reason then
+        KitControls.EnableButton(line.void)
+      end
+    end
     line.field:SetShown(hidden)
     if hidden then
       if line.field:GetText() ~= e.text then line.field:SetText(e.text) end
     else
       Kit.SetText(line.roll, e.roll and tostring(e.roll) or (e.passed and "Passed" or "Not rolled yet"))
-      line.roll:SetTextColor(Kit.Color(e.roll and "fg-2" or "fg-3"))
+      line.roll:SetTextColor(Kit.Color(e.roll and not e.voided and "fg-2" or "fg-3"))
       Kit.SetText(line.won, tostring(e.won))
     end
     line:Show()
@@ -1944,6 +1997,14 @@ local function layRollPart(inset)
       line.field:ClearAllPoints()
       line.field:SetPoint("RIGHT", line, "RIGHT", -MINI.sides, 0)
     else
+      -- Don't count / Count it sits left of the spec tag, with its note to the left of it.
+      local w = Kit.Width(line.void.label)
+      if not w then return false end
+      line.void:SetWidth(w + 2 * Kit.size.buttonSmall.sides)
+      line.void:ClearAllPoints()
+      line.void:SetPoint("RIGHT", line, "LEFT", rollRight - 90, 0)
+      line.voidTag:ClearAllPoints()
+      line.voidTag:SetPoint("RIGHT", line.void, "LEFT", -Kit.space.controls, 0)
       line.roll:ClearAllPoints()
       line.roll:SetJustifyH("RIGHT")
       line.roll:SetPoint("RIGHT", line, "LEFT", rollRight, 0)
