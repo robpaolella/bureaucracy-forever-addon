@@ -117,6 +117,7 @@ function ns.SetPractice(on)
     ns.OutsideHandout.DropPractice()
     ns.TestDrop.Close() -- a Test drop's awards are practice ones: it ends with practice mode
   end
+  ns.Notice.CheckMasterLoot()
   ns.Window.Refresh()
 end
 

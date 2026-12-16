@@ -406,6 +406,7 @@ function Sync.Choose(choice)
   local current = ns.Selection.Status().activeRaid
   local _, why = ns.Selection.ChooseRaid(choice)
   if why == "needs confirmation" then return switchQuestion(choice, current) end
+  ns.Notice.CheckMasterLoot()
 end
 
 function Sync.Remove(raidId)
