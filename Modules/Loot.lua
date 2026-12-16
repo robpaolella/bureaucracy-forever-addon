@@ -924,7 +924,7 @@ function Loot.Roll(row)
       won = wonTonight(row.raid, e.name), user = row.users and row.users[bareOf(e.name)] or nil }
     entry.bad = hidden and text ~= "" and roll == nil or nil
     anyBad = anyBad or entry.bad == true
-    waiting = waiting or (roll == nil and not e.passed)
+    waiting = waiting or voided ~= nil or (roll == nil and not e.passed) -- a voided player may roll again
     -- A voided roll is left out of the winner, the tie and the top roll.
     local counts = roll and not voided
     if counts and (rankOf(entry) > bestRank or (rankOf(entry) == bestRank and roll > best)) then
