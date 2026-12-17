@@ -494,16 +494,21 @@ describe("the window", function()
         local frame = open(ns)
         wow.slash("/bf practice")
         wow.bossFight(true)
+        wow.advance(1) -- the fonts load and the pills and links take their widths
         local W = ns.Window
         for _, size in ipairs({ 60, 140 }) do
           assert.is_true(W.SetWindowSize(size))
           -- The header is laid out in the window's own units, so the scale changes nothing; measure it
           -- anyway at both ends. Left: the wordmark and links; right: the close mark and the pills.
           local left = 18 + 149 + 28
-          for _, key in ipairs(W.Sections()) do left = left + W.links[key]:GetWidth() + 4 end
+          for _, key in ipairs(W.Sections()) do
+            assert.is_true(W.links[key]:GetWidth() > 24)
+            left = left + W.links[key]:GetWidth() + 4
+          end
           local right = 10 + W.close:GetWidth()
           for _, pill in ipairs({ W.pills.officer, W.pills.practice, W.pills.fight }) do
             assert.is_true(pill:IsShown())
+            assert.is_true(pill:GetWidth() > 16)
             right = right + 8 + pill:GetWidth()
           end
           assert.is_true(left < frame:GetWidth() - 2 - right, size .. "%: links end " .. left
