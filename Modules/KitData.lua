@@ -64,9 +64,9 @@ function Kit.StatusPill(parent, tone, word)
   return Kit.Pill(parent, tone, word, true)
 end
 
-local ROLE_TONES = { Officer = "officer", Council = "council", Member = "neutral" }
+local ROLE_TONES = { ["Officer or Raid Lead"] = "officer", Council = "council", Member = "neutral" }
 
--- A role pill: "Officer", "Council" or "Member".
+-- A role pill: "Officer or Raid Lead", "Council" or "Member".
 function Kit.RolePill(parent, role)
   local tone = ROLE_TONES[role]
   if not tone then error("Kit.RolePill: no role " .. tostring(role), 2) end

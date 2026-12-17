@@ -302,7 +302,7 @@ describe("the loot master handover notice", function()
       masterIs(0)
       assert.are.same({ title = "You're now the loot master",
         text = "Corwin Ashdown's 9 awards for Hyjal Summit are loaded as history. Your add-on now hands out "
-          .. "and records awards, and other officers' add-ons follow you. Items Corwin still holds stay on "
+          .. "and records awards, and other officers' and Raid Leads' add-ons follow you. Items Corwin still holds stay on "
           .. "their To trade list.", actions = { "OK", "Open Loot" } }, drawn(N))
       assert.are.same({ "secondary", "primary" }, { N.notice.actions[1].kind, N.notice.actions[2].kind })
     end)

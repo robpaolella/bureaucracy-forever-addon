@@ -15,7 +15,7 @@ The loot session's messages (`BFSESS1`) have their own rules, below, the loot co
 
 ## Who is an officer
 
-A raid's officers are its snapshot's `officers` list. The sender of a message is the name the game reports for it
+A raid's officers are its snapshot's `officers` list. The list holds officers and in-guild Raid Leads together, with no rank (ADDON-SPEC, "Officers"), so the add-on treats them alike and its words say "officer or Raid Lead" (the header's role pill reads "Officer or Raid Lead"). The sender of a message is the name the game reports for it
 (`CHAT_MSG_ADDON`'s sender), never a name written inside it; names match as "First Last", with any `-Realm` dropped
 (`Rules.Bare`), the same way a sender is matched to the group. `Roles.IsOfficer(name, raidId)` answers it.
 

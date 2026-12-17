@@ -63,7 +63,8 @@ function Hub.Receive(prefix, body, sender)
   if version > 1 then
     if not noticed[version] then
       noticed[version] = true
-      ns.Print("an officer's add-on in your group is newer than yours (sync version " .. version
+      ns.Print("an officer's or Raid Lead's add-on in your group is newer than yours (sync version "
+        .. version
         .. "): update Bureaucracy Forever to keep awards in sync.")
     end
     return

@@ -470,8 +470,8 @@ local function listing(raids, id, name)
   end
   if next(set) then return PICK_LEAD end
   return nil, "No raid event is set for " .. plain(name) .. " (instance " .. tostring(id) .. "). If this "
-    .. "is a custom raid, an officer can enter " .. tostring(id) .. " as its In-game instance number on the "
-    .. "guild site."
+    .. "is a custom raid, an officer or Raid Lead can enter "
+    .. tostring(id) .. " as its In-game instance number on the guild site."
 end
 
 -- "Your 12 Molten Core awards stay with that raid and are still sent to the site.", or nil with none.

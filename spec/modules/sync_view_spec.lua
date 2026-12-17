@@ -341,7 +341,7 @@ describe("the Sync tab's data", function()
         assert.are.equal("raid00001", ns.Selection.Status().activeRaid)
         assert.are.equal("Switch the raid to |cffffffffOnyxia's Lair · " .. DAY .. "|r?", question.title)
         assert.are.equal("You have 2 awards for Molten Core. They stay with that raid and are still sent "
-          .. "to the site. Every officer in the group switches too.", question.text)
+          .. "to the site. Every officer or Raid Lead in the group switches too.", question.text)
         assert.are.equal("Switch", question.yes)
         assert.are.equal("Keep Molten Core", question.no)
         question.apply()
@@ -352,7 +352,7 @@ describe("the Sync tab's data", function()
         ns.Selection.ChooseRaid("raid00001")
         made()
         assert.are.equal("You have 1 award for Molten Core. It stays with that raid and is still sent to "
-          .. "the site. Every officer in the group switches too.", Sync.Choose("raid00002").text)
+          .. "the site. Every officer or Raid Lead in the group switches too.", Sync.Choose("raid00002").text)
       end)
 
       it("doesn't ask when the raid left has no awards", function()

@@ -51,20 +51,21 @@ Loot.EMPTY = {
   noReserves = { "No reserves in this raid", "Nobody has reserved an item for %s. Load the raid's latest"
     .. " reserves in Settings, under Site connection." },
   notOfficer = { "Nothing to show",
-    "%s isn't an officer, so their drops, awards and trades don't reach your add-on." },
+    "%s isn't an officer or Raid Lead, so their drops, awards and trades don't reach your add-on." },
 }
 
 -- Design B's notes, in its words.
 Loot.FIGHT = { "Boss fight.", "Awards you make now are announced in raid chat when it ends, and items"
   .. " you send to the loot council reach it then. Roll-offs wait for the end of the fight." }
 Loot.NO_SNAPSHOT = "No reserves are loaded, so every item is an open roll and awards stay on this"
-  .. " computer: they aren't sent to the other officers or the site. Load the raid's reserves in Settings"
+  .. " computer: they aren't sent to the other officers and Raid Leads or the site. Load the raid's reserves"
+  .. " in Settings"
   .. " to send them."
 -- Another officer's note over the loot master's drops, in design B's officer-view words (#310).
 Loot.VIEWER = "%s is the loot master. You see what they see; only they can award."
-Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer.",
-  "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer the loot"
-    .. " master." }
+Loot.NOT_OFFICER = { "%s is the loot master but isn't an officer or Raid Lead.",
+  "Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer or Raid Lead"
+    .. " the loot master." }
 -- Take all's panel and note when master loot is off, in design B's words (#297).
 Loot.BY_HAND = "Master loot is off, so Take all can't run. Loot the items yourself: each shows here once"
   .. " it's in your bags, ready to award."
@@ -2531,8 +2532,8 @@ end
 -- Loot.PickChoice and Loot.PostCorrection are what a click does. Only the loot master's actions are
 -- enabled. Pick winner's picker is drawn from Popup.Picker; design B doesn't show it, so it is built
 -- from the toolkit's pickers, menus, fields and buttons, under its row.
-Loot.AWARDS_HINT = "Every award for %s tonight, sent to the other officers and, through the helper,"
-  .. " to the site."
+Loot.AWARDS_HINT = "Every award for %s tonight, sent to the other officers and Raid Leads and, through the"
+  .. " helper, to the site."
 Loot.AWARDS_RUN = "this run"
 Loot.STATUS = {
   trade = { "warn", "To trade" }, given = { "ok", "Handed over" }, notconf = { "warn", "Not confirmed" },

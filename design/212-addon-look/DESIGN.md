@@ -171,7 +171,7 @@ immediate: the site's 120 ms fades aren't needed in the game.
   down 1. Sizes: normal and small.
 - **Pills** (site: `StatusPill`, `RankBadge`, the loot pages' HR and SR pills): full round,
   line and wash in the tone's colours. Status: ok, warn, stop, neutral (dot and word). Role:
-  Officer (sand), Council (teal), Member (neutral). HR (sand) and SR (teal), as on the site's
+  Officer or Raid Lead (sand), Council (teal), Member (neutral). HR (sand) and SR (teal), as on the site's
   reserves. Practice: warn with a dot.
 - **Tag** (site: `Tag`): radius 2, `ink-700` fill, `line-strong` line, `fg-2` 11 semibold.
   For plain labels such as "Disenchant/bank"; never an action.
@@ -222,7 +222,7 @@ immediate: the site's 120 ms fades aren't needed in the game.
   kept through `/reload`. Esc closes it; `/bf` opens or closes it; the minimap button
   opens or closes it. A 1-unit `line-strong` border on `ink-950`, radius 8, no shadow.
 - Sections: Loot, Group, Settings, with room for more. Members' mode hides Group.
-  The header shows the player's role (Officer, Council or Member) and Practice when it's on.
+  The header shows the player's role (Officer or Raid Lead, Council or Member) and Practice when it's on.
 - **Navigation**, the site's header (Robert's pick, 2026-12-11): a 52 `ink-900` header with
   the wordmark (30 high) and the section links, Archivo Medium 14, `fg-2`, the selected one
   `fg` with a 2-unit `sand` underline (site: Navigation, 72 header scaled down). On the

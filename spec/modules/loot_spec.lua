@@ -1033,15 +1033,18 @@ describe("the loot list", function()
       local loot = ns.Loot.drawn
       assert.is_true(loot.notOfficer:IsShown())
       assert.is_false(loot.viewer:IsShown())
-      assert.equal(WARN .. BRANNOC .. " is the loot master but isn't an officer.|r Their awards aren't"
-        .. " recorded or sent to the site. Ask the raid leader to make an officer the loot master.",
+      assert.equal(WARN .. BRANNOC .. " is the loot master but isn't an officer or Raid Lead.|r"
+        .. " Their awards aren't recorded or sent to the site. Ask the raid leader to make an officer or Raid"
+        .. " Lead the loot master.",
         loot.notOfficer.text:GetText())
       assert.is_true(section.empty:IsShown())
       assert.equal("Nothing to show", section.empty.title:GetText())
-      assert.equal(BRANNOC .. " isn't an officer, so their drops, awards and trades don't reach your add-on.",
+      assert.equal(BRANNOC .. " isn't an officer or Raid Lead, so their drops, awards and trades don't reach"
+        .. " your add-on.",
         section.empty.sentence:GetText())
       assert.equal("0", loot.tabs.segments[1].count:GetText())
-      assert.equal("Loot master: " .. BRANNOC .. " (not an officer)", strip(section.master:GetText()))
+      assert.equal("Loot master: " .. BRANNOC .. " (not an officer or Raid Lead)",
+        strip(section.master:GetText()))
     end)
   end)
 
@@ -2587,8 +2590,8 @@ describe("the loot list", function()
         awardsTab()
         local hint = ns.Loot.drawn.hint
         assert.is_true(hint:IsShown())
-        assert.equal("Every award for Hyjal Summit tonight, sent to the other officers and, through the"
-          .. " helper, to the site.", hint:GetText())
+        assert.equal("Every award for Hyjal Summit tonight, sent to the other officers and Raid Leads and,"
+          .. " through the helper, to the site.", hint:GetText())
       end)
 
       it("groups by boss in the order of the kills, whatever order the awards were made in", function()

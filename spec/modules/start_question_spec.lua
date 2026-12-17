@@ -201,8 +201,8 @@ describe("the raid question", function()
       assert.are.same({
         title = "Is this a guild run?",
         lead = "You've entered " .. white("Zul'Gurub") .. " with a raid group.",
-        hint = "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can "
-          .. "enter 309 as its In-game instance number on the guild site.",
+        hint = "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer or "
+          .. "Raid Lead can enter 309 as its In-game instance number on the guild site.",
         rows = { { false, "Molten Core", MC_ROW[2] }, picked(false, ONY_ROW),
           picked(false, OFF_ROW) },
         buttons = { { "Decide later", true }, { "Start", false } },
@@ -522,9 +522,9 @@ describe("the raid question", function()
       local v = view()
       assert.are.same({ "Bureaucracy Forever",
         "You've entered " .. white("Zul'Gurub") .. ". Which raid event is this?",
-        "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer can enter "
-        .. "309 as its In-game instance number on the guild site. Your 12 Molten Core awards stay "
-        .. "with that raid and are still sent to the site." }, { v.title, v.lead, v.hint })
+        "No raid event is set for Zul'Gurub (instance 309). If this is a custom raid, an officer or "
+        .. "Raid Lead can enter 309 as its In-game instance number on the guild site. Your 12 Molten Core "
+        .. "awards stay with that raid and are still sent to the site." }, { v.title, v.lead, v.hint })
       assert.are.same({ { "Keep Molten Core", true }, { "Start", false } }, v.buttons)
       pick(2)
       press("Start")
