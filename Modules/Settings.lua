@@ -19,12 +19,13 @@ ns.Settings = Settings
 
 -- Design A's words.
 Settings.CONNECTION, Settings.SYNC, Settings.ADDON = "Site connection", "Raid sync", "This add-on"
-Settings.CONNECTED, Settings.NOT_CONNECTED = "Connected as an officer", "Not connected"
-Settings.FOR_OFFICERS = "For officers: run the helper, or paste Copy reserves from the raid page."
+Settings.CONNECTED, Settings.NOT_CONNECTED = "Connected as an officer or Raid Lead", "Not connected"
+Settings.FOR_OFFICERS = "For officers and Raid Leads: run the helper, or paste Copy reserves from the raid"
+  .. " page."
 Settings.PASTE_LABEL, Settings.PASTE_RESERVES = "Reserves from the site", "Paste reserves"
 Settings.PASTE_HINT = "A newer Copy reserves replaces that raid's reserves. Another raid is added."
 Settings.PLACEHOLDER, Settings.LOAD = "Paste Copy reserves here", "Load"
-Settings.LOAD_HINT = "Loading reserves turns on officer mode."
+Settings.LOAD_HINT = "Loading reserves turns on the officer view for officers and Raid Leads."
 Settings.NOT_RESERVES = "This isn't reserves from the site. On the raid page, choose Copy reserves and"
   .. " paste all of it here."
 Settings.HELPER = "Through the desktop helper. It read %s when you logged in at %s."
@@ -37,14 +38,14 @@ Settings.NO_HELPER = "The helper isn't running, so copy awards out under Raid sy
 Settings.DOWNLOAD = "Download page"
 Settings.RELEASES = "https://github.com/robpaolella/bureaucracy-forever-addon/releases/latest"
 
-Settings.IN_SYNC, Settings.NO_OFFICERS = "In sync with %s", "No other officers"
+Settings.IN_SYNC, Settings.NO_OFFICERS = "In sync with %s", "No other officers or Raid Leads"
 Settings.WAITING, Settings.NOT_GUILD, Settings.NO_RAID = "Waiting for the fight to end", "Not a guild run",
   "No raid chosen"
-Settings.KEYS = { "This run", "Chosen by", "You're in", "Officers" }
+Settings.KEYS = { "This run", "Chosen by", "You're in", "Officers and Raid Leads" }
 Settings.CHOSEN = "%s at %s. Awards from this group go to this raid."
 Settings.NOT_IN = "Not in an instance"
 Settings.SAME = "%s %s the same awards as you."
-Settings.ALONE = "No other officers in the group."
+Settings.ALONE = "No other officers or Raid Leads in the group."
 Settings.CHANGE, Settings.GUILD_AFTER_ALL = "Change raid", "It's a guild run after all"
 Settings.OFF = "The add-on is off for this group until you leave it: nothing is recorded or sent to the site."
 Settings.LOADED = "Loaded raids"
@@ -84,7 +85,7 @@ local PAD = 1 + Kit.space.card           -- a card's line and padding
 local INNER = CONTENT - 2 * PAD          -- a card's content width
 local TITLE, TITLE_GAP, HELP_GAP, BLOCK = 20, 10, 4, 16
 local LABEL, ROW_PAD, ROW_GAP, NOTE_GAP = 16, 10, 2, 14
-local KEY, KEY_GAP, KV_LINE, KV_GAP = 120, 12, 18, 6
+local KEY, KEY_GAP, KV_LINE, KV_GAP = 190, 12, 18, 6
 local PICKER, NOTE_SIDES, NOTE_TOP, MENU = 200, 12, 8, 320
 local RAID_WIDTHS = { 310, 150, 90, 80, 164 }
 local NO_RAID_WIDTHS = { 290, 250, 150, 104 }
@@ -450,7 +451,7 @@ end
 -- it and when, the instance the player is in, and the other officers.
 local function runLines(status, raid, officers)
   local by = status.chosenBy
-  local who = not by and "An officer" or ns.IsPlayer(by) and "You" or named(by)
+  local who = not by and "An officer or Raid Lead" or ns.IsPlayer(by) and "You" or named(by)
   local name, kind, _, _, _, _, _, id = GetInstanceInfo()
   local where = (kind == nil or kind == "none") and Settings.NOT_IN
     or plain(name) .. " (instance " .. tostring(id) .. ")"
@@ -696,7 +697,8 @@ local function syncPill(card, officers)
   elseif #officers == 0 then
     statusPill(card, "neutral", Settings.NO_OFFICERS)
   else
-    statusPill(card, "ok", Settings.IN_SYNC:format(plural(#officers, "officer", "officers")))
+    statusPill(card, "ok",
+      Settings.IN_SYNC:format(plural(#officers, "officer or Raid Lead", "officers or Raid Leads")))
   end
 end
 

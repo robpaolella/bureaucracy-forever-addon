@@ -205,7 +205,7 @@ describe("the window", function()
   end)
 
   describe("in officer mode", function()
-    it("shows Loot, Group and Settings, Loot first, and the Officer pill", function()
+    it("shows Loot, Group and Settings, Loot first, and the Officer or Raid Lead pill", function()
       loadRaid(ns)
       open(ns)
       assert.are.same({ "loot", "group", "settings" }, shownLinks(ns))
@@ -215,7 +215,7 @@ describe("the window", function()
       assert.is_false(ns.Window.links.group.underline:IsShown())
       assert.is_true(ns.Window.pills.officer:IsShown())
       assert.is_false(ns.Window.pills.member:IsShown())
-      assert.are.equal("Officer", ns.Window.pills.officer.text:GetText())
+      assert.are.equal("Officer or Raid Lead", ns.Window.pills.officer.text:GetText())
       -- The role pill sits left of the close mark; Practice and Boss fight are off.
       assert.are.equal(ns.Window.close, ns.Window.pills.officer.points[1].relativeTo)
       assert.is_false(ns.Window.pills.practice:IsShown())
@@ -487,6 +487,34 @@ describe("the window", function()
       assert.are.same(ns.Window.SIZES, { 60, 80, 100, 120, 140 })
       assert.are.same(ns.Kit.size.scales, { 0.6, 0.8, 1.0, 1.2, 1.4 })
     end)
+
+    it("fits the Officer or Raid Lead pill beside the links, Practice and Boss fight at 60% and 140% (#374)",
+      function()
+        loadRaid(ns)
+        local frame = open(ns)
+        wow.slash("/bf practice")
+        wow.bossFight(true)
+        wow.advance(1) -- the fonts load and the pills and links take their widths
+        local W = ns.Window
+        for _, size in ipairs({ 60, 140 }) do
+          assert.is_true(W.SetWindowSize(size))
+          -- The header is laid out in the window's own units, so the scale changes nothing; measure it
+          -- anyway at both ends. Left: the wordmark and links; right: the close mark and the pills.
+          local left = 18 + 149 + 28
+          for _, key in ipairs(W.Sections()) do
+            assert.is_true(W.links[key]:GetWidth() > 24)
+            left = left + W.links[key]:GetWidth() + 4
+          end
+          local right = 10 + W.close:GetWidth()
+          for _, pill in ipairs({ W.pills.officer, W.pills.practice, W.pills.fight }) do
+            assert.is_true(pill:IsShown())
+            assert.is_true(pill:GetWidth() > 16)
+            right = right + 8 + pill:GetWidth()
+          end
+          assert.is_true(left < frame:GetWidth() - 2 - right, size .. "%: links end " .. left
+            .. ", pills start " .. (frame:GetWidth() - 2 - right))
+        end
+      end)
 
     it("refuses any other size, changing nothing", function()
       local frame = open(ns)

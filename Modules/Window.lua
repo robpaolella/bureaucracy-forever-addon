@@ -47,7 +47,7 @@ Window.EMPTY = {
 }
 
 Window.FIGHT = { "Boss fight.",
-  "Messages to other officers and raid chat lines wait until it ends. Nothing is lost." }
+  "Messages to other officers and Raid Leads and raid chat lines wait until it ends. Nothing is lost." }
 Window.PRACTICE = { "Practice mode.",
   "Reserves are made up from your group. Nothing is recorded, announced or sent to the site." }
 Window.NO_MASTER = "No loot master (master loot is off)"
@@ -215,7 +215,7 @@ function Window.Heading()
     local notOfficer = ns.Roles.LootMasterNotOfficer()
     heading.master = "Loot master: " .. classColoured(name)
       .. (ns.IsPlayer(name) and " (you)" or notOfficer and notOfficer == ns.Rules.Bare(name)
-        and " (not an officer)" or "")
+        and " (not an officer or Raid Lead)" or "")
   else
     heading.master = Window.NO_MASTER
   end
@@ -224,7 +224,7 @@ function Window.Heading()
   if raid then
     heading.eyebrow = raid.name
     local by = status.chosenBy
-    local who = not by and "an officer" or ns.IsPlayer(by) and "you" or classColoured(by)
+    local who = not by and "an officer or Raid Lead" or ns.IsPlayer(by) and "you" or classColoured(by)
     heading.run = date("%a %d %b %H:%M", raid.startsAt) .. " · chosen by " .. who
   end
   return heading
@@ -432,7 +432,7 @@ local function build()
 
   Window.close = KitControls.Close(header, function() window:Hide() end)
   Window.close:SetPoint("RIGHT", header, "RIGHT", -RIGHT_PAD, 0)
-  Window.pills.officer = Kit.RolePill(header, "Officer")
+  Window.pills.officer = Kit.RolePill(header, "Officer or Raid Lead")
   Window.pills.member = Kit.RolePill(header, "Member")
   Window.pills.council = Kit.RolePill(header, "Council")
   Window.pills.practice = Kit.StatusPill(header, "warn", "Practice")

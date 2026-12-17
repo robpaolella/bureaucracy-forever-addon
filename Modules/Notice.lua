@@ -187,8 +187,9 @@ function Notice.Handover(previous)
   Notice.Raise("handover", { title = "You're now the loot master",
     text = name .. "'s " .. count .. (count == 1 and " award" or " awards")
       .. (raid and (" for " .. plain(raid.name)) or "") .. (count == 1 and " is" or " are")
-      .. " loaded as history. Your add-on now hands out and records awards, and other officers' "
-      .. "add-ons follow you. Items " .. first .. " still holds stay on their To trade list.",
+      .. " loaded as history. Your add-on now hands out and records awards, and other "
+      .. "officers' and Raid Leads' add-ons follow you. Items "
+      .. first .. " still holds stay on their To trade list.",
     actions = { { words = "OK" },
       { words = "Open Loot", primary = true, onClick = function() ns.Window.Open("loot") end } },
   })

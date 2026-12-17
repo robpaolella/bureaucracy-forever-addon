@@ -248,7 +248,7 @@ end
 -- Who chose: "you", or the officer's name, marked when they are the loot master.
 local function chooser(name)
   if name == ns.PlayerName() then return "you" end
-  if not name then return "an officer" end
+  if not name then return "an officer or Raid Lead" end
   local master, bare = Sync.LootMaster(), ns.Rules.Bare
   local tag = master and bare(master) == bare(name) and " (loot master)" or ""
   return plain(name) .. tag
@@ -375,7 +375,7 @@ local function switchQuestion(raidId, current)
   return {
     title = "Switch the raid to " .. WHITE:format(raidName(ns.Raids.Get(raidId))) .. "?",
     text = string.format("You have %s for %s. %s with that raid and %s still sent to the site. Every "
-      .. "officer in the group switches too.", plural(n, "award", "awards"), keep,
+      .. "officer or Raid Lead in the group switches too.", plural(n, "award", "awards"), keep,
       agree(n, "It stays", "They stay"), agree(n, "is", "are")),
     yes = "Switch", no = "Keep " .. keep,
     apply = function() ns.Selection.ChooseRaid(raidId, true) end,

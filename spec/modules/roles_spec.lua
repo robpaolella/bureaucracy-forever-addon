@@ -60,6 +60,15 @@ describe("Roles", function()
       assert.is_false(Roles.IsOfficer(nil, RAID))
     end)
 
+    it("treats a Raid Lead on the list like an officer: the list holds both, with no rank (#374)", function()
+      -- ADDON-SPEC "Officers": officers and in-guild Raid Leads, every character, in one list.
+      load(RAID, { ZOE, BO })
+      assert.is_true(Roles.IsOfficerMode())
+      assert.is_true(Roles.IsOfficer(BO, RAID))
+      assert.is_true(Roles.IsOfficer(ZOE, RAID))
+      assert.is_false(Roles.IsOfficer(CY, RAID))
+    end)
+
     it("is false for a raid not loaded, and for any name with no raid loaded", function()
       assert.is_false(Roles.IsOfficer(ZOE, RAID))
       assert.is_false(Roles.IsOfficer(ZOE))
